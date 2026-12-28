@@ -9,7 +9,7 @@ import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import type { OrchestrationV2DomainEvent } from "@heurel/contracts/orchestrationV2";
 import type { Project } from "@heurel/contracts/project";
 import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
-import { DEFAULT_SERVER_SETTINGS } from "@heurel/contracts/settings";
+import { DEFAULT_SERVER_SETTINGS, type ProjectSettingsOverrides } from "@heurel/contracts/settings";
 import type { ProviderInstance } from "@heurel/provider-core/server/driver";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -95,6 +95,7 @@ const writeStagedCourse = (
     readonly courseUid: string;
     readonly courseId: string;
     readonly title?: string;
+    readonly functionsTitle?: string;
     readonly writtenSlugs?: ReadonlyArray<string>;
   },
 ) => {
@@ -119,7 +120,7 @@ const writeStagedCourse = (
       goal: "Learn TypeScript",
       clusters: [
         { id: "basics", title: "Variables", color: "blue" },
-        { id: "functions", title: "Functions", color: "amber" },
+        { id: "functions", title: options.functionsTitle ?? "Functions", color: "amber" },
         { id: "closures", title: "Closures", color: "emerald" },
       ],
       nodes: [
@@ -161,6 +162,7 @@ interface LaunchRecord {
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
   readonly modelSelection: ModelSelection;
+  readonly runtimeMode: string;
   readonly title: string;
   readonly message: string;
 }
@@ -171,6 +173,7 @@ const makeHarness = (
     readonly agents?: ReadonlyArray<AgentStub>;
     readonly defaultModelSelection?: ModelSelection;
     readonly projectDisabledInstances?: Readonly<Record<string, ReadonlyArray<string>>>;
+    readonly projectSettingsOverrides?: Readonly<Record<string, ProjectSettingsOverrides>>;
     readonly onLaunch?: (input: {
       readonly threadId: ThreadId;
       readonly projectId: ProjectId;
@@ -242,6 +245,7 @@ const makeHarness = (
       readonly projectId: ProjectId;
       readonly title: string;
       readonly modelSelection: ModelSelection;
+      readonly runtimeMode: string;
       readonly initialMessage?: { readonly text: string };
     }) =>
       Effect.gen(function* () {
@@ -261,27 +265,31 @@ const makeHarness = (
           threadId: input.threadId,
           projectId: input.projectId,
           modelSelection: input.modelSelection,
+          runtimeMode: input.runtimeMode,
           title: input.title,
           message: input.initialMessage?.text ?? "",
         });
       }),
   } as unknown as ThreadLaunchService.ThreadLaunchService["Service"]);
 
+  const disabledOverrides =
+    options.projectDisabledInstances === undefined
+      ? {}
+      : Object.fromEntries(
+          Object.entries(options.projectDisabledInstances).map(([projectId, ids]) => [
+            projectId,
+            {
+              providerInstances: Object.fromEntries(ids.map((id) => [id, { enabled: false }])),
+            },
+          ]),
+        );
   const settings = ServerSettings.layerTest({
     ...DEFAULT_SERVER_SETTINGS,
     defaultModelSelection: options.defaultModelSelection ?? defaultModel,
-    ...(options.projectDisabledInstances === undefined
-      ? {}
-      : {
-          projectSettingsOverrides: Object.fromEntries(
-            Object.entries(options.projectDisabledInstances).map(([projectId, ids]) => [
-              projectId,
-              {
-                providerInstances: Object.fromEntries(ids.map((id) => [id, { enabled: false }])),
-              },
-            ]),
-          ),
-        }),
+    projectSettingsOverrides: {
+      ...disabledOverrides,
+      ...options.projectSettingsOverrides,
+    },
   });
   const agents = (options.agents ?? defaultAgents).map(agentInstance);
   const providers = Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
@@ -1072,5 +1080,343 @@ describe("LearnChapterWriter", () => {
         }).pipe(Effect.provide(harness.layer));
       }),
     ),
+  );
+
+  it.effect(
+    "retry after stop or unfinished helper reaches Step 7 to close the previous writer instead of refusing as tutor-busy",
+    () =>
+      withBaseDir((baseDir) =>
+        Effect.gen(function* () {
+          const harness = makeHarness(baseDir);
+          const courseRoot = `${baseDir}/learn/ts-retry-helper`;
+          writeStagedCourse(courseRoot, {
+            courseUid: "uid-retry-helper",
+            courseId: "ts-retry-helper",
+          });
+          const projectId = ProjectId.make("proj-retry-helper");
+          harness.projects.set(projectId, courseRoot);
+
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const first = yield* writer.start({
+              workspaceRoot: courseRoot,
+              courseUid: "uid-retry-helper",
+              stage: "continue:fn-intro,fn-types",
+            });
+            expect(first._tag).toBe("Started");
+            const firstThread =
+              first._tag === "Started" ? first.writing.threadId : ThreadId.make("z");
+
+            // Add a lingering helper chat owned by the first chapter writer, then end the parent as unfinished.
+            const helperThread = ThreadId.make("helper-lingering");
+            harness.chats.add(helperThread, {
+              helperOf: firstThread,
+              projectId,
+              initialStatus: "running",
+            });
+            harness.chats.endRun(firstThread, "completed");
+            yield* writer.follow(firstThread);
+
+            // An unrelated busy tutor still refuses with tutor-busy without closing firstThread.
+            const otherTutor = ThreadId.make("unrelated-tutor");
+            harness.chats.add(otherTutor, { projectId, initialStatus: "running" });
+            const blocked = yield* Effect.result(
+              writer.start({
+                workspaceRoot: courseRoot,
+                courseUid: "uid-retry-helper",
+                stage: "continue:fn-intro,fn-types",
+              }),
+            );
+            expect(blocked._tag).toBe("Failure");
+            if (blocked._tag === "Failure") {
+              expect(blocked.failure).toMatchObject({
+                _tag: "LearnChapterWriteConflictError",
+                reason: "tutor-busy",
+              });
+            }
+            expect(harness.chats.chat(firstThread).isClosed).toBe(false);
+
+            // Once the unrelated tutor ends, retry closes firstThread + its helper and launches a new writer.
+            harness.chats.endRun(otherTutor, "completed");
+            const retried = yield* writer.start({
+              workspaceRoot: courseRoot,
+              courseUid: "uid-retry-helper",
+              stage: "continue:fn-intro,fn-types",
+            });
+            expect(retried._tag).toBe("Started");
+            expect(harness.chats.chat(firstThread).isClosed).toBe(true);
+            expect(harness.chats.chat(helperThread).runs[0]?.status).toBe("interrupted");
+            if (retried._tag === "Started") {
+              expect(retried.writing.threadId).not.toBe(firstThread);
+            }
+          }).pipe(Effect.provide(harness.layer));
+        }),
+      ),
+  );
+
+  it.effect(
+    "direct-open on a moved course with a stale stage still closes the old chat and clears the moved record",
+    () =>
+      withBaseDir((baseDir) =>
+        Effect.gen(function* () {
+          const harness = makeHarness(baseDir);
+          const oldRoot = `${baseDir}/learn/ts-direct-old`;
+          const newRoot = `${baseDir}/learn/ts-direct-new`;
+          writeStagedCourse(oldRoot, {
+            courseUid: "uid-direct-move",
+            courseId: "ts-direct-move",
+          });
+          const projectId = ProjectId.make("proj-direct-move");
+          harness.projects.set(projectId, oldRoot);
+
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+            const started = yield* writer.start({
+              workspaceRoot: oldRoot,
+              courseUid: "uid-direct-move",
+              stage: "continue:fn-intro,fn-types",
+            });
+            expect(started._tag).toBe("Started");
+            const oldThread =
+              started._tag === "Started" ? started.writing.threadId : ThreadId.make("z");
+
+            // Move folder on disk without calling listLibrary, then call start with a stale stage.
+            NodeFS.renameSync(oldRoot, newRoot);
+            const movedCleaned = yield* writer.stream.pipe(
+              Stream.filter(
+                (event) => event._tag === "Removed" && event.courseUid === "uid-direct-move",
+              ),
+              Stream.take(2),
+              Stream.runDrain,
+              Effect.forkChild,
+            );
+            const stale = yield* writer.start({
+              workspaceRoot: newRoot,
+              courseUid: "uid-direct-move",
+              stage: "continue:wrong-stage",
+            });
+            expect(stale._tag).toBe("Stale");
+            if (stale._tag === "Stale") expect(stale.writing).toBeUndefined();
+            yield* Fiber.join(movedCleaned);
+            expect(harness.chats.chat(oldThread).isClosed).toBe(true);
+            const entry = (yield* registry.list).find(
+              (item) => item.courseUid === "uid-direct-move",
+            );
+            expect(LearnRegistryRepository.learnRegistryPathKey(entry?.workspaceRoot ?? "")).toBe(
+              LearnRegistryRepository.learnRegistryPathKey(newRoot),
+            );
+            expect(entry?.writing).toBeUndefined();
+          }).pipe(Effect.provide(harness.layer));
+        }),
+      ),
+  );
+
+  it.effect(
+    "honors project-scoped model and runtimeMode overrides, validates preferred models, and trims blank cluster titles",
+    () =>
+      withBaseDir((baseDir) =>
+        Effect.gen(function* () {
+          const projectId = ProjectId.make("proj-overrides");
+          const harness = makeHarness(baseDir, {
+            defaultModelSelection: {
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              model: "removed-claude-model",
+            },
+            projectSettingsOverrides: {
+              [projectId]: {
+                defaultModelSelection: codexModel,
+                defaultRuntimeMode: "approval-required",
+              },
+            },
+          });
+          const courseRoot = `${baseDir}/learn/ts-overrides`;
+          writeStagedCourse(courseRoot, {
+            courseUid: "uid-overrides",
+            courseId: "ts-overrides",
+            functionsTitle: "   Functions   ",
+          });
+          harness.projects.set(projectId, courseRoot);
+
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const started = yield* writer.start({
+              workspaceRoot: courseRoot,
+              courseUid: "uid-overrides",
+              stage: "continue:fn-intro,fn-types",
+            });
+            expect(started._tag).toBe("Started");
+            if (started._tag === "Started") {
+              expect(started.writing.clusterTitle).toBe("Functions");
+            }
+            expect(harness.launches[0]?.modelSelection).toEqual(codexModel);
+            expect(harness.launches[0]?.runtimeMode).toBe("approval-required");
+          }).pipe(Effect.provide(harness.layer));
+
+          // Without project override, a removed preferred model slug falls back to a usable model.
+          const fallbackHarness = makeHarness(baseDir, {
+            defaultModelSelection: {
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              model: "removed-claude-model",
+            },
+          });
+          const fallbackRoot = `${baseDir}/learn/ts-removed-model`;
+          writeStagedCourse(fallbackRoot, {
+            courseUid: "uid-removed-model",
+            courseId: "ts-removed-model",
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const started = yield* writer.start({
+              workspaceRoot: fallbackRoot,
+              courseUid: "uid-removed-model",
+              stage: "continue:fn-intro,fn-types",
+            });
+            expect(started._tag).toBe("Started");
+            expect(fallbackHarness.launches[0]?.modelSelection).toEqual(defaultModel);
+          }).pipe(Effect.provide(fallbackHarness.layer));
+        }),
+      ),
+  );
+
+  it.effect(
+    "cleans deleted chats even with closedAt set, hands over saves on closedAt + completed runs, and sets ended on markClosedForDelete",
+    () =>
+      withBaseDir((baseDir) =>
+        Effect.gen(function* () {
+          const rootGoneClosed = `${baseDir}/learn/ts-gone-closed`;
+          const rootDoneClosed = `${baseDir}/learn/ts-done-closed`;
+          const rootDeleteMark = `${baseDir}/learn/ts-delete-mark`;
+          writeStagedCourse(rootGoneClosed, {
+            courseUid: "uid-gone-closed",
+            courseId: "ts-gone-closed",
+          });
+          writeStagedCourse(rootDoneClosed, {
+            courseUid: "uid-done-closed",
+            courseId: "ts-done-closed",
+            writtenSlugs: ["vars", "fn-intro", "fn-types"],
+          });
+          writeStagedCourse(rootDeleteMark, {
+            courseUid: "uid-delete-mark",
+            courseId: "ts-delete-mark",
+          });
+          const goneClosedThread = ThreadId.make("gone-closed-thread");
+          const doneClosedThread = ThreadId.make("done-closed-thread");
+          const deleteMarkThread = ThreadId.make("delete-mark-thread");
+
+          const commits: Array<{
+            readonly workspaceRoot: string;
+            readonly chapterSlugs?: ReadonlyArray<string>;
+          }> = [];
+          const recordingHistory = Layer.succeed(LearnGitHistory.LearnGitHistory, {
+            coursesRoot: `${baseDir}/learn`,
+            initCourse: () => Effect.void,
+            commitChanges: () => Effect.succeed({ _tag: "Clean" as const }),
+            commitInBackground: (input) =>
+              Effect.sync(() => {
+                commits.push({
+                  workspaceRoot: input.workspaceRoot,
+                  ...(input.chapterSlugs === undefined ? {} : { chapterSlugs: input.chapterSlugs }),
+                });
+              }),
+            whenSaved: () => Effect.void,
+            hasPendingSave: () => Effect.succeed(false),
+            finishSaves: Effect.void,
+          });
+          const testHarness = makeHarness(baseDir, { historyLayer: recordingHistory });
+          testHarness.chats.add(doneClosedThread, {
+            projectId: ProjectId.make("proj-done-closed"),
+            initialStatus: "completed",
+          });
+          testHarness.chats.add(deleteMarkThread, {
+            projectId: ProjectId.make("proj-delete-mark"),
+            initialStatus: "failed",
+          });
+
+          yield* Effect.gen(function* () {
+            const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            yield* registry.modify(() =>
+              Effect.succeed({
+                next: [
+                  {
+                    ...LearnRegistryRepository.createLearnRegistryEntry({
+                      courseUid: "uid-gone-closed",
+                      courseId: "ts-gone-closed",
+                      workspaceRoot: rootGoneClosed,
+                      at: "2026-12-27T00:00:00.000Z",
+                    }),
+                    authoringThreadIds: [goneClosedThread],
+                    writing: {
+                      stage: "continue:fn-intro,fn-types",
+                      slugs: ["fn-intro", "fn-types"],
+                      threadId: goneClosedThread,
+                      startedBy: "learner",
+                      startedAt: "2026-12-27T00:00:00.000Z",
+                      closedAt: "2026-12-27T00:05:00.000Z",
+                      ended: { at: "2026-12-27T00:05:00.000Z", outcome: "stopped" },
+                    },
+                  },
+                  {
+                    ...LearnRegistryRepository.createLearnRegistryEntry({
+                      courseUid: "uid-done-closed",
+                      courseId: "ts-done-closed",
+                      workspaceRoot: rootDoneClosed,
+                      at: "2026-12-27T00:00:00.000Z",
+                    }),
+                    authoringThreadIds: [doneClosedThread],
+                    writing: {
+                      stage: "continue:fn-intro,fn-types",
+                      slugs: ["fn-intro", "fn-types"],
+                      threadId: doneClosedThread,
+                      startedBy: "learner",
+                      startedAt: "2026-12-27T00:00:00.000Z",
+                      closedAt: "2026-12-27T00:05:00.000Z",
+                    },
+                  },
+                  {
+                    ...LearnRegistryRepository.createLearnRegistryEntry({
+                      courseUid: "uid-delete-mark",
+                      courseId: "ts-delete-mark",
+                      workspaceRoot: rootDeleteMark,
+                      at: "2026-12-27T00:00:00.000Z",
+                    }),
+                    authoringThreadIds: [deleteMarkThread],
+                    writing: {
+                      stage: "continue:fn-intro,fn-types",
+                      slugs: ["fn-intro", "fn-types"],
+                      threadId: deleteMarkThread,
+                      startedBy: "learner",
+                      startedAt: "2026-12-27T00:00:00.000Z",
+                    },
+                  },
+                ],
+                result: undefined,
+              }),
+            );
+
+            // markClosedForDelete populates ended: stopped when ended was undefined.
+            yield* writer.markClosedForDelete("uid-delete-mark");
+            const marked = (yield* registry.list).find(
+              (item) => item.courseUid === "uid-delete-mark",
+            );
+            expect(marked?.writing?.closedAt).toBeDefined();
+            expect(marked?.writing?.ended?.outcome).toBe("stopped");
+
+            // reconcileOnStart cleans gone closedAt chats and hands over completed closedAt saves.
+            yield* writer.reconcileOnStart;
+            const after = yield* registry.list;
+            const gone = after.find((item) => item.courseUid === "uid-gone-closed");
+            expect(gone?.writing).toBeUndefined();
+            expect(gone?.authoringThreadIds).toEqual([]);
+            const done = after.find((item) => item.courseUid === "uid-done-closed");
+            expect(done?.writing).toBeUndefined();
+            expect(commits).toContainEqual({
+              workspaceRoot: rootDoneClosed,
+              chapterSlugs: ["fn-intro", "fn-types"],
+            });
+          }).pipe(Effect.provide(testHarness.layer));
+        }),
+      ),
   );
 });

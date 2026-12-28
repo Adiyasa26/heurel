@@ -44,6 +44,11 @@ const hasLiveWorkOnThread = Effect.fnUntraced(function* (threadId: ThreadId) {
   return (shell?.pendingBackgroundTasks?.length ?? 0) > 0;
 });
 
+export interface LearnCourseRunCheckOptions {
+  readonly includeChildren?: boolean | undefined;
+  readonly excludeRootThreadIds?: ReadonlyArray<ThreadId> | undefined;
+}
+
 /**
  * A thread whose runs or background work cannot be read counts as live, so a failed read never
  * permits a conflicting write or delete. Pass `includeChildren: true` when starting a new writer
@@ -51,17 +56,32 @@ const hasLiveWorkOnThread = Effect.fnUntraced(function* (threadId: ThreadId) {
  */
 export const hasLiveRunOnThreads = Effect.fn("learnCourseRuns.hasLiveRunOnThreads")(function* (
   threadIds: ReadonlyArray<ThreadId>,
-  options?: { readonly includeChildren?: boolean | undefined },
+  options?: LearnCourseRunCheckOptions,
 ) {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
-  const family = new Set<ThreadId>(threadIds);
+  const excluded = new Set<ThreadId>(options?.excludeRootThreadIds ?? []);
+  if (options?.includeChildren === true) {
+    for (const threadId of excluded) {
+      const children = yield* projections
+        .listAppOwnedChildThreadIds(threadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (children === null) return true;
+      for (const child of children) excluded.add(child);
+    }
+  }
+  const family = new Set<ThreadId>();
+  for (const threadId of threadIds) {
+    if (!excluded.has(threadId)) family.add(threadId);
+  }
   for (const threadId of family) {
     if (options?.includeChildren === true) {
       const children = yield* projections
         .listAppOwnedChildThreadIds(threadId)
         .pipe(Effect.orElseSucceed(() => null));
       if (children === null) return true;
-      for (const child of children) family.add(child);
+      for (const child of children) {
+        if (!excluded.has(child)) family.add(child);
+      }
     }
     if (yield* hasLiveWorkOnThread(threadId)) return true;
   }
@@ -98,7 +118,7 @@ export const isLearnCourseWriting = Effect.fn("learnCourseRuns.isLearnCourseWrit
   course: Pick<LearnRegistryEntry, "authoringThreadIds" | "tutorThreadId" | "workspaceRoot"> & {
     readonly projectId: ProjectId | undefined;
   },
-  options?: { readonly includeChildren?: boolean | undefined },
+  options?: LearnCourseRunCheckOptions,
 ) {
   const threadIds: Array<ThreadId> = [...course.authoringThreadIds];
   if (course.tutorThreadId !== undefined) threadIds.push(course.tutorThreadId);

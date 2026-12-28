@@ -7,6 +7,10 @@ import {
   resolveProjectProviderInstanceEnabled,
   type ServerSettings as ServerSettingsValue,
 } from "@heurel/contracts/settings";
+import {
+  type LegacyProjectSettingsFields,
+  resolveProjectSettings,
+} from "@heurel/shared/projectSettings";
 import * as Effect from "effect/Effect";
 
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -45,20 +49,20 @@ export const isUsableLearnModelSelection = Effect.fnUntraced(function* (
 });
 
 /**
- * The settings' default agent when it can run, else the first agent that can. Never the text
- * generation model: that may be an API-only text generator, which cannot author a course.
+ * The project's or environment's default agent when it can run, else the first agent that can.
+ * Never the text generation model: that may be an API-only text generator, which cannot author a
+ * course.
  */
 export const defaultLearnAgentSelection = Effect.fnUntraced(function* (
   settings: ServerSettingsValue | undefined,
   projectId: ProjectId | null,
+  project?: LegacyProjectSettingsFields | null,
 ) {
   if (settings === undefined) return undefined;
   const providers = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
-  const preferred = settings.defaultModelSelection;
-  if (
-    preferred != null &&
-    (yield* usableLearnAgent(settings, preferred.instanceId, projectId)) !== undefined
-  ) {
+  const preferred = resolveProjectSettings(settings, projectId, project).settings
+    .defaultModelSelection;
+  if (preferred != null && (yield* isUsableLearnModelSelection(settings, preferred, projectId))) {
     return preferred;
   }
   for (const instance of yield* providers.listInstances) {

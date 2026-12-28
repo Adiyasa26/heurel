@@ -431,6 +431,7 @@ export const runLearnImport = Effect.fn("learnImport.run")(function* (plan: Lear
           projectId: _project,
           planningThreadId: _planning,
           tutorThreadId: _tutor,
+          writing: _writing,
           ...kept
         } = course.entry;
         const entry = {

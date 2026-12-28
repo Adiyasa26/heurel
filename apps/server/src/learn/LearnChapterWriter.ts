@@ -19,6 +19,7 @@ import {
 } from "@heurel/shared/learnAuthoring";
 import { buildStagedCourseTurn } from "@heurel/shared/learnPlanning";
 import { latestRootProviderFailure } from "@heurel/shared/orchestrationV2ThreadError";
+import { resolveProjectSettings } from "@heurel/shared/projectSettings";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -49,14 +50,7 @@ import {
 import * as LearnGitHistory from "./LearnGitHistory.ts";
 import * as LearnMapIds from "./LearnMapIds.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
-import {
-  createLearnRegistryEntry,
-  findLearnRegistryEntryByWorkspace,
-  type LearnRegistryEntry,
-  learnRegistryPathKey,
-  LearnRegistryRepository,
-  layer as LearnRegistryRepositoryLayer,
-} from "./LearnRegistryRepository.ts";
+import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import * as LearnService from "./LearnService.ts";
 import { defaultLearnAgentSelection, isUsableLearnModelSelection } from "./learnTutorSelection.ts";
 
@@ -81,7 +75,9 @@ export const visibleLearnChapterWriting = (
   writing: LearnChapterWriting | undefined,
 ): LearnChapterWriting | undefined => (writing?.moved === true ? undefined : writing);
 
-const toWritingEntry = (entry: LearnRegistryEntry): LearnCourseWritingEntry | undefined => {
+const toWritingEntry = (
+  entry: LearnRegistryRepository.LearnRegistryEntry,
+): LearnCourseWritingEntry | undefined => {
   const writing = visibleLearnChapterWriting(entry.writing);
   return writing === undefined
     ? undefined
@@ -132,7 +128,7 @@ export class LearnChapterWriter extends Context.Service<
 >()("heurel/learn/LearnChapterWriter") {}
 
 const make = Effect.gen(function* () {
-  const registry = yield* LearnRegistryRepository;
+  const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
   const chats = yield* LearnChats.LearnChats;
   const learn = yield* LearnService.LearnService;
   const overlay = yield* LearnOverlayService.LearnOverlayService;
@@ -154,7 +150,7 @@ const make = Effect.gen(function* () {
   const withCourseLock: LearnChapterWriter["Service"]["withCourseLock"] = (courseUid) => (effect) =>
     courseLocks.withLock(courseUid, effect);
 
-  const publishUpsert = (entry: LearnRegistryEntry) => {
+  const publishUpsert = (entry: LearnRegistryRepository.LearnRegistryEntry) => {
     const visible = toWritingEntry(entry);
     return visible === undefined
       ? PubSub.publish(changes, {
@@ -173,7 +169,7 @@ const make = Effect.gen(function* () {
 
   const clearWritingInRegistry = Effect.fnUntraced(function* (
     courseUid: string,
-    predicate: (entry: LearnRegistryEntry) => boolean,
+    predicate: (entry: LearnRegistryRepository.LearnRegistryEntry) => boolean,
     removeThreadId?: ThreadId,
   ) {
     const at = yield* nowIso;
@@ -183,7 +179,7 @@ const make = Effect.gen(function* () {
         return Effect.succeed({ next: entries, result: undefined });
       }
       const { writing: _removed, ...rest } = found;
-      const updated: LearnRegistryEntry = {
+      const updated: LearnRegistryRepository.LearnRegistryEntry = {
         ...rest,
         ...(removeThreadId === undefined
           ? {}
@@ -203,7 +199,10 @@ const make = Effect.gen(function* () {
 
   const updateWritingInRegistry = Effect.fnUntraced(function* (
     courseUid: string,
-    updater: (entry: LearnRegistryEntry, at: string) => LearnChapterWriting | undefined,
+    updater: (
+      entry: LearnRegistryRepository.LearnRegistryEntry,
+      at: string,
+    ) => LearnChapterWriting | undefined,
   ) {
     const at = yield* nowIso;
     const updated = yield* registry.modify((entries) => {
@@ -214,7 +213,7 @@ const make = Effect.gen(function* () {
         return Effect.succeed({ next: entries, result: undefined });
       }
       const { writing: _old, ...rest } = found;
-      const nextEntry: LearnRegistryEntry = {
+      const nextEntry: LearnRegistryRepository.LearnRegistryEntry = {
         ...rest,
         ...(nextWriting === undefined ? {} : { writing: nextWriting }),
         updatedAt: at,
@@ -301,23 +300,41 @@ const make = Effect.gen(function* () {
     }
 
     if (writing.closedAt !== undefined) {
+      const chat = yield* chats
+        .read(threadId)
+        .pipe(
+          Effect.mapError(
+            (cause) => new LearnStorageError({ operation: "read", path: threadId, cause }),
+          ),
+        );
+      if (chat._tag !== "Gone") {
+        yield* chats.finishClosing(threadId);
+      }
       // A Stop that arrived a second too late must not hide a chapter that finished writing.
       if (yield* areStageSlugsReady(entry.workspaceRoot, entry.courseUid, writing.slugs)) {
-        yield* chats.setInUse(threadId, false);
+        if (chat._tag !== "Gone") yield* chats.setInUse(threadId, false);
         yield* clearWritingInRegistry(
           entry.courseUid,
           (current) => current.writing?.threadId === threadId,
+          chat._tag === "Gone" ? threadId : undefined,
         );
-      } else {
-        yield* chats.finishClosing(threadId);
-        if (writing.ended === undefined) {
-          yield* updateWritingInRegistry(entry.courseUid, (current, at) => {
-            if (current.writing?.threadId !== threadId || current.writing.ended !== undefined) {
-              return current.writing;
-            }
-            return { ...current.writing, ended: { at, outcome: "stopped" } };
-          });
-        }
+        return;
+      }
+      if (chat._tag === "Gone") {
+        yield* clearWritingInRegistry(
+          entry.courseUid,
+          (current) => current.writing?.threadId === threadId,
+          threadId,
+        );
+        return;
+      }
+      if (writing.ended === undefined) {
+        yield* updateWritingInRegistry(entry.courseUid, (current, at) => {
+          if (current.writing?.threadId !== threadId || current.writing.ended !== undefined) {
+            return current.writing;
+          }
+          return { ...current.writing, ended: { at, outcome: "stopped" } };
+        });
       }
       return;
     }
@@ -447,10 +464,21 @@ const make = Effect.gen(function* () {
    * connected, allowed in this project, and still has that model; else the project's normal choice.
    */
   const pickChapterTutor = Effect.fnUntraced(function* (
-    entry: LearnRegistryEntry,
+    entry: LearnRegistryRepository.LearnRegistryEntry,
     projectId: ProjectId | null,
   ) {
     const settings = Option.getOrUndefined(yield* serverSettings.getSettings.pipe(Effect.option));
+    const project =
+      projectId === null
+        ? undefined
+        : Option.getOrUndefined(
+            yield* projects.getById(projectId).pipe(Effect.orElseSucceed(() => Option.none())),
+          );
+    const effectiveSettings =
+      settings === undefined
+        ? undefined
+        : resolveProjectSettings(settings, projectId, project).settings;
+    const defaultRuntimeMode = effectiveSettings?.defaultRuntimeMode ?? DEFAULT_RUNTIME_MODE;
     for (const threadId of [...entry.authoringThreadIds].reverse()) {
       const previous = yield* projections
         .findThread(threadId)
@@ -464,19 +492,19 @@ const make = Effect.gen(function* () {
       if (ok) {
         return {
           modelSelection: previous.modelSelection,
-          runtimeMode: previous.runtimeMode ?? settings?.defaultRuntimeMode ?? DEFAULT_RUNTIME_MODE,
+          runtimeMode: previous.runtimeMode ?? defaultRuntimeMode,
         };
       }
       break;
     }
-    const fallback = yield* defaultLearnAgentSelection(settings, projectId).pipe(
+    const fallback = yield* defaultLearnAgentSelection(settings, projectId, project).pipe(
       Effect.provideService(ProviderInstanceRegistry.ProviderInstanceRegistry, providers),
     );
     return fallback === undefined
       ? undefined
       : {
           modelSelection: fallback,
-          runtimeMode: settings?.defaultRuntimeMode ?? DEFAULT_RUNTIME_MODE,
+          runtimeMode: defaultRuntimeMode,
         };
   });
 
@@ -491,11 +519,11 @@ const make = Effect.gen(function* () {
     readonly title: string;
     readonly archivedAt: string | undefined;
   }) {
-    const key = learnRegistryPathKey(input.workspaceRoot);
+    const key = LearnRegistryRepository.learnRegistryPathKey(input.workspaceRoot);
     const existingEntries = yield* registry.list;
     const byUid = existingEntries.find((entry) => entry.courseUid === input.courseUid);
     if (byUid !== undefined) {
-      if (learnRegistryPathKey(byUid.workspaceRoot) === key) return byUid;
+      if (LearnRegistryRepository.learnRegistryPathKey(byUid.workspaceRoot) === key) return byUid;
       if (yield* exists(byUid.workspaceRoot)) {
         return yield* new LearnChapterWriteConflictError({
           courseUid: input.courseUid,
@@ -505,7 +533,7 @@ const make = Effect.gen(function* () {
     }
     for (const other of existingEntries) {
       if (other.courseUid === input.courseUid) continue;
-      if (learnRegistryPathKey(other.workspaceRoot) === key) {
+      if (LearnRegistryRepository.learnRegistryPathKey(other.workspaceRoot) === key) {
         return yield* new LearnOtherCourseError({ workspaceRoot: input.workspaceRoot });
       }
       if (other.courseId === input.courseId && (yield* exists(other.workspaceRoot))) {
@@ -527,7 +555,7 @@ const make = Effect.gen(function* () {
     const result = yield* registry.modify((entries) => {
       const currentByUid = entries.find((item) => item.courseUid === input.courseUid);
       if (currentByUid !== undefined) {
-        if (learnRegistryPathKey(currentByUid.workspaceRoot) === key) {
+        if (LearnRegistryRepository.learnRegistryPathKey(currentByUid.workspaceRoot) === key) {
           return Effect.succeed({
             next: entries,
             result: { entry: currentByUid, moved: undefined },
@@ -542,7 +570,7 @@ const make = Effect.gen(function* () {
                 closedAt: currentByUid.writing.closedAt ?? at,
                 moved: true as const,
               };
-        const rebound: LearnRegistryEntry = {
+        const rebound: LearnRegistryRepository.LearnRegistryEntry = {
           ...currentByUid,
           workspaceRoot: input.workspaceRoot,
           ...(projectId === undefined ? {} : { projectId }),
@@ -564,11 +592,14 @@ const make = Effect.gen(function* () {
           },
         });
       }
-      const atPath = findLearnRegistryEntryByWorkspace(entries, input.workspaceRoot);
+      const atPath = LearnRegistryRepository.findLearnRegistryEntryByWorkspace(
+        entries,
+        input.workspaceRoot,
+      );
       if (atPath !== undefined) {
         return Effect.fail(new LearnOtherCourseError({ workspaceRoot: input.workspaceRoot }));
       }
-      const created = createLearnRegistryEntry({
+      const created = LearnRegistryRepository.createLearnRegistryEntry({
         courseUid: input.courseUid,
         courseId: input.courseId,
         workspaceRoot: input.workspaceRoot,
@@ -582,18 +613,17 @@ const make = Effect.gen(function* () {
         result: { entry: created, moved: undefined },
       });
     });
-    if (result.moved !== undefined)
-      yield* publishRemoved(result.moved.courseUid, result.moved.oldWorkspaceRoot);
+    if (result.moved !== undefined) yield* finishMovedCourse(result.moved);
     return result.entry;
   });
 
   /** Checks whether another live course folder shares this entry's uid or courseId. */
   const isDuplicateCourse = Effect.fnUntraced(function* (
-    entry: LearnRegistryEntry,
+    entry: LearnRegistryRepository.LearnRegistryEntry,
     workspaceRoot: string,
   ) {
-    const key = learnRegistryPathKey(workspaceRoot);
-    if (learnRegistryPathKey(entry.workspaceRoot) !== key) return true;
+    const key = LearnRegistryRepository.learnRegistryPathKey(workspaceRoot);
+    if (LearnRegistryRepository.learnRegistryPathKey(entry.workspaceRoot) !== key) return true;
     const entries = yield* registry.list;
     for (const other of entries) {
       if (other.courseUid === entry.courseUid) continue;
@@ -604,7 +634,7 @@ const make = Effect.gen(function* () {
   });
 
   const ensureCourseProjectId = Effect.fnUntraced(function* (
-    entry: LearnRegistryEntry,
+    entry: LearnRegistryRepository.LearnRegistryEntry,
     workspaceRoot: string,
     title: string,
   ) {
@@ -686,8 +716,8 @@ const make = Effect.gen(function* () {
             );
             if (
               afterFollow !== undefined &&
-              learnRegistryPathKey(afterFollow.workspaceRoot) ===
-                learnRegistryPathKey(workspace.root) &&
+              LearnRegistryRepository.learnRegistryPathKey(afterFollow.workspaceRoot) ===
+                LearnRegistryRepository.learnRegistryPathKey(workspace.root) &&
               isLearnChapterWritingOpen(afterFollow.writing)
             ) {
               return {
@@ -745,10 +775,16 @@ const make = Effect.gen(function* () {
             }
 
             // Step 5: refuse if any tutor or background task works anywhere in this course's project.
+            // Exclude a previous ended/moved writer and its helpers that Step 7 is about to close
+            // (so Retry / Try again shares `chats.close` instead of refusing as `tutor-busy`).
             const resolvedProjectId = yield* findLearnCourseProjectId({
               projectId: entry.projectId,
               workspaceRoot: workspace.root,
             }).pipe(Effect.provideService(ProjectService.ProjectService, projects));
+            const excludePreviousWriter =
+              entry.writing !== undefined && !closedInThisCall.has(entry.writing.threadId)
+                ? [entry.writing.threadId]
+                : undefined;
             if (
               yield* isLearnCourseWriting(
                 {
@@ -756,7 +792,10 @@ const make = Effect.gen(function* () {
                   workspaceRoot: workspace.root,
                   projectId: resolvedProjectId,
                 },
-                { includeChildren: true },
+                {
+                  includeChildren: true,
+                  excludeRootThreadIds: excludePreviousWriter,
+                },
               ).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projections))
             ) {
               return yield* new LearnChapterWriteConflictError({
@@ -808,10 +847,12 @@ const make = Effect.gen(function* () {
             }
             const projectId = yield* ensureCourseProjectId(entry, workspace.root, tree.title);
             const next = progress.next;
-            const clusterTitle =
+            const rawClusterTitle =
               next.kind === "continue" && next.cluster
-                ? (next.cluster.title ?? next.cluster.id)
-                : undefined;
+                ? next.cluster.title?.trim() || next.cluster.id.trim()
+                : "";
+            const clippedClusterTitle = clip(rawClusterTitle, TITLE_MAX_CHARS).trim();
+            const clusterTitle = clippedClusterTitle.length > 0 ? clippedClusterTitle : undefined;
             const turn = buildStagedCourseTurn({
               workspaceRoot: workspace.root,
               courseTitle: tree.title,
@@ -831,7 +872,7 @@ const make = Effect.gen(function* () {
             const writing: LearnChapterWriting = {
               stage: nextStage,
               slugs: [...next.slugs],
-              ...(clusterTitle === undefined ? {} : { clusterTitle: clip(clusterTitle, 200) }),
+              ...(clusterTitle === undefined ? {} : { clusterTitle }),
               threadId,
               startedBy: options?.startedBy ?? "learner",
               startedAt,
@@ -842,7 +883,7 @@ const make = Effect.gen(function* () {
               if (found === undefined) {
                 return Effect.fail(new LearnOtherCourseError({ workspaceRoot: workspace.root }));
               }
-              const nextEntry: LearnRegistryEntry = {
+              const nextEntry: LearnRegistryRepository.LearnRegistryEntry = {
                 ...found,
                 projectId,
                 writing,
@@ -975,23 +1016,22 @@ const make = Effect.gen(function* () {
   const stop: LearnChapterWriter["Service"]["stop"] = Effect.fn("LearnChapterWriter.stop")(
     function* (input) {
       const workspace = yield* overlay.resolveWorkspace(input.workspaceRoot);
-      const key = learnRegistryPathKey(workspace.root);
-      const before = (yield* registry.list).find(
-        (entry) =>
-          entry.courseUid === input.courseUid && learnRegistryPathKey(entry.workspaceRoot) === key,
-      );
-      if (before?.writing !== undefined && isLearnChapterWritingOpen(before.writing)) {
-        // The tutor may have finished a moment ago; follow first so a ready chapter is never "stopped".
-        yield* withCourseLock(before.courseUid)(
-          followLocked(before.courseUid, before.writing.threadId),
-        );
-      }
+      const key = LearnRegistryRepository.learnRegistryPathKey(workspace.root);
       return yield* withCourseLock(input.courseUid)(
         Effect.gen(function* () {
+          const before = (yield* registry.list).find(
+            (item) =>
+              item.courseUid === input.courseUid &&
+              LearnRegistryRepository.learnRegistryPathKey(item.workspaceRoot) === key,
+          );
+          if (before?.writing !== undefined && isLearnChapterWritingOpen(before.writing)) {
+            // The tutor may have finished a moment ago; follow first so a ready chapter is never "stopped".
+            yield* followLocked(before.courseUid, before.writing.threadId);
+          }
           const entry = (yield* registry.list).find(
             (item) =>
               item.courseUid === input.courseUid &&
-              learnRegistryPathKey(item.workspaceRoot) === key,
+              LearnRegistryRepository.learnRegistryPathKey(item.workspaceRoot) === key,
           );
           if (entry === undefined || !isLearnChapterWritingOpen(entry.writing)) {
             const visible = visibleLearnChapterWriting(entry?.writing);
@@ -1058,13 +1098,17 @@ const make = Effect.gen(function* () {
         if (current.writing === undefined || current.writing.closedAt !== undefined) {
           return current.writing;
         }
-        return { ...current.writing, closedAt: at };
+        return {
+          ...current.writing,
+          closedAt: at,
+          ...(current.writing.ended === undefined ? { ended: { at, outcome: "stopped" } } : {}),
+        };
       }),
     );
   });
 
   const reconcileEntry = Effect.fnUntraced(
-    function* (entry: LearnRegistryEntry) {
+    function* (entry: LearnRegistryRepository.LearnRegistryEntry) {
       const writing = entry.writing;
       if (writing === undefined) return;
       const threadId = writing.threadId;
@@ -1074,11 +1118,6 @@ const make = Effect.gen(function* () {
           oldWorkspaceRoot: entry.workspaceRoot,
           threadId,
         });
-        return;
-      }
-      if (writing.closedAt !== undefined) {
-        yield* chats.finishClosing(threadId);
-        yield* withCourseLock(entry.courseUid)(followLocked(entry.courseUid, threadId));
         return;
       }
       const chat = yield* chats
@@ -1099,6 +1138,7 @@ const make = Effect.gen(function* () {
         return;
       }
       // Hand over the save with its chapter before clearing the record, so PR 5 knows its slugs.
+      // Runs even if `closedAt` was written right as the final lesson completed.
       if (chat._tag === "Ended" && chat.run?.status === "completed") {
         yield* history.commitInBackground({
           workspaceRoot: entry.workspaceRoot,
@@ -1106,6 +1146,9 @@ const make = Effect.gen(function* () {
           writeLessonIds: mapIds.write(entry.workspaceRoot),
           chapterSlugs: writing.slugs,
         });
+      }
+      if (writing.closedAt !== undefined) {
+        yield* chats.finishClosing(threadId);
       }
       yield* withCourseLock(entry.courseUid)(followLocked(entry.courseUid, threadId));
       const latest = (yield* registry.list).find((item) => item.courseUid === entry.courseUid);
@@ -1167,7 +1210,7 @@ export const layer = Layer.effect(LearnChapterWriter, make).pipe(
   Layer.provide(
     Layer.mergeAll(
       LearnChats.layer,
-      LearnRegistryRepositoryLayer,
+      LearnRegistryRepository.layer,
       LearnOverlayService.layer,
       LearnMapIds.layer,
     ),
