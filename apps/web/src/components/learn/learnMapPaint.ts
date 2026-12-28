@@ -2,14 +2,21 @@ import { resolveLearnNodeKind } from "@heurel/shared/learnTree";
 import type { SkillTokenNodeData } from "./LearnSkillTreeNode";
 import { learnNodeKindMeta } from "./learnNodeMeta";
 import type { Viewport, XYPosition } from "./LearnMapSurface";
-import { learnSkillTreeLod } from "./learnSkillTree.logic";
-
-import type { LearnSkillTreeLayoutEdge } from "./learnSkillTree.logic";
+import {
+  learnMapResultMark,
+  learnSkillTreeLod,
+  type LearnMapResultMark,
+  type LearnSkillTreeLayoutEdge,
+} from "./learnSkillTree.logic";
 
 export interface SkillEdgeData extends Record<string, unknown> {
   readonly edge: LearnSkillTreeLayoutEdge;
+  /** Unique map keys of the endpoints (matching `SkillTokenNodeData.id`). */
+  readonly fromKey: string;
+  readonly toKey: string;
   readonly graph: boolean;
   readonly connected: boolean;
+  readonly crossCourse?: boolean | undefined;
 
   /** Outside the active route: hidden with the steps it joins. */
   readonly offRoute: boolean;
@@ -68,7 +75,7 @@ type Positions = ReadonlyMap<string, XYPosition>;
 const cell = 96;
 export function indexMap(nodes: readonly SkillTokenNodeData[]) {
   const cells = new Map<string, SkillTokenNodeData[]>();
-  const byId = new Map(nodes.map((n) => [n.entry.node.slug, n]));
+  const byId = new Map(nodes.map((n) => [n.id, n]));
   for (const n of nodes) {
     const { x, y, size } = n.entry;
     const radius = (size * n.nodeScale) / 2;
@@ -94,8 +101,8 @@ export function indexMap(nodes: readonly SkillTokenNodeData[]) {
       const list = livePositions.size
         ? nodes
         : cells.get(Math.floor(x / cell) + "," + Math.floor(y / cell));
-      return list?.findLast(({ entry, nodeScale, offRoute }) => {
-        const pos = livePositions.get(entry.node.slug) ?? entry;
+      return list?.findLast(({ id, entry, nodeScale, offRoute }) => {
+        const pos = livePositions.get(id) ?? entry;
         return (
           !offRoute &&
           Math.max(Math.abs(x - pos.x - entry.size / 2), Math.abs(y - pos.y - entry.size / 2)) <=
@@ -115,6 +122,9 @@ export function mapPalette(canvas: HTMLCanvasElement) {
     ink: color("foreground", "#222"),
     paper: color("background", "#fff"),
     primary: color("primary", "#2563eb"),
+    success: color("success", "#16a34a"),
+    muted: color("muted-foreground", "#71717a"),
+    border: color("border", "#d4d4d8"),
 
     font: css.fontFamily,
     tone(name: string) {
@@ -141,6 +151,71 @@ export function mapPalette(canvas: HTMLCanvasElement) {
     },
   };
 }
+/** World font size so overview/landmark labels render at least 12px tall on screen. */
+export function overviewCanvasLabelFontSize(zoom: number, isWaypoint: boolean, labels: string) {
+  if (learnSkillTreeLod(zoom) !== "overview") return 15;
+  return labels !== "all" || isWaypoint ? Math.max(15, 12 / zoom) : 15;
+}
+
+function paintCanvasResultBadge(
+  ctx: CanvasRenderingContext2D,
+  bx: number,
+  by: number,
+  mark: LearnMapResultMark,
+  alpha: number,
+  palette: ReturnType<typeof mapPalette>,
+) {
+  if (mark === "none") return;
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = palette.paper;
+  ctx.beginPath();
+  ctx.arc(bx, by, 9.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = alpha;
+  if (mark === "alone") {
+    ctx.fillStyle = palette.success;
+    ctx.beginPath();
+    ctx.arc(bx, by, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 2;
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(bx - 3.5, by + 0.2);
+    ctx.lineTo(bx - 1, by + 2.8);
+    ctx.lineTo(bx + 3.8, by - 2.6);
+    ctx.stroke();
+    return;
+  }
+  if (mark === "helped") {
+    // Half-filled contrast disc matching the DOM assisted badge, clearly distinct from passed alone.
+    ctx.fillStyle = palette.paper;
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(bx, by, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = palette.ink;
+    ctx.beginPath();
+    ctx.arc(bx, by, 7.5, Math.PI / 2, (Math.PI * 3) / 2);
+    ctx.closePath();
+    ctx.fill();
+    return;
+  }
+  // mark === "unknown": neutral bordered "?" badge so unavailable results never read as 0 / none.
+  ctx.fillStyle = palette.paper;
+  ctx.strokeStyle = palette.muted;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(bx, by, 7.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = palette.ink;
+  ctx.font = "600 11px " + palette.font;
+  ctx.fillText("?", bx, by + 0.5, 12);
+}
+
 export function paintMap(
   ctx: CanvasRenderingContext2D,
   view: Viewport,
@@ -175,13 +250,13 @@ export function paintMap(
     string,
     { path: Path2D; color: string; alpha: number; weight: number; dash: boolean }
   >();
-  for (const { edge, graph, connected, dimmed, offRoute } of edges) {
+  for (const { edge, fromKey, toKey, graph, connected, crossCourse, dimmed, offRoute } of edges) {
     if (offRoute) continue;
-    const a = index.byId.get(edge.from)?.entry,
-      b = index.byId.get(edge.to)?.entry;
+    const a = index.byId.get(fromKey)?.entry,
+      b = index.byId.get(toKey)?.entry;
     if (!a || !b) continue;
-    const start = livePositions?.get(edge.from) ?? a,
-      end = livePositions?.get(edge.to) ?? b;
+    const start = livePositions?.get(fromKey) ?? a,
+      end = livePositions?.get(toKey) ?? b;
     const x = start.x + a.size / 2,
       y = start.y + a.size / 2,
       tx = end.x + b.size / 2,
@@ -193,21 +268,25 @@ export function paintMap(
       Math.min(y, ty) > bottom
     )
       continue;
-    const dash = !!edge.relationship;
+    const dash = Boolean(edge.relationship || crossCourse);
     const strong = graph ? connected : edge.highlightKind === "prereq";
     const color = dash || (!graph && (strong || edge.walked)) ? palette.primary : palette.ink;
     const weight = strong ? (dash ? 2.5 : 2) : dash ? 1.5 : graph ? 1.25 : 1.5;
     const alpha =
       (dimmed ? 0.2 : 1) *
-      (strong
-        ? dash || !graph
-          ? 1
-          : 0.8
-        : dash || edge.highlightKind === "unlocks"
-          ? 0.5
-          : edge.walked
-            ? 0.6
-            : 0.3);
+      (crossCourse
+        ? strong
+          ? 0.95
+          : 0.18
+        : strong
+          ? dash || !graph
+            ? 1
+            : 0.8
+          : dash || edge.highlightKind === "unlocks"
+            ? 0.5
+            : edge.walked
+              ? 0.6
+              : 0.3);
     const key = `${color}/${weight}/${alpha}/${dash}`;
     let batch = batches.get(key);
     if (!batch) {
@@ -228,15 +307,13 @@ export function paintMap(
   ctx.globalAlpha = 1;
   if (!compact) return;
   const overview = learnSkillTreeLod(z) === "overview";
-  const fontSize = overview && nodes[0]?.labels !== "all" ? Math.max(15, 9 / z) : 15;
-  ctx.font = "500 " + fontSize + "px " + palette.font;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   for (const data of nodes) {
-    const { entry, selected, spotlight, offRoute, dimmed, nodeScale, neighbor, labels } = data;
+    const { id, entry, selected, spotlight, offRoute, dimmed, nodeScale, neighbor, labels } = data;
     const { node, size: side } = entry;
-    if (selected || spotlight || offRoute || dragging === node.slug) continue;
-    const pos = livePositions?.get(node.slug) ?? entry;
+    if (selected || spotlight || offRoute || dragging === id) continue;
+    const pos = livePositions?.get(id) ?? entry;
     const x = pos.x + side / 2,
       y = pos.y + side / 2,
       r = (side * nodeScale) / 2;
@@ -288,24 +365,27 @@ export function paintMap(
       ctx.lineWidth = 1.5;
       ctx.stroke();
     }
-    if (
-      !overview &&
-      (node.status === "locked" ||
-        entry.done ||
-        data.due ||
-        node.mistakeCount ||
-        node.readiness === "needs-repair")
-    ) {
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = palette.paper;
-      ctx.beginPath();
-      ctx.arc(x + r * 0.7, y + r * 0.7, 9, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = palette.ink;
-      const bx = x + r * 0.7,
-        by = y + r * 0.7;
-      if (node.status === "locked" && !data.due && !node.mistakeCount) {
+    if (!overview) {
+      const bx = x + r * 0.7;
+      const by = y + r * 0.7;
+      const mark = learnMapResultMark(node, entry.done, data.resultMark);
+      if (data.due || node.mistakeCount || node.readiness === "needs-repair") {
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = palette.paper;
+        ctx.beginPath();
+        ctx.arc(bx, by, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = palette.ink;
+        ctx.font = "500 13px " + palette.font;
+        ctx.fillText(data.due ? "\u25f7" : "!", bx, by, 14);
+      } else if (node.status === "locked" && !data.courseSourceId) {
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = palette.paper;
+        ctx.beginPath();
+        ctx.arc(bx, by, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = alpha;
         ctx.strokeStyle = palette.ink;
         ctx.lineWidth = 1.5;
         ctx.beginPath();
@@ -314,24 +394,19 @@ export function paintMap(
         ctx.arc(bx, by - 2, 3, Math.PI, Math.PI * 2);
         ctx.lineTo(bx + 3, by - 1);
         ctx.stroke();
-      } else
-        ctx.fillText(
-          data.due
-            ? "\u25f7"
-            : node.mistakeCount || node.readiness === "needs-repair"
-              ? "!"
-              : "\u2713",
-          bx,
-          by,
-          14,
-        );
+      } else if (mark !== "none") {
+        paintCanvasResultBadge(ctx, bx, by, mark, alpha, palette);
+      }
     }
+    const isWaypoint = Boolean(node.landmark || entry.role === "capstone");
     if (
       (labels !== "focus" || neighbor) &&
-      (!overview || labels === "all" || neighbor || node.landmark || entry.role === "capstone")
+      (!overview || labels === "all" || neighbor || isWaypoint)
     ) {
+      const fontSize = overviewCanvasLabelFontSize(z, isWaypoint, labels);
+      ctx.font = (isWaypoint ? "600 " : "500 ") + fontSize + "px " + palette.font;
       const labelY = y + r + 8 + fontSize / 2;
-      const maxWidth = overview ? Math.max(entry.labelWidth, 72 / z) : entry.labelWidth;
+      const maxWidth = overview ? Math.max(entry.labelWidth, 96 / z) : entry.labelWidth;
       const label = (text: string, cy: number) => {
         const width = Math.min(maxWidth, ctx.measureText(text).width) + 6;
         ctx.globalAlpha = 1;

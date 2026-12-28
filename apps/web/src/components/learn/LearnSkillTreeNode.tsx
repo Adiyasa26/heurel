@@ -13,10 +13,12 @@ import { LEARN_CLUSTER_TONES, LEARN_NODE_ICONS, learnNodeKindMeta } from "./lear
 import {
   LEARN_SKILL_LABEL_GAP,
   isLearnStepUnavailable,
+  learnMapResultMark,
   learnNodeVisual,
   learnStepNeedsRepair,
   learnRetrievabilityPercent,
   learnSkillTreeLod,
+  type LearnMapResultMark,
   type LearnNodeVisual,
   type LearnSkillTreeLayoutNode,
 } from "./learnSkillTree.logic";
@@ -35,11 +37,21 @@ export function learnReadinessLabel(node: LearnTreeNodeSummary, gt: ReturnType<t
 }
 
 export interface SkillTokenNodeData extends Record<string, unknown> {
+  /** Unique map node key (own slug, or `connected:<sourceId>:<slug>`). */
+  readonly id: string;
+  /** Set when this lesson belongs to a connected course rather than the own course. */
+  readonly courseSourceId?: string | null | undefined;
+  /** Connected lessons cannot be dragged; defaults to true for own lessons in graph mode. */
+  readonly draggable?: boolean | undefined;
+  /** Connected lessons appear immediately without spring motion; defaults to true. */
+  readonly animatePosition?: boolean | undefined;
+  /** Explicit result mark for connected lessons (including `"unknown"` when results are unavailable). */
+  readonly resultMark?: LearnMapResultMark | undefined;
   readonly graph: boolean;
   readonly neighbor: boolean;
   readonly spotlight: boolean;
-  readonly onHover: (slug: string | null) => void;
-  readonly onFocusNode: (slug: string | null) => void;
+  readonly onHover: (id: string | null) => void;
+  readonly onFocusNode: (id: string | null) => void;
   readonly nodeScale: number;
   readonly labels: string;
   readonly entry: LearnSkillTreeLayoutNode;
@@ -69,17 +81,22 @@ const tokenForeground =
 
 function tokenStatuses(
   visual: LearnNodeVisual,
+  resultMark: LearnMapResultMark,
   due: boolean,
   mistakes: number,
   overview: boolean,
   graph: boolean,
 ) {
   const primary =
-    visual === "owned" ||
-    (!overview && visual === "assisted") ||
-    ((!overview || graph) && visual === "locked")
-      ? visual
-      : null;
+    resultMark === "unknown"
+      ? overview
+        ? null
+        : ("unknown" as const)
+      : visual === "owned" ||
+          (!overview && visual === "assisted") ||
+          ((!overview || graph) && visual === "locked")
+        ? visual
+        : null;
   const visibleMistakes = overview ? 0 : mistakes;
   const count = Number(primary !== null) + Number(due) + Number(visibleMistakes > 0);
   // The 16px slot ends at the token edge. Assisted extends 20px beyond it. Chips overlap by 4px.
@@ -120,9 +137,12 @@ export function SkillTokenNode({
   } = data;
 
   const { node, role, size, labelWidth, labelHeight, routeStep, done } = entry;
+  const isConnected = Boolean(data.courseSourceId);
+  const canDrag = data.graph && data.draggable !== false;
   const readiness = learnReadinessLabel(node, gt);
   const unavailable = isLearnStepUnavailable(node);
   const visual = learnNodeVisual(node.status);
+  const resultMark = learnMapResultMark(node, done, data.resultMark);
   const kind = resolveLearnNodeKind(node);
   const kindMeta = learnNodeKindMeta(node);
   const landmark = node.landmark === true;
@@ -130,7 +150,7 @@ export function SkillTokenNode({
   const tone = LEARN_CLUSTER_TONES[cluster?.color ?? kindMeta.color];
   const retrievability = learnRetrievabilityPercent(node);
   const mistakes = node.mistakeCount ?? 0;
-  const statuses = tokenStatuses(visual, due, mistakes, overview, data.graph);
+  const statuses = tokenStatuses(visual, resultMark, due, mistakes, overview, data.graph);
   const isDimmed = dimmed && !selected;
   const shape =
     kind === "article" ? (
@@ -139,8 +159,13 @@ export function SkillTokenNode({
       <polygon points="24,1 44,12.5 44,35.5 24,47 4,35.5 4,12.5" />
     );
   const Icon = LEARN_NODE_ICONS[node.icon ?? kindMeta.icon];
+  // 16px base text scaled by 0.75 / zoom keeps landmark and focused titles >= 12px on screen even at 12% zoom.
   const labelScale =
-    data.graph && overview && (selected || data.spotlight) ? 0.625 / tooltipScale : 1;
+    overview && (landmark || capstone || (data.graph && (selected || data.spotlight)))
+      ? Math.max(1, 0.75 / tooltipScale)
+      : 1;
+  const badgeScale =
+    data.graph && overview && (selected || data.spotlight) ? Math.max(1, 0.75 / tooltipScale) : 1;
   const keepLabel =
     data.labels === "all" ||
     data.spotlight ||
@@ -240,7 +265,10 @@ export function SkillTokenNode({
         render={
           <button
             type="button"
+            data-node-key={data.id}
             data-slug={node.slug}
+            data-course={data.courseSourceId ?? undefined}
+            data-result-mark={resultMark}
             data-dimmed={isDimmed || undefined}
             data-status={visual}
             data-readiness={node.readiness}
@@ -252,12 +280,12 @@ export function SkillTokenNode({
             aria-label={label}
             tabIndex={offRoute ? -1 : undefined}
             onPointerEnter={(event) => {
-              if (data.graph && event.pointerType !== "touch") data.onHover(node.slug);
+              if (data.graph && event.pointerType !== "touch") data.onHover(data.id);
             }}
             onPointerLeave={() => data.onHover(null)}
             onFocus={(event) => {
               if (data.graph && event.currentTarget.matches(":focus-visible"))
-                data.onFocusNode(node.slug);
+                data.onFocusNode(data.id);
             }}
             onBlur={() => data.onFocusNode(null)}
             onClick={onSelect}
@@ -272,7 +300,7 @@ export function SkillTokenNode({
               "transition-colors duration-400 ease-out motion-reduce:transition-none",
               tone.rim,
               !data.graph && visual === "locked" && "text-muted-foreground/60",
-              data.graph && "cursor-grab active:cursor-grabbing",
+              canDrag && "cursor-grab active:cursor-grabbing",
               dragging && "cursor-grabbing",
               unlocked && "learn-token-unlocked",
             )}
@@ -355,7 +383,7 @@ export function SkillTokenNode({
       ) : null}
       {(unavailable || learnStepNeedsRepair(node)) && !offRoute ? (
         <span
-          style={{ scale: labelScale, transformOrigin: "bottom center" }}
+          style={{ scale: badgeScale, transformOrigin: "bottom center" }}
           className="pointer-events-none absolute bottom-full left-1/2 mb-1.5 inline-flex -translate-x-1/2 rounded-sm bg-background whitespace-nowrap"
         >
           <span className={cn("inline-flex", tokenForeground)}>
@@ -409,7 +437,7 @@ export function SkillTokenNode({
           width={labelWidth}
         />
       ) : null}
-      {selected && !offRoute && !unavailable ? (
+      {selected && !offRoute && !unavailable && !isConnected ? (
         <SkillTokenActionsToolbar
           title={node.title}
           clearance={statuses.clearance}
@@ -582,6 +610,19 @@ function TokenStatusStack({
           >
             <LearnNodeStatusIcon status="assisted" className="size-2.5" strokeWidth={2.5} />
             {"1/2"}
+          </span>
+        </span>
+      ) : null}
+      {primary === "unknown" ? (
+        <span className="rounded-full bg-background ring-2 ring-background">
+          <span
+            data-testid="learn-node-result-unknown"
+            className={cn(
+              "flex size-4 items-center justify-center rounded-full border border-border bg-card text-3xs leading-none font-semibold text-muted-foreground",
+              tokenForeground,
+            )}
+          >
+            {"?"}
           </span>
         </span>
       ) : null}

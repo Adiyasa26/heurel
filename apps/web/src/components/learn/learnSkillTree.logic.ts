@@ -2,10 +2,12 @@ import {
   LearnKnowledgeRelationshipKind,
   type LearnCluster,
   type LearnKnowledgeRelationship,
+  type LearnNodeKind,
   type LearnNodeRole,
   type LearnTreeNodeSummary,
   type LearnTreeSnapshot,
 } from "@heurel/contracts/learn";
+import { normalizeProjectPathForComparison } from "@heurel/shared/path";
 import {
   buildLearnRouteSlugs,
   collectLearnTransitivePrerequisites,
@@ -30,6 +32,77 @@ import {
 import { curveBumpY, line } from "d3-shape";
 
 import type { LearnSkillTreeFilter } from "~/learnStudioStore";
+
+/**
+ * Unique key for a lesson on the map. Own lessons keep their plain slug (which has no `:`), while
+ * connected-course lessons are scoped by `sourceId` so two courses sharing a slug never collide.
+ */
+export function learnMapNodeKey(sourceId: string | null | undefined, slug: string): string {
+  return sourceId ? `connected:${sourceId}:${slug}` : slug;
+}
+
+/** A selected lesson belonging to a connected course, kept separate from own-course selection. */
+export interface LearnConnectedLessonSelection {
+  readonly sourceId: string;
+  readonly slug: string;
+}
+
+/** The four result marks a map token can display: passed alone, with help, none, or unknown. */
+export type LearnMapResultMark = "alone" | "helped" | "none" | "unknown";
+
+export function learnMapResultMark(
+  node: Pick<LearnTreeNodeSummary, "status">,
+  done: boolean,
+  explicit?: LearnMapResultMark | undefined,
+): LearnMapResultMark {
+  if (explicit !== undefined) return explicit;
+  if (node.status === "owned" || (node.status === "stub" && done)) return "alone";
+  if (node.status === "assisted" || node.status === "verified") return "helped";
+  return "none";
+}
+
+/** Session storage key per computer and course folder, so copies and different machines stay apart. */
+export function learnCourseLocationKey(
+  environmentId: string | null | undefined,
+  workspaceRoot: string | null | undefined,
+  courseId?: string | null | undefined,
+): string {
+  const normalizedRoot = workspaceRoot ? normalizeProjectPathForComparison(workspaceRoot) : "";
+  return JSON.stringify([environmentId ?? "", normalizedRoot, courseId ?? ""]);
+}
+
+export interface LearnConnectedMapNode {
+  readonly slug: string;
+  readonly title: string;
+  readonly x: number;
+  readonly y: number;
+  readonly size: number;
+  readonly labelWidth: number;
+  readonly labelHeight: number;
+  readonly kind?: LearnNodeKind | undefined;
+  readonly role?: LearnNodeRole | undefined;
+  readonly landmark?: boolean | undefined;
+  readonly written: boolean;
+  readonly cluster?: LearnCluster | undefined;
+  readonly result: LearnMapResultMark;
+}
+
+export interface LearnConnectedMapEdge {
+  readonly id: string;
+  readonly fromKey: string;
+  readonly toKey: string;
+  readonly points: ReadonlyArray<LearnSkillTreePoint>;
+  readonly path: string;
+  readonly relationship?: LearnKnowledgeRelationshipKind | undefined;
+  readonly crossCourse?: boolean | undefined;
+}
+
+export interface LearnConnectedMapLayer {
+  readonly sourceId: string;
+  readonly title: string;
+  readonly nodes: ReadonlyArray<LearnConnectedMapNode>;
+  readonly edges: ReadonlyArray<LearnConnectedMapEdge>;
+}
 
 /** A planned step has no lesson to open yet; a step that needs repair still opens, with a warning. */
 export function isLearnStepUnavailable(node: Pick<LearnTreeNodeSummary, "readiness">) {
@@ -2282,17 +2355,23 @@ export function layoutLearnSkillTree(
   };
 }
 
-/** Keyboard travel between tokens: the nearest one whose center lies in that direction. */
-export function nearestLearnSkillNode(
-  nodes: ReadonlyArray<Pick<LearnSkillTreeLayoutNode, "node" | "x" | "y" | "width" | "height">>,
-  fromSlug: string | null,
+/** Keyboard travel between tokens by unique map key: nearest center in that direction. */
+export function nearestLearnMapNode(
+  nodes: ReadonlyArray<{
+    readonly id: string;
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  }>,
+  fromId: string | null,
   direction: "left" | "right" | "up" | "down",
 ): string | null {
-  const from = nodes.find((entry) => entry.node.slug === fromSlug);
-  if (from === undefined) return nodes[0]?.node.slug ?? null;
+  const from = nodes.find((entry) => entry.id === fromId);
+  if (from === undefined) return nodes[0]?.id ?? null;
   const fx = from.x + from.width / 2;
   const fy = from.y + from.height / 2;
-  let best: { readonly slug: string; readonly cost: number } | null = null;
+  let best: { readonly id: string; readonly cost: number } | null = null;
   for (const entry of nodes) {
     if (entry === from) continue;
     const dx = entry.x + entry.width / 2 - fx;
@@ -2303,9 +2382,28 @@ export function nearestLearnSkillNode(
     if (along <= 0) continue;
     // Straight ahead beats diagonal: sideways drift costs double.
     const cost = along + across * 2;
-    if (best === null || cost < best.cost) best = { slug: entry.node.slug, cost };
+    if (best === null || cost < best.cost) best = { id: entry.id, cost };
   }
-  return best?.slug ?? null;
+  return best?.id ?? null;
+}
+
+/** Keyboard travel between tokens: the nearest one whose center lies in that direction. */
+export function nearestLearnSkillNode(
+  nodes: ReadonlyArray<Pick<LearnSkillTreeLayoutNode, "node" | "x" | "y" | "width" | "height">>,
+  fromSlug: string | null,
+  direction: "left" | "right" | "up" | "down",
+): string | null {
+  return nearestLearnMapNode(
+    nodes.map((entry) => ({
+      id: entry.node.slug,
+      x: entry.x,
+      y: entry.y,
+      width: entry.width,
+      height: entry.height,
+    })),
+    fromSlug,
+    direction,
+  );
 }
 
 export interface LearnSkillTreeView {
@@ -2314,7 +2412,7 @@ export interface LearnSkillTreeView {
   readonly scale: number;
 }
 
-export const LEARN_SKILL_TREE_MIN_SCALE = 0.25;
+export const LEARN_SKILL_TREE_MIN_SCALE = 0.12;
 export const LEARN_SKILL_TREE_MAX_SCALE = 1.6;
 
 function clampLearnSkillTreeScale(scale: number): number {
