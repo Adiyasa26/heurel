@@ -2417,11 +2417,12 @@ describe("LearnMaterialService", () => {
           }
           const isEmpty = url.pathname === "/frame" || url.pathname === "/still-empty";
           const end = url.pathname === "/moves" ? new URL("/plain", url) : url;
-          return Effect.succeed({
-            url: end.href,
-            status: 200,
-            html: isEmpty ? empty : `<title>Finished</title><p>${text}${url.pathname}`,
-          });
+          const html = isEmpty
+            ? empty
+            : url.pathname === "/short-spa"
+              ? '<title>Short SPA</title><p>Hooks let you keep state.</p><noscript>You need to enable JavaScript to run this app.</noscript><script src="/app.js"></script>'
+              : `<title>Finished</title><p>${text}${url.pathname}`;
+          return Effect.succeed({ url: end.href, status: 200, html });
         });
       return Effect.gen(function* () {
         const materials = yield* LearnMaterialService.LearnMaterialService;
@@ -2443,6 +2444,11 @@ describe("LearnMaterialService", () => {
         expect(yield* add("page-3", "refused")).toMatchObject({
           name: "Finished (2)",
         });
+        expect(yield* add("page-4", "short-spa")).toMatchObject({
+          name: "Short SPA",
+          page: { site: "site.test", type: "html" },
+        });
+        expect(yield* materials.read(draftOwner, "page-4")).toBe("Hooks let you keep state.");
         expect(yield* refused("moves")).toBe("already-added");
         expect(yield* refused("broken")).toBe("needs-browser");
         expect(yield* refused("slow")).toBe("timeout");

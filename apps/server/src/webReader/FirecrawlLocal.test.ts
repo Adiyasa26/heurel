@@ -139,7 +139,14 @@ const makeComputer = Effect.fnUntraced(function* () {
   state.file = Buffer.from(program(port, "0.1.1"));
 
   /** Starts the service, as one start of the server does. */
-  const start = (options: { readonly canDownload?: boolean; readonly enabled?: boolean } = {}) => {
+  const start = (
+    options: {
+      readonly browser?: Effect.Effect<string | undefined>;
+      readonly canDownload?: boolean;
+      readonly enabled?: boolean;
+      readonly fileSystem?: (fs: FileSystem.FileSystem) => FileSystem.FileSystem;
+    } = {},
+  ) => {
     const settings = ServerSettings.layerTest({
       webPageReader: { enabled: options.enabled ?? false },
     });
@@ -154,11 +161,21 @@ const makeComputer = Effect.fnUntraced(function* () {
               sha256: NodeCrypto.createHash("sha256").update(state.file).digest("hex"),
             }
           : undefined,
-        browser: Effect.succeed(process.execPath),
+        browser: options.browser ?? Effect.succeed(process.execPath),
         command: (file) => [process.execPath, file],
       }),
     );
-    return service.pipe(
+    const wiredService = options.fileSystem
+      ? service.pipe(
+          Layer.provide(
+            Layer.effect(
+              FileSystem.FileSystem,
+              Effect.map(FileSystem.FileSystem, options.fileSystem),
+            ),
+          ),
+        )
+      : service;
+    return wiredService.pipe(
       Layer.provideMerge(settings),
       Layer.provide(FetchHttpClient.layer),
       Layer.provide(
@@ -492,5 +509,119 @@ it.live("stops the program and everything it started when it is removed", () =>
       expect(yield* Fiber.join(page)).toMatchObject({ reason: "failed" });
       expect(NodeFS.existsSync(computer.runs.at(-1)!.folder)).toBe(false);
     }).pipe(Effect.provide(computer.start()));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("cleans up a failed download before clearing active work for retries", () =>
+  Effect.gen(function* () {
+    const computer = yield* makeComputer();
+    const right = computer.state.file;
+    const cleanupStarted = yield* Deferred.make<void>();
+    const releaseCleanup = yield* Deferred.make<void>();
+    let pausedOnce = false;
+    const layer = computer.start({
+      canDownload: true,
+      fileSystem: (fs) => ({
+        ...fs,
+        remove: (target, options) => {
+          if (!pausedOnce && target.endsWith(".part")) {
+            pausedOnce = true;
+            return Deferred.succeed(cleanupStarted, undefined).pipe(
+              Effect.andThen(Deferred.await(releaseCleanup)),
+              Effect.andThen(fs.remove(target, options)),
+            );
+          }
+          return fs.remove(target, options);
+        },
+      }),
+    });
+    computer.state.file = right.subarray(0, 10);
+    yield* Effect.gen(function* () {
+      const reader = yield* FirecrawlLocal.FirecrawlLocal;
+      yield* reader.install({ allowDownload: true });
+      yield* Deferred.await(cleanupStarted);
+      expect(yield* until(() => true)).toMatchObject({ work: { type: "checking" }, problem: null });
+      yield* Deferred.succeed(releaseCleanup, undefined);
+      expect(
+        yield* until((status) => status.work === null && status.problem === "download"),
+      ).toMatchObject({ copy: null, work: null, problem: "download" });
+
+      computer.state.file = right;
+      yield* reader.install({ allowDownload: true });
+      expect(yield* until((status) => status.copy?.source === "heurel")).toMatchObject({
+        copy: { source: "heurel" },
+        work: null,
+        problem: null,
+      });
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("does not wait on a starting render when the reader is removed", () =>
+  Effect.gen(function* () {
+    const computer = yield* makeComputer();
+    computer.putCopy();
+    const browserStarted = yield* Deferred.make<void>();
+    const neverBrowser = yield* Deferred.make<string | undefined>();
+    let holdBrowser = false;
+    const layer = computer.start({
+      browser: Effect.suspend(() =>
+        holdBrowser
+          ? Deferred.succeed(browserStarted, undefined).pipe(
+              Effect.andThen(Deferred.await(neverBrowser)),
+            )
+          : Effect.succeed(process.execPath),
+      ),
+    });
+    yield* Effect.gen(function* () {
+      const reader = yield* FirecrawlLocal.FirecrawlLocal;
+      yield* reader.install({ allowDownload: false });
+      holdBrowser = true;
+      const page = yield* Effect.forkChild(Effect.flip(reader.render(ADDRESS)));
+      yield* Deferred.await(browserStarted);
+      holdBrowser = false;
+      expect(yield* reader.remove).toMatchObject({ enabled: false });
+      expect(yield* Fiber.join(page)).toMatchObject({ reason: "off" });
+      expect(computer.runs.filter((run) => run.arguments[0] === "scrape")).toEqual([]);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("notifies status subscribers when remove deletes the binary but fails on its folder", () =>
+  Effect.gen(function* () {
+    const computer = yield* makeComputer();
+    let failFolder = false;
+    const layer = computer.start({
+      canDownload: true,
+      fileSystem: (fs) => ({
+        ...fs,
+        remove: (target, options) => {
+          if (failFolder && NodePath.basename(target) === "firecrawl-local-0.1.1") {
+            return fs
+              .remove(NodePath.join(target, computer.fileName), { force: true })
+              .pipe(Effect.andThen(fs.remove(NodePath.join(target, "missing-lock"))));
+          }
+          return fs.remove(target, options);
+        },
+      }),
+    });
+    yield* Effect.gen(function* () {
+      const reader = yield* FirecrawlLocal.FirecrawlLocal;
+      yield* reader.install({ allowDownload: true });
+      yield* until((status) => status.copy?.source === "heurel");
+
+      const subscribed = yield* Deferred.make<void>();
+      const watch = yield* reader.changes.pipe(
+        Stream.tap(() => Deferred.succeed(subscribed, undefined)),
+        Stream.filter((status) => !status.enabled && status.copy === null),
+        Stream.runHead,
+        Effect.forkChild,
+      );
+      yield* Deferred.await(subscribed);
+
+      failFolder = true;
+      expect(yield* Effect.flip(reader.remove)).toMatchObject({ operation: "remove" });
+      expect(yield* Fiber.join(watch)).toMatchObject({ _tag: "Some" });
+    }).pipe(Effect.provide(layer));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
