@@ -106,10 +106,10 @@ describe("DocumentText", () => {
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;
       const documents = yield* DocumentText.DocumentText;
-      const read = (html: string | Uint8Array, charset?: string) => {
+      const read = (html: string | Uint8Array, charset?: string, rendered?: boolean) => {
         const path = NodePath.join(config.attachmentsDir, "page.html");
         NodeFS.writeFileSync(path, html);
-        return documents.readPage({ path, charset });
+        return documents.readPage({ path, charset, ...(rendered ? { rendered: true } : {}) });
       };
       // "日本語" in Shift_JIS.
       const japanese = Buffer.concat([
@@ -125,6 +125,13 @@ describe("DocumentText", () => {
       expect(yield* read(nested)).toEqual({ text: "Deep", cut: false });
       expect(yield* Effect.flip(read('<div id="root"></div><script></script>'))).toMatchObject({
         reason: "needs-browser",
+      });
+      const renderedShort =
+        "<p>Short docs.</p><noscript>Enable JavaScript to run this app.</noscript><script></script>";
+      expect(yield* Effect.flip(read(renderedShort))).toMatchObject({ reason: "needs-browser" });
+      expect(yield* read(renderedShort, undefined, true)).toEqual({
+        text: "Short docs.",
+        cut: false,
       });
     }).pipe(Effect.provide(layer)),
   );

@@ -401,7 +401,11 @@ function writeText(root: Element, layout: PageLayout, keepsForms: boolean): stri
   return out.toString();
 }
 
-export async function readPage(path: string, charset: string | undefined): Promise<PageRead> {
+export async function readPage(
+  path: string,
+  charset: string | undefined,
+  rendered = false,
+): Promise<PageRead> {
   const bytes = await NodeFSP.readFile(path);
   const html = decodeHtml(bytes, charset);
   if (html === undefined) return { reason: "unsupported" };
@@ -427,12 +431,14 @@ export async function readPage(path: string, charset: string | undefined): Promi
   if (text.length < SIGN_IN_MAX_CHARS && hasPassword) return { reason: "needs-sign-in" };
   // Some website kits wrap the whole page in one form.
   if (text.length < MAIN_PART_MIN_CHARS) ({ layout, text } = read(true));
-  const isEmptyApp = layout.hasEmptyApp || ASKS_FOR_SCRIPTS.test(html);
-  if (
-    (text.length < SCRIPTED_PAGE_MIN_CHARS && hasScripts) ||
-    (text.length < EMPTY_APP_MAX_CHARS && isEmptyApp)
-  ) {
-    return { reason: "needs-browser" };
+  if (!rendered) {
+    const isEmptyApp = layout.hasEmptyApp || ASKS_FOR_SCRIPTS.test(html);
+    if (
+      (text.length < SCRIPTED_PAGE_MIN_CHARS && hasScripts) ||
+      (text.length < EMPTY_APP_MAX_CHARS && isEmptyApp)
+    ) {
+      return { reason: "needs-browser" };
+    }
   }
   if (text.trim() === "") return { reason: "no-text" };
   return { ...cutToBytes(text, MAX_TEXT_BYTES), ...(title === undefined ? {} : { title }) };
