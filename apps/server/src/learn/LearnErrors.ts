@@ -287,7 +287,7 @@ export class LearnCourseConflictError extends Schema.TaggedError<LearnCourseConf
       case "duplicate":
         return "Separate this duplicate course before deleting it.";
       case "live-run":
-        return "A tutor or authoring run is still active on this course. Try again when it finishes.";
+        return "A tutor or authoring run is still active on this course. Stop it before deleting.";
     }
   }
 }
@@ -432,6 +432,8 @@ export class LearnMaterialError extends Schema.TaggedError<LearnMaterialError>()
         return "The upload is gone. Add the file again.";
       case "course-unreadable":
         return "This course cannot be opened right now.";
+      case "course-writing":
+        return "A tutor is writing in this course. Try again when it finishes.";
       case "same-course":
         return "A course cannot build on itself.";
       case "disk-full":

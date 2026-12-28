@@ -10,6 +10,7 @@ import {
   connectedCourseSource,
   connectedLessonCode,
   connectedLiveResults,
+  expectedConnectedCourse,
   isSameConnectedCourse,
   makeConnectedCourseFile,
 } from "./learnConnectedCourseFile.ts";
@@ -78,6 +79,15 @@ describe("learnConnectedCourseFile", () => {
       const renamed = yield* assignConnectedCodes("rust-basics", lessons, before);
       expect(renamed.get("a")).toBe(first.get("b"));
       expect(renamed.has("b")).toBe(false);
+
+      // Even when the new un-ID'd lesson reusing "b" comes before the renamed lesson.
+      const reordered = yield* assignConnectedCodes(
+        "rust-basics",
+        [lesson("b"), lesson("a", { lessonId: "l1" })],
+        before,
+      );
+      expect(reordered.get("a")).toBe(first.get("b"));
+      expect(reordered.has("b")).toBe(false);
     }).pipe(Effect.provide(NodeCrypto.layer)),
   );
 
@@ -95,6 +105,13 @@ describe("learnConnectedCourseFile", () => {
     expect(isSameConnectedCourse({ ...saved, pinned: false }, { courseId: "rust-basics" })).toBe(
       true,
     );
+    expect(expectedConnectedCourse({ file: saved, courseId: "rust-basics" })).toEqual(saved);
+    expect(expectedConnectedCourse({ file: saved, courseId: "go-basics" })).toBeUndefined();
+    expect(expectedConnectedCourse({ file: undefined, courseId: "rust-basics" })).toEqual({
+      courseId: "rust-basics",
+      pinned: true,
+    });
+    expect(expectedConnectedCourse({ file: undefined, courseId: undefined })).toBeUndefined();
   });
 
   it.effect("keeps what the draft was planned with unless a fresh read draws the same map", () =>

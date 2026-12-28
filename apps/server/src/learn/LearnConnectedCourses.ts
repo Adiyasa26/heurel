@@ -13,10 +13,12 @@ import * as Result from "effect/Result";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import {
+  type ConnectedCourseIdentity,
   type ConnectedCourseRead,
   connectedCourseFingerprint,
   connectedCourseSource,
   connectedLiveResults,
+  expectedConnectedCourse,
   isSameConnectedCourse,
   type LearnConnectedCourseFile,
 } from "./learnConnectedCourseFile.ts";
@@ -57,6 +59,12 @@ const savedResults = (file: LearnConnectedCourseFile | undefined) =>
     ? {}
     : { results: file.results, resultsAt: file.takenAt };
 
+const isSameWorkspace = (a: string | undefined, b: string | undefined) =>
+  a !== undefined &&
+  b !== undefined &&
+  LearnRegistryRepository.learnRegistryPathKey(a) ===
+    LearnRegistryRepository.learnRegistryPathKey(b);
+
 const make = Effect.gen(function* () {
   const materials = yield* LearnMaterialService.LearnMaterialService;
   const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
@@ -80,24 +88,40 @@ const make = Effect.gen(function* () {
   // cannot vouch for this folder: a different course may have moved in.
   const readAfterFailure = Effect.fn("LearnConnectedCourses.readAfterFailure")(function* (
     workspaceRoot: string,
+    courseUid: string,
+    expected: ConnectedCourseIdentity,
     error: LearnError,
   ): Effect.fn.Return<ConnectedCourseRead> {
     if (
       error._tag === "LearnCourseNotFoundError" ||
       (error._tag === "LearnWorkspaceInvalidError" && error.reason === "not-found")
-    )
+    ) {
       return "missing";
+    }
     const read = yield* overlay.resolveWorkspace(workspaceRoot).pipe(
       Effect.flatMap(overlay.readIdentity),
       Effect.orElseSucceed(() => undefined),
     );
-    if (read === undefined || read.status !== "ok") {
-      return read?.status === "missing" && error._tag === "LearnResultsUnavailableError"
-        ? "missing"
-        : "unreadable";
+    if (read === undefined) return "unreadable";
+    if (read.status === "missing") {
+      if (error._tag === "LearnResultsUnavailableError") return "missing";
+      if (expected.pinned && error._tag === "LearnCourseMapError") {
+        const found = yield* learn
+          .findCourseUid({ workspaceRoot })
+          .pipe(Effect.orElseSucceed(() => undefined));
+        if (found !== undefined && found.courseUid !== courseUid && !found.isUnreadable) {
+          return "missing";
+        }
+      }
+      return "unreadable";
+    }
+    if (read.status !== "ok") return "unreadable";
+    const identityUid = LearnOverlayService.learnIdentityUid(read.identity);
+    if (identityUid === undefined) {
+      return read.identity.courseId === expected.courseId ? "unreadable" : "missing";
     }
     return {
-      courseUid: LearnOverlayService.learnIdentityUid(read.identity),
+      courseUid: identityUid,
       courseId: read.identity.courseId,
       courseIdSource: "pinned",
       unreadable: error._tag !== "LearnResultsUnavailableError",
@@ -107,6 +131,7 @@ const make = Effect.gen(function* () {
   const look = Effect.fn("LearnConnectedCourses.look")(function* (
     course: LearnMaterialService.LearnSavedCourse,
     entry: LearnRegistryRepository.LearnRegistryEntry,
+    expected: ConnectedCourseIdentity,
   ): Effect.fn.Return<LearnConnectedCourse> {
     const { file } = course;
     const view = savedView(course);
@@ -115,10 +140,10 @@ const make = Effect.gen(function* () {
     );
     const read = Result.isSuccess(result)
       ? result.success
-      : yield* readAfterFailure(entry.workspaceRoot, result.failure);
+      : yield* readAfterFailure(entry.workspaceRoot, course.courseUid, expected, result.failure);
     const source = connectedCourseSource({
       courseUid: course.courseUid,
-      file: file ?? { courseId: course.courseId ?? entry.courseId, pinned: false },
+      file: expected,
       isArchived: entry.archivedAt !== undefined,
       read,
     });
@@ -160,16 +185,30 @@ const make = Effect.gen(function* () {
       let refreshed: boolean | undefined;
       const courses: Array<LearnConnectedCourse> = [];
       for (const course of saved) {
+        const expected = expectedConnectedCourse({
+          file: course.file,
+          courseId: course.courseId,
+        });
+        if (expected === undefined) {
+          courses.push({
+            ...savedView(course),
+            source: "missing",
+            ...savedResults(course.file),
+            newer: false,
+            isWriting: false,
+          });
+          continue;
+        }
         const matches = (entry: LearnRegistryRepository.LearnRegistryEntry) =>
           entry.courseUid === course.courseUid;
         const entry = entries.find(matches);
-        let live = entry && (yield* look(course, entry));
+        let live = entry && (yield* look(course, entry, expected));
         if ((live === undefined || live.source === "missing") && refreshed === undefined) {
           refreshed = yield* Effect.isSuccess(library.listLibrary({}));
           entries = yield* registry.list;
           const moved = entries.find(matches);
-          if (moved !== undefined && moved.workspaceRoot !== entry?.workspaceRoot) {
-            live = yield* look(course, moved);
+          if (moved !== undefined && !isSameWorkspace(moved.workspaceRoot, entry?.workspaceRoot)) {
+            live = yield* look(course, moved, expected);
           }
         }
         if (live !== undefined && live.source !== "missing") {
@@ -190,19 +229,21 @@ const make = Effect.gen(function* () {
 
   const readForUpdate = Effect.fn("LearnConnectedCourses.readForUpdate")(function* (
     courseUid: string,
-    expected: Pick<LearnConnectedCourseFile, "courseId" | "pinned">,
+    expected: ConnectedCourseIdentity,
   ) {
     const find = registry.list.pipe(
       Effect.map((entries) => entries.find((entry) => entry.courseUid === courseUid)),
     );
     const read = Effect.fnUntraced(function* (entry: LearnRegistryRepository.LearnRegistryEntry) {
-      const tree = yield* learn.getTree({ workspaceRoot: entry.workspaceRoot }).pipe(
-        Effect.catchTags({
-          LearnCourseNotFoundError: () => Effect.undefined,
-          LearnWorkspaceInvalidError: (error) =>
-            error.reason === "not-found" ? Effect.undefined : Effect.fail(error),
-        }),
-      );
+      const tree = yield* learn
+        .getTree({ workspaceRoot: entry.workspaceRoot, showsResultsIssue: true })
+        .pipe(
+          Effect.catchTags({
+            LearnCourseNotFoundError: () => Effect.undefined,
+            LearnWorkspaceInvalidError: (error) =>
+              error.reason === "not-found" ? Effect.undefined : Effect.fail(error),
+          }),
+        );
       return tree?.courseUid === courseUid && isSameConnectedCourse(expected, tree)
         ? tree
         : undefined;
@@ -212,7 +253,7 @@ const make = Effect.gen(function* () {
     if (tree !== undefined) return tree;
     yield* library.listLibrary({});
     const moved = yield* find;
-    if (moved !== undefined && moved.workspaceRoot !== entry?.workspaceRoot) {
+    if (moved !== undefined && !isSameWorkspace(moved.workspaceRoot, entry?.workspaceRoot)) {
       const found = yield* read(moved);
       if (found !== undefined) return found;
     }

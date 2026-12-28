@@ -2671,6 +2671,7 @@ export const LearnMaterialProblem = Schema.Literals([
   "too-much-together",
   "upload-gone",
   "course-unreadable",
+  "course-writing",
   "same-course",
   "disk-full",
   "not-editable",

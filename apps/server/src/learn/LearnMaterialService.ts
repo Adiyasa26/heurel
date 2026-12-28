@@ -54,15 +54,17 @@ import * as FirecrawlLocal from "../webReader/FirecrawlLocal.ts";
 import * as LearnChats from "./LearnChats.ts";
 import {
   chooseClaimedCourse,
+  type ConnectedCourseIdentity,
   connectedCourseProgress,
   decodeConnectedCourseFile,
   encodeConnectedCourseFile,
+  expectedConnectedCourse,
+  isSameConnectedCourse,
   type LearnConnectedCourseFile,
   makeConnectedCourseFile,
 } from "./learnConnectedCourseFile.ts";
 import { unavailableReason } from "./LearnCourseResults.ts";
 import {
-  LearnCourseConflictError,
   LearnDraftConflictError,
   LearnDraftNotFoundError,
   type LearnError,
@@ -726,17 +728,23 @@ const make = Effect.gen(function* () {
   const readCourse = Effect.fn("LearnMaterialService.readCourse")(function* (
     courseUid: string,
     sourceId: string,
-    previous?: ReadonlyArray<LearnConnectedLesson>,
+    options?: {
+      readonly previous?: ReadonlyArray<LearnConnectedLesson> | undefined;
+      readonly expected?: ConnectedCourseIdentity | undefined;
+    },
   ) {
-    const { workspaceRoot } = yield* requireCourse(courseUid);
+    const entry = yield* requireCourse(courseUid);
     const tree = yield* learn
-      .getTree({ workspaceRoot, showsResultsIssue: true })
+      .getTree({ workspaceRoot: entry.workspaceRoot, showsResultsIssue: true })
       .pipe(
         Effect.mapError((cause) => new LearnMaterialError({ reason: "course-unreadable", cause })),
       );
-    if (tree.courseUid !== courseUid) return yield* refuse("course-unreadable");
+    const expected = options?.expected ?? { courseId: entry.courseId, pinned: false };
+    if (tree.courseUid !== courseUid || !isSameConnectedCourse(expected, tree)) {
+      return yield* refuse("course-unreadable");
+    }
     const progress = learnCourseMaterialProgress(tree);
-    const course = yield* courseFileFromTree(tree, "add", previous);
+    const course = yield* courseFileFromTree(tree, "add", options?.previous);
     return {
       record: {
         sourceId,
@@ -1096,9 +1104,9 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const material = toMaterial(item);
           if (item.kind === "course") {
-            const course = yield* readCourseFile(folder, item.sourceId);
-            if (course === undefined) return { ...material, missing: true };
             const { progress: _listed, ...rest } = material;
+            const course = yield* readCourseFile(folder, item.sourceId);
+            if (course === undefined) return { ...rest, missing: true };
             const progress = connectedCourseProgress(course);
             return {
               ...rest,
@@ -1181,50 +1189,55 @@ const make = Effect.gen(function* () {
         contents: yield* courseContents(folder, sourceId),
       };
     });
-    yield* requireCourse(courseUid);
-    const before = yield* snapshot;
-    const saved =
-      before.contents === undefined ? undefined : decodeConnectedCourseFile(before.contents);
-    if (
-      before.courseId !== undefined &&
-      saved !== undefined &&
-      before.courseId !== saved.courseId
-    ) {
-      return yield* refuse("course-unreadable");
-    }
-    // Without the file we cannot tell if the original was pinned. A registry UID can follow a
-    // replacement folder, so only a pinned source matching the indexed ID can repair it.
-    const courseId = saved?.courseId ?? before.courseId;
-    if (courseId === undefined) return yield* refuse("course-unreadable");
-    const tree = yield* readSource(before.linked, { courseId, pinned: saved?.pinned ?? true });
-    const fresh = yield* courseFileFromTree(tree, "update", saved?.lessons);
-
-    yield* courseLocks.withLock(
+    const before = yield* courseLocks.withLock(
       courseUid,
       Effect.gen(function* () {
         yield* requireEditable(owner);
         yield* requireOwnerFolder(owner);
-        const current = yield* snapshot;
-        // A fingerprint omits the tutor's text and results. Compare the entire version we read.
-        if (
-          current.linked !== before.linked ||
-          current.courseId !== before.courseId ||
-          current.number !== before.number ||
-          current.contents !== before.contents
-        )
-          return yield* refuse("failed");
-        const entry = yield* requireCourse(current.linked);
-        if (entry.workspaceRoot !== tree.workspaceRoot || entry.courseId !== tree.courseId) {
-          return yield* refuse("course-unreadable");
-        }
-        if (yield* isWriting(entry)) {
-          return yield* new LearnCourseConflictError({
-            courseUid: entry.courseUid,
-            reason: "live-run",
-          });
-        }
-        yield* writeCourseFile(current.folder, sourceId, fresh).pipe(writing(current.folder));
+        return yield* snapshot;
       }),
+    );
+    const saved =
+      before.contents === undefined ? undefined : decodeConnectedCourseFile(before.contents);
+    const expected = expectedConnectedCourse({ file: saved, courseId: before.courseId });
+    if (expected === undefined) return yield* refuse("course-unreadable");
+    const tree = yield* readSource(before.linked, expected);
+    const fresh = yield* courseFileFromTree(tree, "update", saved?.lessons);
+
+    yield* courseLocks.withLock(
+      courseUid,
+      Effect.uninterruptible(
+        Effect.gen(function* () {
+          yield* requireEditable(owner);
+          yield* requireOwnerFolder(owner);
+          yield* files.recover(root).pipe(reading(root));
+          const current = yield* snapshot;
+          // A fingerprint omits the tutor's text and results. Compare the entire version we read.
+          if (
+            current.linked !== before.linked ||
+            current.courseId !== before.courseId ||
+            current.number !== before.number ||
+            current.contents !== before.contents
+          ) {
+            return yield* refuse("failed");
+          }
+          const entry = yield* requireCourse(current.linked);
+          const entryRoot = yield* fileSystem
+            .realPath(path.resolve(entry.workspaceRoot))
+            .pipe(Effect.orElseSucceed(() => entry.workspaceRoot));
+          if (
+            LearnRegistryRepository.learnRegistryPathKey(entryRoot) !==
+              LearnRegistryRepository.learnRegistryPathKey(tree.workspaceRoot) ||
+            entry.courseId !== tree.courseId
+          ) {
+            return yield* refuse("course-unreadable");
+          }
+          if (yield* isWriting(entry)) {
+            return yield* refuse("course-writing");
+          }
+          yield* writeCourseFile(current.folder, sourceId, fresh).pipe(writing(current.folder));
+        }),
+      ),
     );
   });
 
@@ -1289,15 +1302,25 @@ const make = Effect.gen(function* () {
                 const linked = item.courseUid;
                 if (linked === undefined) return item;
                 const saved = yield* readCourseFile(from, item.sourceId);
+                const expected = expectedConnectedCourse({
+                  file: saved,
+                  courseId: item.course?.courseId,
+                });
                 // The learner may have gone on in that course; without it, the older text stands.
-                const fresh = yield* readCourse(linked, item.sourceId, saved?.lessons).pipe(
-                  Effect.map((prepared): PreparedItem | undefined => prepared),
-                  Effect.catch((cause) =>
-                    Effect.logInfo("A linked course could not be read again.", { cause }).pipe(
-                      Effect.as(undefined),
-                    ),
-                  ),
-                );
+                const fresh =
+                  expected === undefined
+                    ? undefined
+                    : yield* readCourse(linked, item.sourceId, {
+                        previous: saved?.lessons,
+                        expected,
+                      }).pipe(
+                        Effect.map((prepared): PreparedItem | undefined => prepared),
+                        Effect.catch((cause) =>
+                          Effect.logInfo("A linked course could not be read again.", {
+                            cause,
+                          }).pipe(Effect.as(undefined)),
+                        ),
+                      );
                 const chosen = chooseClaimedCourse(saved, fresh?.course);
                 if (chosen === undefined) return item;
                 if (fresh !== undefined && chosen === fresh.course) {

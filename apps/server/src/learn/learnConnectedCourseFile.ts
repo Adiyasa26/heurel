@@ -63,26 +63,46 @@ export const assignConnectedCodes = Effect.fnUntraced(function* (
   lessons: ReadonlyArray<TreeLesson>,
   previous: ReadonlyArray<LearnConnectedLesson> = [],
 ) {
-  const earlier = (lesson: TreeLesson) =>
-    (lesson.lessonId === undefined
-      ? undefined
-      : previous.find((old) => old.id === lesson.lessonId)) ??
-    previous.find(
-      (old) => old.slug === lesson.slug && (old.id === undefined || lesson.lessonId === undefined),
-    );
+  const byId = new Map<string, LearnConnectedLesson>();
+  const bySlug = new Map<string, LearnConnectedLesson>();
+  for (const old of previous) {
+    if (old.id !== undefined && !byId.has(old.id)) byId.set(old.id, old);
+    if (!bySlug.has(old.slug)) bySlug.set(old.slug, old);
+  }
   const codes = new Map<string, string>();
   const taken = new Set<string>();
-  const unnamed: Array<TreeLesson> = [];
+  const claimed = new Set<string>();
+  const matched = new Set<string>();
   for (const lesson of lessons) {
-    const code = earlier(lesson)?.code;
-    if (code === undefined || taken.has(code)) {
-      unnamed.push(lesson);
+    if (lesson.lessonId === undefined) continue;
+    const old = byId.get(lesson.lessonId);
+    if (old === undefined || claimed.has(old.slug)) continue;
+    claimed.add(old.slug);
+    matched.add(lesson.slug);
+    if (old.code !== undefined && !taken.has(old.code)) {
+      codes.set(lesson.slug, old.code);
+      taken.add(old.code);
+    }
+  }
+  for (const lesson of lessons) {
+    if (matched.has(lesson.slug)) continue;
+    const old = bySlug.get(lesson.slug);
+    if (
+      old === undefined ||
+      claimed.has(old.slug) ||
+      (old.id !== undefined && lesson.lessonId !== undefined)
+    ) {
       continue;
     }
-    codes.set(lesson.slug, code);
-    taken.add(code);
+    claimed.add(old.slug);
+    matched.add(lesson.slug);
+    if (old.code !== undefined && !taken.has(old.code)) {
+      codes.set(lesson.slug, old.code);
+      taken.add(old.code);
+    }
   }
-  for (const lesson of unnamed) {
+  for (const lesson of lessons) {
+    if (codes.has(lesson.slug)) continue;
     const code = yield* connectedLessonCode(courseId, lesson.slug);
     if (taken.has(code)) continue;
     codes.set(lesson.slug, code);
@@ -113,9 +133,26 @@ export const makeConnectedCourseFile = Effect.fnUntraced(function* (input: {
   } satisfies LearnConnectedCourseFile;
 });
 
+export type ConnectedCourseIdentity = Pick<LearnConnectedCourseFile, "courseId" | "pinned">;
+
+/**
+ * What the folder must still identify as. Without the saved file we cannot know whether the
+ * original course was pinned, so only a pinned course matching the indexed ID can repair it.
+ */
+export const expectedConnectedCourse = (input: {
+  readonly file: ConnectedCourseIdentity | undefined;
+  readonly courseId: string | undefined;
+}): ConnectedCourseIdentity | undefined => {
+  if (input.file !== undefined) {
+    if (input.courseId !== undefined && input.courseId !== input.file.courseId) return undefined;
+    return { courseId: input.file.courseId, pinned: input.file.pinned };
+  }
+  return input.courseId === undefined ? undefined : { courseId: input.courseId, pinned: true };
+};
+
 /** The caller checks the UID. A pinned ID stays the same only while pinned: a folder can share it. */
 export const isSameConnectedCourse = (
-  saved: Pick<LearnConnectedCourseFile, "courseId" | "pinned">,
+  saved: ConnectedCourseIdentity,
   fresh: Pick<LearnTreeSnapshot, "courseId" | "courseIdSource">,
 ) => saved.courseId === fresh.courseId && (!saved.pinned || fresh.courseIdSource === "pinned");
 
