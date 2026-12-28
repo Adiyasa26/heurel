@@ -1,7 +1,11 @@
 import { observeResize } from "~/lib/observeResize";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { ContextMenuItem } from "@heurel/contracts/ipc";
-import type { LearnAnalogyLens, LearnTreeSnapshot } from "@heurel/contracts/learn";
+import type {
+  LearnAnalogyLens,
+  LearnConnectedCourse,
+  LearnTreeSnapshot,
+} from "@heurel/contracts/learn";
 import {
   isLearnNodeDone,
   resolveLearnNodeRole,
@@ -63,6 +67,13 @@ import { createPortal } from "react-dom";
 import { cn } from "~/lib/utils";
 
 import { learnReadinessLabel, type SkillTokenNodeData } from "./LearnSkillTreeNode";
+import { LearnConnectedCourseNodes } from "./LearnConnectedCourseNodes";
+import {
+  fitLearnMapWithConnected,
+  layoutLearnConnectedCourses,
+  resolveConnectedLessonResultMark,
+  revealLearnConnectedRect,
+} from "./learnConnectedCourses.logic";
 import { findLearnCluster, LEARN_CLUSTER_TONES } from "./learnNodeMeta";
 import {
   DEFAULT_LEARN_GRAPH_SETTINGS,
@@ -235,6 +246,11 @@ export interface LearnSkillTreeCanvasProps {
   readonly selectedSlug: string | null;
   /** Optional connected-course layers drawn beside the own course in Graph mode. */
   readonly connectedLayers?: ReadonlyArray<LearnConnectedMapLayer> | undefined;
+  /** Connected courses rendered via Map A (Side by side) when `learnConnectedCourses` is active. */
+  readonly connectedCourses?: ReadonlyArray<LearnConnectedCourse> | undefined;
+  readonly openConnectedSourceIds?: ReadonlySet<string> | undefined;
+  readonly onToggleConnectedCourse?: ((sourceId: string, open: boolean) => void) | undefined;
+  readonly onGoToConnectedCourse?: ((course: LearnConnectedCourse) => void) | undefined;
   /** Connected-course lesson selection, kept separate from own-course `selectedSlug`. */
   readonly selectedConnected?: LearnConnectedLessonSelection | null | undefined;
   readonly onSelectConnected?:
@@ -273,6 +289,10 @@ export function LearnSkillTreeCanvas({
   tree,
   selectedSlug,
   connectedLayers,
+  connectedCourses,
+  openConnectedSourceIds,
+  onToggleConnectedCourse,
+  onGoToConnectedCourse,
   selectedConnected = null,
   onSelectConnected,
   onOpenConnected,
@@ -479,6 +499,43 @@ export function LearnSkillTreeCanvas({
       (activeCluster === null || node.cluster === activeCluster) &&
       matchesQuery(node.title));
   const visible = layout.nodes.filter(({ node }) => matchesFilters(node));
+  const connectedCourseList = connectedCourses ?? [];
+  const connectedCourseById = new Map(
+    connectedCourseList.map((course) => [course.sourceId, course]),
+  );
+  const openConnectedSet = openConnectedSourceIds ?? new Set<string>();
+  const isNarrowMap = viewportSize.width > 0 && viewportSize.width < 760;
+  const connectedArrangement =
+    graph && connectedCourseList.length > 0
+      ? layoutLearnConnectedCourses(layout, connectedCourseList, openConnectedSet, {
+          narrow: isNarrowMap,
+        })
+      : null;
+  const connectedSearchMatches =
+    graph && needle !== ""
+      ? connectedCourseList.flatMap((course) => {
+          if (!course.picture) return [];
+          const clusterById = new Map(
+            course.picture.clusters.map((cluster) => [cluster.id, cluster.title]),
+          );
+          return course.picture.lessons
+            .filter((lesson) => {
+              const clusterTitle = lesson.cluster ? clusterById.get(lesson.cluster) : undefined;
+              return (
+                lesson.title.toLowerCase().includes(needle) ||
+                course.title.toLowerCase().includes(needle) ||
+                Boolean(clusterTitle && clusterTitle.toLowerCase().includes(needle))
+              );
+            })
+            .map((lesson) => ({
+              sourceId: course.sourceId,
+              courseTitle: course.title,
+              slug: lesson.slug,
+              title: lesson.title,
+              resultMark: resolveConnectedLessonResultMark(course, lesson.slug),
+            }));
+        })
+      : [];
   const pathSlugs = new Set(layout.routeSlugs);
   const openStep = (slug: string) => {
     const node = bySlug.get(slug);
@@ -491,7 +548,7 @@ export function LearnSkillTreeCanvas({
       ? gt`Nothing due. Your reviews are up to date.`
       : filter === "mistakes" && summary.mistakes === 0
         ? gt`No open mistakes.`
-        : visible.length === 0 && needle !== ""
+        : visible.length === 0 && connectedSearchMatches.length === 0 && needle !== ""
           ? gt`No matching steps`
           : null;
 
@@ -503,7 +560,7 @@ export function LearnSkillTreeCanvas({
     });
   };
 
-  const fitMap = () => {
+  const fitOwnMap = () => {
     const nodes =
       graph && nodeScale !== 1
         ? layout.nodes.map((entry) => {
@@ -518,6 +575,13 @@ export function LearnSkillTreeCanvas({
       inset,
       routeActive ? learnSkillTreeRouteRegion(layout) : undefined,
     );
+  };
+
+  const fitMap = () => {
+    if (graph && connectedArrangement && connectedArrangement.boxes.length > 0) {
+      return fitLearnMapWithConnected(layout, connectedArrangement.boxes, viewportSize, inset);
+    }
+    return fitOwnMap();
   };
 
   // A centered step leaves half the path room empty above the first step or below the last.
@@ -548,7 +612,7 @@ export function LearnSkillTreeCanvas({
     const autoView = () =>
       toViewport(
         graph
-          ? fitMap()
+          ? fitOwnMap()
           : settlePathView(
               refocusLearnSkillTree(layout, selectedSlug, viewportSize, inset) ??
                 focusLearnSkillTree(layout, viewportSize, inset),
@@ -671,7 +735,7 @@ export function LearnSkillTreeCanvas({
     cameraStateRef,
     selectedSlug,
     graph,
-    fitMap,
+    fitOwnMap,
     inset,
     layout,
     moveViewport,
@@ -683,7 +747,27 @@ export function LearnSkillTreeCanvas({
     viewportSize,
   ]);
 
-  const activeConnectedLayers = graph ? (connectedLayers ?? []) : [];
+  const activeConnectedLayers = graph
+    ? connectedArrangement
+      ? connectedArrangement.layers
+      : (connectedLayers ?? [])
+    : [];
+  const connectedCrossEdges = graph ? (connectedArrangement?.crossEdges ?? []) : [];
+  const connectedBoxes = graph ? (connectedArrangement?.boxes ?? []) : [];
+  const connectedFrames = graph ? (connectedArrangement?.frames ?? []) : [];
+  const pendingConnectedRevealRef = useRef<
+    | {
+        readonly kind: "course";
+        readonly sourceId: string;
+        readonly open: boolean;
+        readonly focusClosedButton?: boolean | undefined;
+      }
+    | {
+        readonly kind: "lesson";
+        readonly key: string;
+      }
+    | null
+  >(null);
   const connectedEntriesByKey = new Map<
     string,
     {
@@ -713,6 +797,108 @@ export function LearnSkillTreeCanvas({
     rawConnectedKey !== null && connectedEntriesByKey.has(rawConnectedKey) ? rawConnectedKey : null;
   const activeConnectedSelection =
     activeConnectedKey !== null && selectedConnected !== null ? selectedConnected : null;
+
+  const handleToggleConnectedCourse = (
+    sourceId: string,
+    open: boolean,
+    focusClosedButton = false,
+  ) => {
+    if (!open && selectedConnected?.sourceId === sourceId) {
+      onSelectConnected?.(null);
+    }
+    pendingConnectedRevealRef.current = { kind: "course", sourceId, open, focusClosedButton };
+    onToggleConnectedCourse?.(sourceId, open);
+  };
+
+  const lastRevealedConnectedKeyRef = useRef<string | null>(null);
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- pan an off-screen selected connected lesson (e.g. via Builds on or Search) after the camera settles on this mode/course
+  useEffect(() => {
+    if (activeConnectedKey === null) {
+      lastRevealedConnectedKeyRef.current = null;
+      return;
+    }
+    if (lastRevealedConnectedKeyRef.current === activeConnectedKey) return;
+    if (!cameraStateRef.current.initialized || cameraStateRef.current.courseId !== cameraKey)
+      return;
+    if (viewportSize.width <= 0 || viewportSize.height <= 0) return;
+    const entry = connectedEntriesByKey.get(activeConnectedKey);
+    if (!entry) return;
+    lastRevealedConnectedKeyRef.current = activeConnectedKey;
+    const currentView = toView(cameraStateRef.current.pendingTarget ?? camera.get());
+    const revealed = revealLearnSkillTreeNode(entry, currentView, viewportSize, inset);
+    if (revealed !== currentView) {
+      const next = toViewport(revealed);
+      cameraStateRef.current.hasUserCamera = true;
+      cameraStateRef.current.lastAutoTarget = null;
+      if (!routeActive) learnMapCameras.set(cameraKey, next);
+      moveViewport(next, cameraDuration());
+    }
+  }, [
+    activeConnectedKey,
+    connectedEntriesByKey,
+    viewportSize,
+    inset,
+    camera,
+    cameraStateRef,
+    routeActive,
+    cameraKey,
+    moveViewport,
+  ]);
+
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- pan just far enough (keeping zoom) and restore focus after Show/Hide lessons or connected search once the camera settles on this mode/course
+  useEffect(() => {
+    const pending = pendingConnectedRevealRef.current;
+    if (!pending) return;
+    if (!cameraStateRef.current.initialized || cameraStateRef.current.courseId !== cameraKey)
+      return;
+    if (viewportSize.width <= 0 || viewportSize.height <= 0) return;
+    if (pending.kind === "course") {
+      const box = connectedBoxes.find((candidate) => candidate.sourceId === pending.sourceId);
+      if (!box || box.open !== pending.open) return;
+      const targetRect = box.open ? box.revealRect : box;
+      const currentView = toView(cameraStateRef.current.pendingTarget ?? camera.get());
+      const revealed = revealLearnConnectedRect(targetRect, currentView, viewportSize, inset);
+      if (revealed !== currentView) {
+        const next = toViewport(revealed);
+        cameraStateRef.current.hasUserCamera = true;
+        cameraStateRef.current.lastAutoTarget = null;
+        if (!routeActive) learnMapCameras.set(cameraKey, next);
+        moveViewport(next, cameraDuration());
+      }
+      if (!box.open && pending.focusClosedButton) {
+        viewportRef.current
+          ?.querySelector<HTMLElement>(
+            `button[data-connected-course-button="${CSS.escape(box.sourceId)}"]`,
+          )
+          ?.focus({ preventScroll: true });
+      }
+      pendingConnectedRevealRef.current = null;
+      return;
+    }
+    const entry = connectedEntriesByKey.get(pending.key);
+    if (!entry) return;
+    const currentView = toView(cameraStateRef.current.pendingTarget ?? camera.get());
+    const revealed = revealLearnSkillTreeNode(entry, currentView, viewportSize, inset);
+    if (revealed !== currentView) {
+      const next = toViewport(revealed);
+      cameraStateRef.current.hasUserCamera = true;
+      cameraStateRef.current.lastAutoTarget = null;
+      if (!routeActive) learnMapCameras.set(cameraKey, next);
+      moveViewport(next, cameraDuration());
+    }
+    pendingConnectedRevealRef.current = null;
+  }, [
+    pendingConnectedRevealRef,
+    connectedBoxes,
+    connectedEntriesByKey,
+    viewportSize,
+    inset,
+    camera,
+    cameraStateRef,
+    routeActive,
+    cameraKey,
+    moveViewport,
+  ]);
 
   const handleMove = (viewport: Viewport) => {
     cameraStateRef.current.hasUserCamera = true;
@@ -890,6 +1076,14 @@ export function LearnSkillTreeCanvas({
     if (event.target instanceof Element && event.target.closest("[data-skill-tree-control]")) {
       return;
     }
+    const isNonNodeInteractive =
+      event.target instanceof Element &&
+      (event.target.closest("[data-connected-course-control], [data-course-steps-nav]") !== null ||
+        (event.target.closest("button, summary, a, input, textarea, select") !== null &&
+          event.target.closest("button[data-node-key]") === null));
+    if (isNonNodeInteractive && event.key !== "Escape") {
+      return;
+    }
     if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
       openContextMenuFromKeyboard(event);
       return;
@@ -961,11 +1155,37 @@ export function LearnSkillTreeCanvas({
         event.preventDefault();
         fit();
         return;
-      case "Escape":
+      case "Escape": {
+        if (graph && activeConnectedSelection !== null && activeConnectedKey !== null) {
+          event.preventDefault();
+          const focusKey = activeConnectedKey;
+          onSelectConnected?.(null);
+          viewportRef.current
+            ?.querySelector<HTMLElement>(`button[data-node-key="${CSS.escape(focusKey)}"]`)
+            ?.focus({ preventScroll: true });
+          return;
+        }
+        if (graph && onToggleConnectedCourse) {
+          const targetEl = event.target instanceof HTMLElement ? event.target : null;
+          const focusedSourceId =
+            targetEl?.closest<HTMLElement>("[data-course]")?.dataset.course ??
+            targetEl?.closest<HTMLElement>("[data-connected-course-hide]")?.dataset
+              .connectedCourseHide ??
+            targetEl?.closest<HTMLElement>("[data-source-id][data-state='open']")?.dataset
+              .sourceId ??
+            connectedBoxes.find((box) => box.open)?.sourceId ??
+            null;
+          if (focusedSourceId !== null && openConnectedSet.has(focusedSourceId)) {
+            event.preventDefault();
+            handleToggleConnectedCourse(focusedSourceId, false, true);
+            return;
+          }
+        }
         if (!routeActive || !onRouteGoalChange) return;
         event.preventDefault();
         onRouteGoalChange(null);
         return;
+      }
       case "Enter": {
         if (activeConnectedSelection !== null) {
           event.preventDefault();
@@ -986,6 +1206,17 @@ export function LearnSkillTreeCanvas({
 
   const selectResult = (slug: string) => {
     travelTo(slug);
+    setQuery("");
+    viewportRef.current?.focus();
+  };
+  const selectConnectedResult = (sourceId: string, slug: string) => {
+    const key = learnMapNodeKey(sourceId, slug);
+    if (!graph) changeMode("graph");
+    if (!openConnectedSet.has(sourceId)) {
+      onToggleConnectedCourse?.(sourceId, true);
+    }
+    onSelectConnected?.({ sourceId, slug });
+    pendingConnectedRevealRef.current = { kind: "lesson", key };
     setQuery("");
     viewportRef.current?.focus();
   };
@@ -1044,6 +1275,7 @@ export function LearnSkillTreeCanvas({
   const allEdges: ReadonlyArray<{ readonly fromKey: string; readonly toKey: string }> = [
     ...layout.edges.map((edge) => ({ fromKey: edge.from, toKey: edge.to })),
     ...activeConnectedLayers.flatMap((layer) => layer.edges),
+    ...connectedCrossEdges,
   ];
   const neighbors = new Set<string>();
   if (spotlight !== null) {
@@ -1057,6 +1289,14 @@ export function LearnSkillTreeCanvas({
     Number(activeCluster !== null) +
     Number(needle !== "") +
     Number(lens !== "fresh");
+  const useRovingCourseTab =
+    graph && (connectedCourseList.length > 0 || activeConnectedLayers.length > 0);
+  const ownTabStopSlug =
+    selectedSlug !== null && bySlug.has(selectedSlug)
+      ? selectedSlug
+      : layout.upNextSlug !== null && bySlug.has(layout.upNextSlug)
+        ? layout.upNextSlug
+        : (layout.nodes[0]?.node.slug ?? null);
   const ownTokens: SkillTokenNodeData[] = layout.nodes.map((entry) => {
     const { node } = entry;
     const id = learnMapNodeKey(null, node.slug);
@@ -1066,6 +1306,7 @@ export function LearnSkillTreeCanvas({
     const offRoute = routeActive && !entry.inRoute;
     return {
       id,
+      tabIndex: useRovingCourseTab ? (node.slug === ownTabStopSlug ? 0 : -1) : undefined,
       entry,
       selected,
       graph,
@@ -1094,8 +1335,12 @@ export function LearnSkillTreeCanvas({
     };
   });
 
-  const connectedTokens: SkillTokenNodeData[] = activeConnectedLayers.flatMap((layer) =>
-    layer.nodes.map((cnode): SkillTokenNodeData => {
+  const connectedTokens: SkillTokenNodeData[] = activeConnectedLayers.flatMap((layer) => {
+    const layerTabStopSlug =
+      activeConnectedSelection?.sourceId === layer.sourceId
+        ? activeConnectedSelection.slug
+        : (layer.nodes[0]?.slug ?? null);
+    return layer.nodes.map((cnode): SkillTokenNodeData => {
       const id = learnMapNodeKey(layer.sourceId, cnode.slug);
       const role = resolveLearnNodeRole({ role: cnode.role });
       const status =
@@ -1111,7 +1356,7 @@ export function LearnSkillTreeCanvas({
           pendingProposalCount: 0,
           orphanedPatchCount: 0,
           hasPendingTwinRep: false,
-          readiness: cnode.written ? "ready" : "planned",
+          ...(cnode.written ? {} : { readiness: "planned" as const }),
           ...(cnode.kind === undefined ? {} : { kind: cnode.kind }),
           ...(cnode.role === undefined ? {} : { role: cnode.role }),
           ...(cnode.landmark === undefined ? {} : { landmark: cnode.landmark }),
@@ -1134,9 +1379,11 @@ export function LearnSkillTreeCanvas({
       return {
         id,
         courseSourceId: layer.sourceId,
+        courseTitle: layer.title,
         draggable: false,
         animatePosition: false,
         resultMark: cnode.result,
+        tabIndex: useRovingCourseTab ? (cnode.slug === layerTabStopSlug ? 0 : -1) : undefined,
         entry,
         selected: id === activeConnectedKey,
         graph: true,
@@ -1164,8 +1411,8 @@ export function LearnSkillTreeCanvas({
           onOpenConnected?.({ sourceId: layer.sourceId, slug: cnode.slug });
         },
       };
-    }),
-  );
+    });
+  });
 
   const tokens = [...ownTokens, ...connectedTokens];
 
@@ -1211,6 +1458,32 @@ export function LearnSkillTreeCanvas({
         offRoute: false,
       })),
     ),
+    ...connectedCrossEdges.map((cedge) => {
+      const strong = cedge.fromKey === spotlight || cedge.toKey === spotlight;
+      return {
+        edge: {
+          id: cedge.id,
+          from: cedge.fromKey,
+          to: cedge.toKey,
+          points: cedge.points,
+          path: cedge.path,
+          highlighted: strong,
+          highlightKind: "none" as const,
+          emphasis: strong ? ("strong" as const) : ("faint" as const),
+          walked: false,
+          isSide: false,
+          inRoute: true,
+        },
+        fromKey: cedge.fromKey,
+        toKey: cedge.toKey,
+        ...(cedge.fromPoint ? { fromPoint: cedge.fromPoint } : {}),
+        graph: true,
+        connected: strong,
+        crossCourse: true,
+        dimmed: probe !== null && !strong,
+        offRoute: false,
+      };
+    }),
   ];
 
   const relationshipLabel = (
@@ -1493,7 +1766,14 @@ export function LearnSkillTreeCanvas({
                   if (event.key === "Enter") {
                     event.preventDefault();
                     const match = visible[0];
-                    if (match) selectResult(match.node.slug);
+                    if (match) {
+                      selectResult(match.node.slug);
+                    } else if (connectedSearchMatches[0]) {
+                      selectConnectedResult(
+                        connectedSearchMatches[0].sourceId,
+                        connectedSearchMatches[0].slug,
+                      );
+                    }
                   } else if (event.key === "Escape") {
                     event.preventDefault();
                     setQuery("");
@@ -1561,6 +1841,33 @@ export function LearnSkillTreeCanvas({
                         </li>
                       );
                     })}
+                    {connectedSearchMatches.map((match) => (
+                      <li key={learnMapNodeKey(match.sourceId, match.slug)}>
+                        <button
+                          type="button"
+                          className="flex w-full flex-wrap items-center gap-1.5 rounded-md p-1.5 text-start text-xs hover:bg-control-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                          onClick={() => selectConnectedResult(match.sourceId, match.slug)}
+                        >
+                          <span className="min-w-0 flex-1 wrap-anywhere">
+                            <span className="block text-xs text-muted-foreground">
+                              {match.courseTitle}
+                            </span>
+                            {match.title}
+                          </span>
+                          {match.resultMark !== undefined ? (
+                            <span className="text-xs text-muted-foreground">
+                              {match.resultMark === "alone"
+                                ? gt`Passed alone`
+                                : match.resultMark === "helped"
+                                  ? gt`Passed with help`
+                                  : match.resultMark === "unknown"
+                                    ? gt`Results unavailable`
+                                    : gt`No result yet`}
+                            </span>
+                          ) : null}
+                        </button>
+                      </li>
+                    ))}
                   </ol>
                 </nav>
               ) : null}
@@ -1764,10 +2071,87 @@ export function LearnSkillTreeCanvas({
             }}
             nodes={tokens}
             edges={edges}
+            frames={connectedFrames}
+            worldOverlay={
+              graph && connectedBoxes.length > 0 ? (
+                <LearnConnectedCourseNodes
+                  camera={camera}
+                  boxes={connectedBoxes}
+                  onToggleOpen={(sourceId, open) => handleToggleConnectedCourse(sourceId, open)}
+                  onGoToCourse={
+                    onGoToConnectedCourse
+                      ? (box) => {
+                          const course = connectedCourseById.get(box.sourceId);
+                          if (course) onGoToConnectedCourse(course);
+                        }
+                      : undefined
+                  }
+                />
+              ) : undefined
+            }
             routeActive={routeActive}
             onMove={handleMove}
           />
         </div>
+        {!searchFocused && connectedCourseList.length > 0 ? (
+          <nav aria-label={gt`Course steps`} data-course-steps-nav className="sr-only">
+            <details>
+              <summary>{tree.title}</summary>
+              <ol>
+                {layout.nodes.map(({ node }) => (
+                  <li key={node.slug}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isLearnStepUnavailable(node)) travelTo(node.slug);
+                        else onOpenNode(node.slug);
+                      }}
+                    >
+                      {node.title}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </details>
+            {connectedCourseList.map((course) => {
+              const lessons = course.picture?.lessons ?? [];
+              return (
+                <details key={course.sourceId}>
+                  <summary>{gt`${{ course: course.title }}, connected course`}</summary>
+                  {lessons.length > 0 ? (
+                    <ol>
+                      {lessons.map((lesson) => {
+                        const mark = resolveConnectedLessonResultMark(course, lesson.slug);
+                        const resultCopy =
+                          mark === undefined
+                            ? null
+                            : mark === "alone"
+                              ? gt`passed alone`
+                              : mark === "helped"
+                                ? gt`passed with help`
+                                : mark === "unknown"
+                                  ? gt`results unavailable`
+                                  : gt`no result yet`;
+                        return (
+                          <li key={lesson.slug}>
+                            <button
+                              type="button"
+                              onClick={() => selectConnectedResult(course.sourceId, lesson.slug)}
+                            >
+                              {resultCopy !== null
+                                ? gt`${{ course: course.title }}, ${{ title: lesson.title }}, ${{ status: resultCopy }}`
+                                : gt`${{ course: course.title }}, ${{ title: lesson.title }}`}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  ) : null}
+                </details>
+              );
+            })}
+          </nav>
+        ) : null}
         {graph && filterEmptyNote !== null ? (
           <div
             className="pointer-events-none absolute bottom-3 left-3 z-10 flex justify-center"

@@ -10,6 +10,7 @@ import { EnvironmentId, ProjectId, ThreadId } from "@heurel/contracts/baseSchema
 import type { KnownComposerContextRecord } from "@heurel/contracts/composerContext";
 import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import type {
+  LearnConnectedCourse,
   LearnCourseDepth,
   LearnDraft,
   LearnLibraryCourse,
@@ -47,6 +48,7 @@ import type { SidebarEmbedding } from "../Sidebar";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { SidebarProvider } from "../ui/sidebar";
 import { readLocalLearnQuickHelp, setLearnQuickHelp } from "./learnQuickHelpStore";
+import { forgetLearnConnectedSession } from "./learnConnectedCourses.logic";
 import { forgetLearnMapCameras } from "./LearnSkillTreeCanvas";
 import { learnChatFile, learnMaterialFile } from "./learnPane.logic";
 import { learnShortcutLabel } from "./learnShortcuts";
@@ -76,6 +78,7 @@ vi.mock(import("../files/ReadOnlySourcePreview"), () => ({
 const rpc = vi.hoisted(() => ({
   client: null as LearnStudioRpcClient | null,
   canRefresh: true,
+  canConnectedCourses: false,
   materials: null as Partial<LearnLibraryRpcClient> | null,
   canUpdateRoutes: true,
   chapterWriterSupported: false,
@@ -170,7 +173,7 @@ vi.mock(import("../../state/entities"), async (original) => {
     },
     useServerConfigs: () => {
       const configs = actual.useServerConfigs();
-      return rpc.materials || rpc.chapterWriterSupported
+      return rpc.materials || rpc.chapterWriterSupported || rpc.canConnectedCourses
         ? (new Map([
             [
               ENVIRONMENT,
@@ -182,6 +185,7 @@ vi.mock(import("../../state/entities"), async (original) => {
                     learnPages: Boolean(rpc.materials),
                     learnPageRefresh: rpc.canRefresh,
                     learnChapterWriter: rpc.chapterWriterSupported,
+                    learnConnectedCourses: rpc.canConnectedCourses,
                   },
                 },
               },
@@ -628,6 +632,9 @@ const INITIAL_DRAFT_STATE = useComposerDraftStore.getState();
 async function reset(tree = makeTree(), node: LearnNodeDocument = NODE) {
   useLearnStudioStore.getState().reset();
   forgetLearnMapCameras();
+  forgetLearnConnectedSession();
+  rpc.canConnectedCourses = false;
+  rpc.materials = null;
   useComposerDraftStore.setState(INITIAL_DRAFT_STATE, true);
   tutor.canUseTutor = false;
   tutor.busy = false;
@@ -5639,5 +5646,294 @@ describe("LearnWorkspaceView Hands-On session", () => {
       .element(page.getByRole("button", { name: /Clean Boolean Cutouts, .*Planned/ }))
       .toHaveAttribute("aria-pressed", "true");
     await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("80%");
+  });
+
+  it("gates Map A behind learnConnectedCourses and supports buildsOn, connected card, Open in, and Back to", async () => {
+    const tsTree: LearnTreeSnapshot = {
+      ...makeRouteTree(),
+      courseId: "typescript-course",
+      courseUid: "uid-ts",
+      title: "TypeScript",
+      workspaceRoot: "/workspace/ts",
+      nodes: makeRouteTree().nodes.map((entry) =>
+        entry.slug === "bevel" ? { ...entry, title: "Interfaces", buildsOn: ["11111111"] } : entry,
+      ),
+    };
+    const jsConnectedSaved: LearnConnectedCourse = {
+      sourceId: "src-js",
+      title: "JavaScript",
+      source: "unchecked",
+      picture: {
+        title: "JavaScript",
+        clusters: [
+          { id: "basics", title: "Basics", color: "blue" },
+          { id: "async", title: "Async", color: "violet" },
+        ],
+        lessons: [
+          {
+            slug: "vars",
+            code: "11111111",
+            title: "Variables",
+            written: true,
+            cluster: "basics",
+            prerequisites: [],
+          },
+          {
+            slug: "promises",
+            code: "22222222",
+            title: "Promises",
+            written: false,
+            cluster: "async",
+            prerequisites: ["vars"],
+          },
+          {
+            slug: "legacy",
+            code: "33333333",
+            title: "Legacy Callbacks",
+            written: true,
+            cluster: "async",
+            prerequisites: ["vars"],
+          },
+        ],
+        relationships: [],
+      },
+      newer: false,
+      isWriting: false,
+    };
+    const jsConnectedLive: LearnConnectedCourse = {
+      ...jsConnectedSaved,
+      source: "available",
+      workspaceRoot: "/workspace/js",
+      results: { vars: "alone", promises: "none", legacy: "helped" },
+      liveSlugs: { vars: "vars-renamed", promises: "promises", legacy: null },
+    };
+
+    const connectedCoursesSpy = vi.fn(async ({ live }: { readonly live: boolean }) => ({
+      ok: true as const,
+      data: { courses: [live ? jsConnectedLive : jsConnectedSaved] },
+    }));
+
+    const emptyMaterials = vi.fn(async () => ({
+      ok: true as const,
+      data: { materials: [], removed: [] },
+    }));
+
+    // 1. With capability OFF, connectedCourses is never called and nothing new renders.
+    await reset(tsTree, NODE);
+    rpc.materials = {
+      listMaterials: emptyMaterials,
+      connectedCourses: connectedCoursesSpy,
+    };
+    await using _viewport = await widenViewport();
+    {
+      await using _screen = await render(
+        <Workspace workspaceRoot="/workspace/ts" initialNodeSlug="bevel" />,
+        { router: "/learn" },
+      );
+      await userEvent.click(page.getByRole("button", { name: "Graph" }));
+      expect(connectedCoursesSpy).not.toHaveBeenCalled();
+      expect(document.querySelector('[data-testid="learn-connected-course-card"]')).toBeNull();
+    }
+
+    // 2. With capability ON, loads saved first then live, shows Map A, buildsOn, connected card, Open in, and Back to.
+    await reset(tsTree, NODE);
+    rpc.canConnectedCourses = true;
+    rpc.materials = {
+      listMaterials: emptyMaterials,
+      connectedCourses: connectedCoursesSpy,
+    };
+    {
+      await using screen = await render(
+        <Workspace workspaceRoot="/workspace/ts" initialNodeSlug="bevel" followSelection />,
+        { router: "/learn" },
+      );
+      const navSpy = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+      await userEvent.click(page.getByRole("button", { name: "Graph" }));
+
+      await expect.poll(() => connectedCoursesSpy.mock.calls.length).toBe(2);
+      expect(connectedCoursesSpy.mock.calls.map(([arg]) => arg.live)).toEqual([false, true]);
+
+      await expect
+        .element(page.getByTestId("learn-connected-course-progress"))
+        .toHaveTextContent("1 of 3 passed alone");
+
+      // Own lesson card shows optional "Builds on JavaScript · Variables" without locking.
+      await userEvent.click(page.getByRole("button", { name: /^Interfaces,/ }));
+      const buildsOn = page.getByTestId("learn-details-builds-on");
+      await expect.element(buildsOn).toHaveTextContent("Builds on JavaScript · Variables");
+
+      // Clicking "Builds on" opens JavaScript and shows the connected lesson card with fixed copy.
+      await userEvent.click(
+        buildsOn.getByRole("button", { name: "Builds on JavaScript · Variables" }),
+      );
+      const connectedCard = page.getByTestId("learn-connected-lesson-card");
+      await expect
+        .element(page.getByTestId("learn-connected-lesson-result"))
+        .toHaveTextContent("Passed alone");
+      expect(connectedCard.element().textContent).toContain(
+        "This lesson is optional. It doesn't affect your progress here.",
+      );
+
+      // Pressing Escape while focus is inside the Connected Lesson Card closes it and returns focus to the lesson on the map.
+      const openInBtn = page.getByTestId("learn-connected-open-in-course").element() as HTMLElement;
+      openInBtn.focus();
+      await userEvent.keyboard("{Escape}");
+      await expect.element(connectedCard).not.toBeInTheDocument();
+      await expect
+        .poll(() => document.activeElement?.getAttribute("data-node-key"))
+        .toBe("connected:src-js:vars");
+
+      // Deleted live lesson shows "This lesson is no longer in JavaScript." with no Open button (Case 34).
+      await userEvent.click(
+        page.getByRole("button", { name: "JavaScript, Legacy Callbacks, passed with help" }),
+      );
+      await expect
+        .element(page.getByTestId("learn-connected-lesson-gone"))
+        .toHaveTextContent("This lesson is no longer in JavaScript.");
+      expect(document.querySelector('[data-testid="learn-connected-open-in-course"]')).toBeNull();
+
+      // Unwritten connected lesson opens JavaScript's map at that lesson, never an empty reader (Case 42).
+      await userEvent.click(
+        page.getByRole("button", { name: /JavaScript, Promises, no result yet/ }),
+      );
+      await userEvent.click(page.getByTestId("learn-connected-open-in-course"));
+      expect(navSpy).toHaveBeenLastCalledWith({
+        to: "/learn",
+        search: {
+          env: ENVIRONMENT,
+          workspace: "/workspace/js",
+          view: "map",
+          node: "promises",
+        },
+      });
+
+      // Written (renamed) connected lesson opens JavaScript's live slug in lesson view (Case 34) and saves Back to TypeScript.
+      await userEvent.click(
+        page.getByRole("button", { name: "JavaScript, Variables, passed alone" }),
+      );
+      await userEvent.click(page.getByTestId("learn-connected-open-in-course"));
+      expect(navSpy).toHaveBeenLastCalledWith({
+        to: "/learn",
+        search: {
+          env: ENVIRONMENT,
+          workspace: "/workspace/js",
+          view: "lesson",
+          node: "vars-renamed",
+        },
+      });
+    }
+
+    // 3. Opening JavaScript shows "Back to TypeScript"; clicking it navigates back and restores Graph + open JS.
+    const jsTree: LearnTreeSnapshot = {
+      ...makeRouteTree(),
+      courseId: "js-course",
+      courseUid: "uid-js",
+      title: "JavaScript",
+      workspaceRoot: "/workspace/js",
+    };
+    const emptyConnected = vi.fn(async () => ({ ok: true as const, data: { courses: [] } }));
+    rpc.client = createClient(jsTree, NODE);
+    rpc.materials = { listMaterials: emptyMaterials, connectedCourses: emptyConnected };
+    {
+      await using screen = await render(
+        <Workspace workspaceRoot="/workspace/js" initialNodeSlug="basics" />,
+        { router: "/learn" },
+      );
+      const navSpy = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+      const backButton = page.getByTestId("learn-connected-return");
+      await expect.element(backButton).toHaveTextContent("Back to TypeScript");
+      await userEvent.click(backButton);
+      expect(navSpy).toHaveBeenLastCalledWith({
+        to: "/learn",
+        search: {
+          env: ENVIRONMENT,
+          course: "uid-ts",
+          workspace: "/workspace/ts",
+          view: "map",
+          node: "bevel",
+        },
+      });
+    }
+
+    // 4. Reopening TypeScript consumes the restore state even when the course has a saved route goal:
+    // Graph mode + JavaScript open + Variables card stay restored.
+    useLearnStudioStore.getState().setActiveRouteGoalSlug(null);
+    rpc.client = createClient(tsTree, NODE);
+    rpc.materials = { listMaterials: emptyMaterials, connectedCourses: connectedCoursesSpy };
+    {
+      await using _screen = await render(
+        <Workspace workspaceRoot="/workspace/ts" initialNodeSlug="bevel" />,
+        { router: "/learn" },
+      );
+      await expect
+        .element(page.getByTestId("learn-connected-course-frame-header"))
+        .toBeInTheDocument();
+      expect(
+        page.getByTestId("learn-connected-course-frame-header").element().textContent,
+      ).toContain("JavaScript");
+      await expect.element(page.getByTestId("learn-connected-lesson-card")).toBeInTheDocument();
+      expect(page.getByTestId("learn-connected-lesson-card").element().textContent).toContain(
+        "Variables",
+      );
+    }
+  });
+
+  it("shows Results unavailable (never 0 passed) when connected results cannot be read", async () => {
+    const tsTree: LearnTreeSnapshot = {
+      ...makeRouteTree(),
+      courseId: "ts-busy",
+      courseUid: "uid-ts-busy",
+      title: "TypeScript",
+      workspaceRoot: "/workspace/ts-busy",
+    };
+    const busyCourse: LearnConnectedCourse = {
+      sourceId: "src-js",
+      title: "JavaScript",
+      source: "available",
+      workspaceRoot: "/workspace/js-busy",
+      picture: {
+        title: "JavaScript",
+        clusters: [],
+        lessons: [{ slug: "vars", title: "Variables", written: true, prerequisites: [] }],
+        relationships: [],
+      },
+      newer: false,
+      isWriting: false,
+    };
+    await reset(tsTree, NODE);
+    rpc.canConnectedCourses = true;
+    rpc.materials = {
+      listMaterials: vi.fn(async () => ({
+        ok: true as const,
+        data: { materials: [], removed: [] },
+      })),
+      connectedCourses: vi.fn(async () => ({ ok: true as const, data: { courses: [busyCourse] } })),
+    };
+    await using _viewport = await widenViewport();
+    await using _screen = await render(
+      <Workspace workspaceRoot="/workspace/ts-busy" initialNodeSlug="bevel" />,
+      { router: "/learn" },
+    );
+    await userEvent.click(page.getByRole("button", { name: "Graph" }));
+
+    const card = page.getByTestId("learn-connected-course-card");
+    await expect
+      .element(page.getByTestId("learn-connected-course-progress"))
+      .toHaveTextContent("Results unavailable");
+    expect(card.element().textContent).not.toContain("0 of");
+    expect(card.element().textContent).not.toContain("chapter");
+
+    await userEvent.click(page.getByRole("button", { name: "Show JavaScript lessons" }));
+    await userEvent.click(
+      page.getByRole("button", { name: "JavaScript, Variables, results unavailable" }),
+    );
+    const lessonCard = page.getByTestId("learn-connected-lesson-card");
+    await expect
+      .element(page.getByTestId("learn-connected-lesson-result"))
+      .toHaveTextContent("Results unavailable");
+    expect(lessonCard.element().textContent).toContain("We couldn't read the results.");
+    await expect
+      .element(page.getByTestId("learn-connected-open-in-course"))
+      .toHaveTextContent("Open in JavaScript");
   });
 });
