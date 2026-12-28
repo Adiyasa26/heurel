@@ -966,6 +966,12 @@ const LearnNodeShapeFields = {
 export const LearnNodeReadiness = Schema.Literals(["planned", "ready", "needs-repair"]);
 export type LearnNodeReadiness = typeof LearnNodeReadiness.Type;
 
+/** Eight lowercase hex characters that name a lesson another course builds on. */
+export const LearnBuildsOnCode = Schema.String.check(Schema.isPattern(/^[0-9a-f]{8}$/));
+export type LearnBuildsOnCode = typeof LearnBuildsOnCode.Type;
+
+export const LEARN_BUILDS_ON_LIMIT = 3;
+
 export const LearnTreeNodeSummary = Schema.Struct({
   slug: LearnSlug,
   /** Absent before the first save in this course. */
@@ -1010,6 +1016,10 @@ export const LearnTreeNodeSummary = Schema.Struct({
   /** The smallest end-to-end version of the course's task this node can already complete. */
   wholeTaskVersion: Schema.optional(LearnWholeTaskVersion),
   readiness: Schema.optional(LearnNodeReadiness),
+  /** Codes of lessons in a connected course that this lesson builds on, as `tree.json` names them. */
+  buildsOn: Schema.optional(
+    Schema.Array(LearnBuildsOnCode).check(Schema.isMaxLength(LEARN_BUILDS_ON_LIMIT)),
+  ),
   ...LearnNodeShapeFields,
 });
 export type LearnTreeNodeSummary = typeof LearnTreeNodeSummary.Type;
@@ -2059,10 +2069,6 @@ export const LearnMaterial = Schema.Struct({
   missing: Schema.optional(Schema.Boolean),
 });
 export type LearnMaterial = typeof LearnMaterial.Type;
-
-/** Eight lowercase hex characters that name a lesson another course builds on. */
-export const LearnBuildsOnCode = Schema.String.check(Schema.isPattern(/^[0-9a-f]{8}$/));
-export type LearnBuildsOnCode = typeof LearnBuildsOnCode.Type;
 
 export const LearnConnectedLessonResult = Schema.Literals(["alone", "helped", "none"]);
 export type LearnConnectedLessonResult = typeof LearnConnectedLessonResult.Type;

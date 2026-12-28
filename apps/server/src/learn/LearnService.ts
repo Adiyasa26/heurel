@@ -358,6 +358,7 @@ interface CourseNode {
   readonly explicitHandsOn?: boolean | undefined;
   readonly landmark?: boolean | undefined;
   readonly companionOf?: string | undefined;
+  readonly buildsOn?: ReadonlyArray<string> | undefined;
   readonly isOverlaySplit: boolean;
   /** Whether `course/nodes/<slug>/material.md` exists on disk with non-whitespace content. */
   readonly hasMaterialFile: boolean;
@@ -378,6 +379,7 @@ interface Course {
   /** Authored links from `tree.json` and `relationships.json`, unchecked against nodes. */
   readonly relationships: ReadonlyArray<LearnKnowledgeRelationship>;
   readonly relationshipIssues: ReadonlyArray<LearnCourseCompileIssue>;
+  readonly buildsOnIssues: ReadonlyArray<LearnCourseCompileIssue>;
   /** Parsed `course/glossary.md`; lessons resolve `[[term]]` against it. */
   readonly glossary: ReadonlyArray<LearnGlossaryEntry>;
   readonly nodes: ReadonlyArray<CourseNode>;
@@ -1715,6 +1717,7 @@ const make = Effect.gen(function* () {
           ...(explicitHandsOn === undefined ? {} : { explicitHandsOn }),
           ...(landmark === undefined ? {} : { landmark }),
           ...(companionOf === undefined || companionOf === entry.slug ? {} : { companionOf }),
+          ...(entry.buildsOn === undefined ? {} : { buildsOn: entry.buildsOn }),
           isOverlaySplit: false,
           hasMaterialFile,
           ...(workspaceIssues.length === 0 ? {} : { workspaceIssues }),
@@ -1737,6 +1740,7 @@ const make = Effect.gen(function* () {
         ...(tree.relationshipIssues ?? []),
         ...(enrichment.relationshipIssues ?? []),
       ],
+      buildsOnIssues: tree.buildsOnIssues ?? [],
       glossary: glossaryMarkdown === undefined ? [] : parseLearnGlossary(glossaryMarkdown),
       nodes,
     } satisfies Course;
@@ -1897,6 +1901,7 @@ const make = Effect.gen(function* () {
         ...(doc.parentQuestion === undefined ? {} : { parentQuestion: doc.parentQuestion }),
         ...(doc.wholeTaskVersion === undefined ? {} : { wholeTaskVersion: doc.wholeTaskVersion }),
         readiness: node.readiness,
+        ...(node.buildsOn === undefined ? {} : { buildsOn: node.buildsOn }),
       })),
       updatedAt,
       ...(state.course.goal === undefined ? {} : { goal: state.course.goal }),
