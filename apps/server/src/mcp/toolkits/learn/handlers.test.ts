@@ -179,6 +179,7 @@ const callAs = (
           }),
       }),
       Layer.mock(LearnService.LearnService)({
+        currentResultRevision: () => 0,
         getTree: () => Effect.sync(() => (calls.push("getTree"), tree)),
         readNode: () => Effect.sync(() => (calls.push("readNode"), options.nodeOverride ?? node)),
         preflight: () => Effect.sync(() => (calls.push("preflight"), preflightResult)),
@@ -567,7 +568,7 @@ it.effect("offers web pages to the chat itself while they are on, never to a hel
                   getThreadShell: () =>
                     Effect.succeed({ ...liveThreadShell(threadId), activeRunId: runId }),
                 }),
-                Layer.mock(LearnService.LearnService)({}),
+                Layer.mock(LearnService.LearnService)({ currentResultRevision: () => 0 }),
               ),
             ),
           ),
@@ -695,7 +696,7 @@ it.effect(
           Layer.provideMerge(LearnObservationBroker.layer),
           Layer.provide(
             Layer.mergeAll(
-              Layer.mock(LearnService.LearnService)({}),
+              Layer.mock(LearnService.LearnService)({ currentResultRevision: () => 0 }),
               Layer.mock(LearnSourceReader.LearnSourceReader)({}),
               Layer.mock(ThreadManagement.ThreadManagementService)({
                 getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
