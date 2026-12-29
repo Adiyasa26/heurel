@@ -199,6 +199,8 @@ const makeHarness = (
     readonly onLaunchRecorded?: (record: LaunchRecord) => Effect.Effect<void>;
     readonly beforeGetInstance?: (instanceId: string) => Effect.Effect<void>;
     readonly beforeWithSettingsSnapshot?: () => Effect.Effect<void>;
+    readonly beforeLaunchClaim?: () => Effect.Effect<void>;
+    readonly beforeMaterialFindFolder?: () => Effect.Effect<void>;
     readonly onRegistryFileWritten?: (path: string) => Effect.Effect<void>;
     readonly gitExecute?: (input: {
       readonly cwd: string;
@@ -268,8 +270,22 @@ const makeHarness = (
       readonly modelSelection: ModelSelection;
       readonly runtimeMode: string;
       readonly initialMessage?: { readonly text: string };
+      readonly beforeClaim?: () => Effect.Effect<boolean>;
     }) =>
       Effect.gen(function* () {
+        if (options.beforeLaunchClaim !== undefined) {
+          yield* options.beforeLaunchClaim();
+        }
+        if (input.beforeClaim !== undefined) {
+          const authorized = yield* input.beforeClaim();
+          if (!authorized) {
+            return yield* new LearnStorageError({
+              operation: "write",
+              path: input.threadId,
+              cause: "Thread launch aborted before creation.",
+            });
+          }
+        }
         if (options.onLaunch !== undefined) {
           yield* options.onLaunch({
             threadId: input.threadId,
@@ -359,7 +375,7 @@ const makeHarness = (
   } as unknown as TextGeneration.TextGeneration["Service"]);
 
   const fsLayer =
-    options.onRegistryFileWritten === undefined
+    options.onRegistryFileWritten === undefined && options.beforeMaterialFindFolder === undefined
       ? platformLayer
       : Layer.effect(
           FileSystem.FileSystem,
@@ -367,13 +383,18 @@ const makeHarness = (
             const inner = yield* FileSystem.FileSystem;
             return FileSystem.FileSystem.of({
               ...inner,
+              exists: (target) =>
+                (options.beforeMaterialFindFolder !== undefined && target.includes("learn-files")
+                  ? options.beforeMaterialFindFolder()
+                  : Effect.void
+                ).pipe(Effect.andThen(inner.exists(target))),
               rename: (from, to) =>
                 inner
                   .rename(from, to)
                   .pipe(
                     Effect.tap(() =>
-                      to.endsWith("registry.json")
-                        ? options.onRegistryFileWritten!(to)
+                      options.onRegistryFileWritten !== undefined && to.endsWith("registry.json")
+                        ? options.onRegistryFileWritten(to)
                         : Effect.void,
                     ),
                   ),
@@ -1046,6 +1067,7 @@ describe("LearnChapterWriter", () => {
               }),
             whenSaved: () => Effect.void,
             hasPendingSave: () => Effect.succeed(false),
+            hasPendingSaveSync: () => false,
             finishSaves: Effect.void,
           });
           const restartHarness = makeHarness(baseDir, { historyLayer: recordingHistory });
@@ -1412,6 +1434,7 @@ describe("LearnChapterWriter", () => {
               }),
             whenSaved: () => Effect.void,
             hasPendingSave: () => Effect.succeed(false),
+            hasPendingSaveSync: () => false,
             finishSaves: Effect.void,
           });
           const testHarness = makeHarness(baseDir, { historyLayer: recordingHistory });
@@ -2383,6 +2406,8 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
               Effect.succeed(
                 LearnRegistryRepository.learnRegistryPathKey(root) === slowAKey && slowAPending,
               ),
+            hasPendingSaveSync: (root) =>
+              LearnRegistryRepository.learnRegistryPathKey(root) === slowAKey && slowAPending,
             finishSaves: Effect.void,
           });
           const slowHarness = makeHarness(baseDir, {
@@ -2851,6 +2876,7 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
                   })
                 : Effect.void,
             hasPendingSave: () => Effect.succeed(savePending),
+            hasPendingSaveSync: () => savePending,
             finishSaves: Effect.void,
           });
           const waiterHarness = makeHarness(baseDir, {
@@ -4199,9 +4225,9 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             expect(cursorHarness.launches).toHaveLength(0);
           }).pipe(Effect.provide(cursorHarness.layer));
 
-          // R8 H2 + R9 H2/M2: Calling `redoCluster` during Step B invalidates in-flight automatic
-          // eligibility synchronously at the SQLite commit boundary, AND an obsolete Step B lookup
-          // returning an exhausted usage window must NOT publish a stale waiting state!
+          // R8 H2 + R9 H2/M2 + R10 L1: Suspend `redoCluster` inside its post-commit `snapshot()`
+          // material lookup so we prove commit-boundary timing BEFORE `redoCluster` returns or
+          // `notifyResultSaved` runs, and assert an obsolete exhausted lookup publishes no wait!
           const redoBase = `${baseDir}/redo-stepb`;
           const rootRedo = `${redoBase}/courses/redo-course`;
           writeThreeChapterCourse(rootRedo, {
@@ -4210,7 +4236,10 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
           });
           const redoEntered = yield* Deferred.make<void>();
           const redoRelease = yield* Deferred.make<void>();
+          const redoMaterialEntered = yield* Deferred.make<void>();
+          const redoMaterialRelease = yield* Deferred.make<void>();
           let redoPicks = 0;
+          let suspendRedoMaterial = false;
           const redoAgent: AgentStub = {
             instanceId: "claudeAgent",
             driver: "claudeAgent",
@@ -4227,6 +4256,14 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
                   yield* Deferred.await(redoRelease);
                 }
               }),
+            beforeMaterialFindFolder: () =>
+              suspendRedoMaterial
+                ? Effect.gen(function* () {
+                    suspendRedoMaterial = false;
+                    yield* Deferred.succeed(redoMaterialEntered, undefined);
+                    yield* Deferred.await(redoMaterialRelease);
+                  })
+                : Effect.void,
           });
           yield* Effect.gen(function* () {
             const writer = yield* LearnChapterWriter.LearnChapterWriter;
@@ -4243,8 +4280,15 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             yield* TestClock.adjust("6 seconds");
             const sweepFiber = yield* writer.sweepAutoWrite.pipe(Effect.forkChild);
             yield* Deferred.await(redoEntered);
-            yield* learn.redoCluster({ workspaceRoot: rootRedo, clusterId: "vars" });
-            // Commit-boundary revision incremented synchronously by redoCluster (R9 H2).
+
+            // Fork `redoCluster` and suspend it inside `snapshot()`'s material lookup AFTER SQLite commits!
+            suspendRedoMaterial = true;
+            const redoFiber = yield* learn
+              .redoCluster({ workspaceRoot: rootRedo, clusterId: "vars" })
+              .pipe(Effect.forkChild);
+            yield* Deferred.await(redoMaterialEntered);
+
+            // Commit-boundary revision ALREADY incremented while `redoCluster` is still suspended (R10 L1)!
             expect(learn.currentResultRevision("uid-redo-course")).toBeGreaterThan(revAfterTestOut);
             // Make the obsolete Step B lookup #5 see an exhausted usage window (R9 M2).
             redoAgent.usageLimits = {
@@ -4262,7 +4306,7 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             yield* Deferred.succeed(redoRelease, undefined);
             yield* Fiber.join(sweepFiber);
             expect(redoHarness.launches).toHaveLength(0);
-            // Obsolete Step B evaluation MUST NOT publish a stale `limitUntil` wait after Redo (R9 M2)!
+            // Obsolete Step B evaluation MUST NOT publish a stale `limitUntil` wait while Redo is still suspended!
             const redoSnap = Option.getOrThrow(
               yield* writer.stream({ includeAutoWrite: true }).pipe(Stream.runHead),
             );
@@ -4270,6 +4314,9 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             if (redoSnap._tag === "Snapshot") {
               expect(redoSnap.autoWrite ?? []).toHaveLength(0);
             }
+            // Now let `redoCluster` finish its snapshot and return.
+            yield* Deferred.succeed(redoMaterialRelease, undefined);
+            yield* Fiber.join(redoFiber);
             yield* TestClock.adjust("6 seconds");
             yield* writer.sweepAutoWrite;
             expect(redoHarness.launches).toHaveLength(0);
@@ -4291,6 +4338,7 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             commitChanges: () => Effect.succeed({ _tag: "Clean" as const }),
             commitInBackground: () => Effect.void,
             hasPendingSave: () => Effect.sync(() => multiSavePending),
+            hasPendingSaveSync: () => multiSavePending,
             whenSaved: () => Deferred.await(multiSaveRelease),
             finishSaves: Effect.void,
           });
@@ -4570,6 +4618,262 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             );
             expect(afterSwapRollback?.writing).toBeUndefined();
           }).pipe(Effect.provide(postResHarness.layer));
+
+          // R10 H1: Ordinary navigation (`recordOpened`, `setDepth`) after a qualifying result
+          // (both before debounce expiry AND while waiting on `tutor-busy`) must NOT cancel launch!
+          const navBase = `${baseDir}/nav-keeps-eligibility`;
+          const rootNav = `${navBase}/courses/nav-course`;
+          writeThreeChapterCourse(rootNav, { courseUid: "uid-nav-course", courseId: "nav-course" });
+          const navHarness = makeHarness(navBase, { autoWriteNextChapter: true });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+            yield* learn.markRead({ workspaceRoot: rootNav, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootNav,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            // Navigate and change depth within the 5-second debounce window!
+            yield* learn.recordOpened({ workspaceRoot: rootNav, nodeSlug: "v2" });
+            yield* learn.setDepth({ workspaceRoot: rootNav, depth: "guided" });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(navHarness.launches).toHaveLength(1);
+          }).pipe(Effect.provide(navHarness.layer));
+
+          // R10 H2: Folder swap during `threadLaunch.launch` async prep is caught by `beforeClaim`
+          // right before thread creation and rolls back cleanly without suppressing future retries.
+          const claimSwapBase = `${baseDir}/before-claim-swap`;
+          const rootClaimA = `${claimSwapBase}/courses/claim-a`;
+          const rootClaimB = `${claimSwapBase}/courses/claim-b-tmp`;
+          const rootClaimMoved = `${claimSwapBase}/courses/claim-a-moved`;
+          writeThreeChapterCourse(rootClaimA, { courseUid: "uid-claim-a", courseId: "claim-a" });
+          writeThreeChapterCourse(rootClaimB, { courseUid: "uid-claim-b", courseId: "claim-b" });
+          const claimSwapHarness = makeHarness(claimSwapBase, {
+            autoWriteNextChapter: true,
+            beforeLaunchClaim: () =>
+              Effect.sync(() => {
+                NodeFS.renameSync(rootClaimA, rootClaimMoved);
+                NodeFS.renameSync(rootClaimB, rootClaimA);
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+            yield* learn.markRead({ workspaceRoot: rootClaimA, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootClaimA,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(claimSwapHarness.launches).toHaveLength(0);
+            const afterClaimSwap = (yield* registry.list).find(
+              (item) => item.courseUid === "uid-claim-a",
+            );
+            expect(afterClaimSwap?.writing).toBeUndefined();
+            expect(afterClaimSwap?.suppressedAutoStage).toBeUndefined();
+          }).pipe(Effect.provide(claimSwapHarness.layer));
+
+          // R10 M1: A `getTree` snapshot suspended across provisional rollback never leaks the
+          // rolled-back provisional authoring thread ID.
+          const spanBase = `${baseDir}/span-rollback`;
+          const rootSpan = `${spanBase}/courses/span-course`;
+          writeThreeChapterCourse(rootSpan, {
+            courseUid: "uid-span-course",
+            courseId: "span-course",
+          });
+          const spanSnapEntered = yield* Deferred.make<void>();
+          const spanSnapRelease = yield* Deferred.make<void>();
+          const spanMatEntered = yield* Deferred.make<void>();
+          const spanMatRelease = yield* Deferred.make<void>();
+          let spanSnapCalls = 0;
+          let suspendSpanMat = false;
+          const spanHarness = makeHarness(spanBase, {
+            autoWriteNextChapter: true,
+            beforeWithSettingsSnapshot: () =>
+              Effect.gen(function* () {
+                spanSnapCalls += 1;
+                if (spanSnapCalls === 1) {
+                  yield* Deferred.succeed(spanSnapEntered, undefined);
+                  yield* Deferred.await(spanSnapRelease);
+                }
+              }),
+            beforeMaterialFindFolder: () =>
+              suspendSpanMat
+                ? Effect.gen(function* () {
+                    suspendSpanMat = false;
+                    yield* Deferred.succeed(spanMatEntered, undefined);
+                    yield* Deferred.await(spanMatRelease);
+                  })
+                : Effect.void,
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+            const settings = yield* ServerSettings.ServerSettingsService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+            yield* learn.markRead({ workspaceRoot: rootSpan, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootSpan,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            const sweepFiber = yield* writer.sweepAutoWrite.pipe(Effect.forkChild);
+            yield* Deferred.await(spanSnapEntered);
+            const provEntry = (yield* registry.list).find(
+              (item) => item.courseUid === "uid-span-course",
+            );
+            const ghostThreadId = provEntry!.writing!.threadId;
+
+            // Start `getTree` while provisional reservation exists, and suspend it inside material lookup.
+            suspendSpanMat = true;
+            const treeFiber = yield* learn
+              .getTree({ workspaceRoot: rootSpan })
+              .pipe(Effect.forkChild);
+            yield* Deferred.await(spanMatEntered);
+
+            // Switch OFF and finish rollback (clearing the provisional set) while `getTree` is suspended!
+            yield* settings.updateSettings({ autoWriteNextChapter: false });
+            yield* Deferred.succeed(spanSnapRelease, undefined);
+            yield* Fiber.join(sweepFiber);
+            expect(writer.isProvisionalThread(ghostThreadId)).toBe(false);
+
+            // Release `getTree` -> its pre-filtered visible snapshot MUST NOT contain `ghostThreadId`!
+            yield* Deferred.succeed(spanMatRelease, undefined);
+            const spanningTree = yield* Fiber.join(treeFiber);
+            expect(spanningTree.authoringThreadIds).not.toContain(ghostThreadId);
+          }).pipe(Effect.provide(spanHarness.layer));
+
+          // R10 M2: A Git save accepted during `beforeWithSettingsSnapshot` is caught synchronously
+          // by `hasPendingSaveSync`, deferred cleanly, and launched once Git finishes.
+          const lateSaveBase = `${baseDir}/late-git-save`;
+          const rootLateSave = `${lateSaveBase}/courses/late-save`;
+          writeThreeChapterCourse(rootLateSave, {
+            courseUid: "uid-late-save",
+            courseId: "late-save",
+          });
+          let lateSavePending = false;
+          const lateSaveRelease = yield* Deferred.make<void>();
+          const lateSnapEntered = yield* Deferred.make<void>();
+          const lateSnapRelease = yield* Deferred.make<void>();
+          let lateSnapCalls = 0;
+          const lateSaveHistory = Layer.succeed(LearnGitHistory.LearnGitHistory, {
+            coursesRoot: `${lateSaveBase}/courses`,
+            initCourse: () => Effect.void,
+            commitChanges: () => Effect.succeed({ _tag: "Clean" as const }),
+            commitInBackground: () => Effect.void,
+            hasPendingSave: () => Effect.sync(() => lateSavePending),
+            hasPendingSaveSync: () => lateSavePending,
+            whenSaved: () => (lateSavePending ? Deferred.await(lateSaveRelease) : Effect.void),
+            finishSaves: Effect.void,
+          });
+          const lateSaveHarness = makeHarness(lateSaveBase, {
+            autoWriteNextChapter: true,
+            historyLayer: lateSaveHistory,
+            beforeWithSettingsSnapshot: () =>
+              Effect.gen(function* () {
+                lateSnapCalls += 1;
+                if (lateSnapCalls === 1) {
+                  yield* Deferred.succeed(lateSnapEntered, undefined);
+                  yield* Deferred.await(lateSnapRelease);
+                }
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+            yield* learn.markRead({ workspaceRoot: rootLateSave, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootLateSave,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            const sweepFiber = yield* writer.sweepAutoWrite.pipe(Effect.forkChild);
+            yield* Deferred.await(lateSnapEntered);
+            // Resume Git save begins AFTER `hasPendingSave` already ran!
+            lateSavePending = true;
+            yield* Deferred.succeed(lateSnapRelease, undefined);
+            yield* Fiber.join(sweepFiber);
+            expect(lateSaveHarness.launches).toHaveLength(0);
+            // Finish the Git save -> deferred waiter wakes and launches cleanly!
+            lateSavePending = false;
+            yield* Deferred.succeed(lateSaveRelease, undefined);
+            yield* Effect.yieldNow;
+            yield* writer.sweepAutoWrite;
+            expect(lateSaveHarness.launches).toHaveLength(1);
+          }).pipe(Effect.provide(lateSaveHarness.layer));
+
+          // R10 M3: A course waiting on a chat-derived `limitUntil` wakes early when that limited
+          // chat finishes early (via `notifyAutoWriteChanged`), without waiting for the old reset
+          // time or requiring a provider usage refresh.
+          const earlyWakeBase = `${baseDir}/chat-limit-early-wake`;
+          const rootEarlyWake = `${earlyWakeBase}/courses/early-wake`;
+          writeThreeChapterCourse(rootEarlyWake, {
+            courseUid: "uid-early-wake",
+            courseId: "early-wake",
+          });
+          const earlyWakeHarness = makeHarness(earlyWakeBase, { autoWriteNextChapter: true });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+            const limitedChat = ThreadId.make("early-limited-chat");
+            earlyWakeHarness.chats.add(limitedChat, {
+              projectId: ProjectId.make("proj-other"),
+              modelSelection: defaultModel,
+            });
+            earlyWakeHarness.chats.endRun(limitedChat, "failed", {
+              class: "usage_limit",
+              message: "Usage limit reached",
+              resetAt: "2026-12-28T15:00:00.000Z",
+            });
+            yield* learn.markRead({ workspaceRoot: rootEarlyWake, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootEarlyWake,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(earlyWakeHarness.launches).toHaveLength(0);
+
+            // 5 minutes later (long before 15:00 reset), the limited chat recovers and finishes!
+            yield* TestClock.adjust("5 minutes");
+            earlyWakeHarness.chats.endRun(limitedChat, "completed");
+            yield* writer.notifyAutoWriteChanged;
+            yield* writer.sweepAutoWrite;
+            expect(earlyWakeHarness.launches).toHaveLength(1);
+          }).pipe(Effect.provide(earlyWakeHarness.layer));
 
           // R6 M3: Deleting the chat of an unfinished failed/stopped automatic writer persists
           // `suppressedAutoStage` so saving another result does NOT automatically retry (Case #31).

@@ -1979,10 +1979,12 @@ const make = Effect.gen(function* () {
   });
 
   // A copy at another path shares the identity's uid but not the original's registry entry.
+  // Read `listVisible` so provisional authoring IDs are stripped synchronously BEFORE awaiting
+  // material-folder I/O (preventing snapshots spanning rollback from leaking ghost IDs, R10 M1).
   const courseRoles = Effect.fnUntraced(function* (state: Assembled) {
     const uid = state.results.found.courseUid;
     const found = LearnRegistryRepository.findLearnRegistryEntryByWorkspace(
-      yield* registry.list,
+      yield* registry.listVisible,
       state.workspace.root,
     );
     const entry =
@@ -2005,9 +2007,7 @@ const make = Effect.gen(function* () {
         ? {}
         : { planningThreadId: entry.planningThreadId }),
       ...(entry?.tutorThreadId === undefined ? {} : { tutorThreadId: entry.tutorThreadId }),
-      authoringThreadIds: (entry?.authoringThreadIds ?? []).filter(
-        (id) => !registry.isProvisionalThread(id),
-      ),
+      authoringThreadIds: entry?.authoringThreadIds ?? [],
     };
   });
 
@@ -2183,12 +2183,17 @@ const make = Effect.gen(function* () {
   const save = Effect.fn("LearnService.save")(function* <A>(
     state: Assembled,
     change: (latest: Assembled) => Result.Result<ProgressChange<A>, LearnError>,
+    options?: { readonly trackAutoWriteRevision?: boolean | undefined },
   ) {
-    const saved = yield* results.save(state.results, toCourseMap(state), (latest) =>
-      Result.map(change(assemble(state, latest)), ({ progress, routes, value }) => ({
-        records: { progress, routes: routes ?? latest.routes },
-        value,
-      })),
+    const saved = yield* results.save(
+      state.results,
+      toCourseMap(state),
+      (latest) =>
+        Result.map(change(assemble(state, latest)), ({ progress, routes, value }) => ({
+          records: { progress, routes: routes ?? latest.routes },
+          value,
+        })),
+      options,
     );
     return {
       value: saved.value,
@@ -2216,36 +2221,40 @@ const make = Effect.gen(function* () {
       readonly current: LearnOverlayService.LearnNodeProgress;
       readonly progress: LearnOverlayService.LearnProgress;
     }) => Result.Result<NodeChange, LearnError>,
+    options?: { readonly trackAutoWriteRevision?: boolean | undefined },
   ) {
-    const saved = yield* save(state, (latest) =>
-      Result.gen(function* () {
-        const { progress } = latest;
-        const node = yield* findNode(latest, lesson);
-        const next = yield* change({
-          node,
-          current: nodeProgress(progress, node.slug),
-          progress,
-        });
-        return {
-          progress: {
-            ...progress,
-            activeNodeSlug: node.slug,
-            lastActiveAt: nowIso,
-            ...(next.mistakes === undefined ? {} : { mistakes: next.mistakes }),
-            ...(next.evidence === undefined || next.evidence.length === 0
-              ? {}
-              : { evidence: appendEvidence(progress, next.evidence) }),
-            ...(next.disputes === undefined || next.disputes.length === 0
-              ? {}
-              : { disputes: [...(progress.disputes ?? []), ...next.disputes] }),
-            ...(next.lastSessionHandoff === undefined
-              ? {}
-              : { lastSessionHandoff: next.lastSessionHandoff }),
-            nodes: { ...progress.nodes, [node.slug]: next.node },
-          },
-          value: node.slug,
-        };
-      }),
+    const saved = yield* save(
+      state,
+      (latest) =>
+        Result.gen(function* () {
+          const { progress } = latest;
+          const node = yield* findNode(latest, lesson);
+          const next = yield* change({
+            node,
+            current: nodeProgress(progress, node.slug),
+            progress,
+          });
+          return {
+            progress: {
+              ...progress,
+              activeNodeSlug: node.slug,
+              lastActiveAt: nowIso,
+              ...(next.mistakes === undefined ? {} : { mistakes: next.mistakes }),
+              ...(next.evidence === undefined || next.evidence.length === 0
+                ? {}
+                : { evidence: appendEvidence(progress, next.evidence) }),
+              ...(next.disputes === undefined || next.disputes.length === 0
+                ? {}
+                : { disputes: [...(progress.disputes ?? []), ...next.disputes] }),
+              ...(next.lastSessionHandoff === undefined
+                ? {}
+                : { lastSessionHandoff: next.lastSessionHandoff }),
+              nodes: { ...progress.nodes, [node.slug]: next.node },
+            },
+            value: node.slug,
+          };
+        }),
+      { trackAutoWriteRevision: options?.trackAutoWriteRevision ?? true },
     );
     return {
       document: toDocument(saved.state, yield* requireNode(saved.state, saved.value), nowIso),
@@ -2264,7 +2273,9 @@ const make = Effect.gen(function* () {
       readonly progress: LearnOverlayService.LearnProgress;
     }) => Result.Result<NodeChange, LearnError>,
   ) =>
-    saveNodeWithCommit(state, lesson, nowIso, change).pipe(Effect.map((saved) => saved.document));
+    saveNodeWithCommit(state, lesson, nowIso, change, { trackAutoWriteRevision: false }).pipe(
+      Effect.map((saved) => saved.document),
+    );
 
   const requestHint: LearnService["Service"]["requestHint"] = Effect.fn("LearnService.requestHint")(
     function* (input) {
@@ -2872,20 +2883,23 @@ const make = Effect.gen(function* () {
           if (needsNoSave(state, yield* Effect.fromResult(findNode(state, input)))) {
             return { tree: yield* snapshot(state), committedResult: undefined };
           }
-          const saved = yield* save(state, (latest) =>
-            Result.map(findNode(latest, input), (node) => {
-              const { progress } = latest;
-              if (needsNoSave(latest, node)) return { progress, value: false };
-              const read = { ...nodeProgress(progress, node.slug), readAt };
-              return {
-                progress: {
-                  ...progress,
-                  lastActiveAt: readAt,
-                  nodes: { ...progress.nodes, [node.slug]: read },
-                },
-                value: true,
-              };
-            }),
+          const saved = yield* save(
+            state,
+            (latest) =>
+              Result.map(findNode(latest, input), (node) => {
+                const { progress } = latest;
+                if (needsNoSave(latest, node)) return { progress, value: false };
+                const read = { ...nodeProgress(progress, node.slug), readAt };
+                return {
+                  progress: {
+                    ...progress,
+                    lastActiveAt: readAt,
+                    nodes: { ...progress.nodes, [node.slug]: read },
+                  },
+                  value: true,
+                };
+              }),
+            { trackAutoWriteRevision: true },
           );
           return {
             tree: yield* snapshot(saved.state),
@@ -3521,78 +3535,82 @@ const make = Effect.gen(function* () {
         const summary =
           input.summary?.trim() ||
           `Cluster diagnostic test-out passed (${Math.round(input.score * 100)}%).`;
-        const saved = yield* save(state, (latest) => {
-          const { progress } = latest;
-          const nodes = { ...progress.nodes };
-          const testedOut = new Set<string>();
-          const settled = new Set<string>();
-          // Testing out a node can unlock the next eligible one, so statuses are re-derived per round; a
-          // node still locked (e.g. behind an excluded procedure) is never written as tested out.
-          let current = latest;
-          let advanced = true;
-          while (advanced) {
-            advanced = false;
-            for (const slug of evaluation.eligibleSlugs) {
-              if (settled.has(slug)) continue;
-              const assembledNode = current.bySlug.get(slug);
-              if (assembledNode?.status === "locked") continue;
-              settled.add(slug);
-              const nodeState = nodeProgress(progress, slug);
-              // Preserve nodes the learner already earned directly so Redo never wipes real mastery.
-              if (assembledNode?.status === "owned" && nodeState.testedOut !== true) continue;
-              const result: LearnCheckResult = {
-                passed: true,
-                exitCode: 0,
-                output: summary,
-                truncated: false,
-                usedDirenv: false,
-                ranAt,
-                verifier: "quiz",
-                score: input.score,
-              };
-              nodes[slug] = {
-                ...withoutTwinRep(withoutCheckCriteria(nodeState)),
-                hintLevel: 0,
-                lastCheck: result,
-                fsrs: reviewFsrsCard(nodeState.fsrs, 3, ranAt),
-                testedOut: true,
-                checkHistory: [...nodeState.checkHistory, { ranAt, passed: true }].slice(
-                  -CHECK_HISTORY_LIMIT,
-                ),
-              };
-              testedOut.add(slug);
-              advanced = true;
+        const saved = yield* save(
+          state,
+          (latest) => {
+            const { progress } = latest;
+            const nodes = { ...progress.nodes };
+            const testedOut = new Set<string>();
+            const settled = new Set<string>();
+            // Testing out a node can unlock the next eligible one, so statuses are re-derived per round; a
+            // node still locked (e.g. behind an excluded procedure) is never written as tested out.
+            let current = latest;
+            let advanced = true;
+            while (advanced) {
+              advanced = false;
+              for (const slug of evaluation.eligibleSlugs) {
+                if (settled.has(slug)) continue;
+                const assembledNode = current.bySlug.get(slug);
+                if (assembledNode?.status === "locked") continue;
+                settled.add(slug);
+                const nodeState = nodeProgress(progress, slug);
+                // Preserve nodes the learner already earned directly so Redo never wipes real mastery.
+                if (assembledNode?.status === "owned" && nodeState.testedOut !== true) continue;
+                const result: LearnCheckResult = {
+                  passed: true,
+                  exitCode: 0,
+                  output: summary,
+                  truncated: false,
+                  usedDirenv: false,
+                  ranAt,
+                  verifier: "quiz",
+                  score: input.score,
+                };
+                nodes[slug] = {
+                  ...withoutTwinRep(withoutCheckCriteria(nodeState)),
+                  hintLevel: 0,
+                  lastCheck: result,
+                  fsrs: reviewFsrsCard(nodeState.fsrs, 3, ranAt),
+                  testedOut: true,
+                  checkHistory: [...nodeState.checkHistory, { ranAt, passed: true }].slice(
+                    -CHECK_HISTORY_LIMIT,
+                  ),
+                };
+                testedOut.add(slug);
+                advanced = true;
+              }
+              if (advanced) {
+                current = assemble(latest, {
+                  ...latest.results,
+                  progress: { ...progress, nodes: { ...nodes } },
+                });
+              }
             }
-            if (advanced) {
-              current = assemble(latest, {
-                ...latest.results,
-                progress: { ...progress, nodes: { ...nodes } },
-              });
-            }
-          }
-          const testedOutSlugs = evaluation.eligibleSlugs.filter((slug) => testedOut.has(slug));
-          return Result.succeed({
-            progress: {
-              ...progress,
-              nodes,
-              lastActiveAt: ranAt,
-              ...(testedOutSlugs.length === 0
-                ? {}
-                : {
-                    lastSessionHandoff: {
-                      nodeSlug: testedOutSlugs[0]!,
-                      summary:
-                        `Tested out ${testedOutSlugs.length} node(s) in cluster ${cluster.title}.`.slice(
-                          0,
-                          500,
-                        ),
-                      updatedAt: ranAt,
-                    },
-                  }),
-            },
-            value: testedOutSlugs,
-          });
-        });
+            const testedOutSlugs = evaluation.eligibleSlugs.filter((slug) => testedOut.has(slug));
+            return Result.succeed({
+              progress: {
+                ...progress,
+                nodes,
+                lastActiveAt: ranAt,
+                ...(testedOutSlugs.length === 0
+                  ? {}
+                  : {
+                      lastSessionHandoff: {
+                        nodeSlug: testedOutSlugs[0]!,
+                        summary:
+                          `Tested out ${testedOutSlugs.length} node(s) in cluster ${cluster.title}.`.slice(
+                            0,
+                            500,
+                          ),
+                        updatedAt: ranAt,
+                      },
+                    }),
+              },
+              value: testedOutSlugs,
+            });
+          },
+          { trackAutoWriteRevision: true },
+        );
         return {
           result: {
             passed: true,
@@ -3617,40 +3635,44 @@ const make = Effect.gen(function* () {
           const state = yield* load(input);
           const cluster = yield* requireCluster(state, input.clusterId);
           const nowIso = yield* now;
-          const saved = yield* save(state, ({ progress }) => {
-            const testedOut = new Set(
-              cluster.members
-                .map((member) => member.slug)
-                .filter((slug) => nodeProgress(progress, slug).testedOut === true),
-            );
-            const [firstResetSlug] = testedOut;
-            return Result.succeed({
-              progress: {
-                ...progress,
-                nodes: Object.fromEntries(
-                  Object.entries(progress.nodes).map(([slug, entry]) => [
-                    slug,
-                    testedOut.has(slug) ? withoutTestOut(entry) : entry,
-                  ]),
-                ),
-                lastActiveAt: nowIso,
-                ...(firstResetSlug === undefined
-                  ? {}
-                  : {
-                      lastSessionHandoff: {
-                        nodeSlug: firstResetSlug,
-                        summary:
-                          `Reset tested-out nodes in cluster ${cluster.title} to practice again.`.slice(
-                            0,
-                            500,
-                          ),
-                        updatedAt: nowIso,
-                      },
-                    }),
-              },
-              value: undefined,
-            });
-          });
+          const saved = yield* save(
+            state,
+            ({ progress }) => {
+              const testedOut = new Set(
+                cluster.members
+                  .map((member) => member.slug)
+                  .filter((slug) => nodeProgress(progress, slug).testedOut === true),
+              );
+              const [firstResetSlug] = testedOut;
+              return Result.succeed({
+                progress: {
+                  ...progress,
+                  nodes: Object.fromEntries(
+                    Object.entries(progress.nodes).map(([slug, entry]) => [
+                      slug,
+                      testedOut.has(slug) ? withoutTestOut(entry) : entry,
+                    ]),
+                  ),
+                  lastActiveAt: nowIso,
+                  ...(firstResetSlug === undefined
+                    ? {}
+                    : {
+                        lastSessionHandoff: {
+                          nodeSlug: firstResetSlug,
+                          summary:
+                            `Reset tested-out nodes in cluster ${cluster.title} to practice again.`.slice(
+                              0,
+                              500,
+                            ),
+                          updatedAt: nowIso,
+                        },
+                      }),
+                },
+                value: undefined,
+              });
+            },
+            { trackAutoWriteRevision: true },
+          );
           return {
             tree: yield* snapshot(saved.state),
             committedResult: saved.committedResult,

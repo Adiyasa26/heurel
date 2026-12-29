@@ -141,6 +141,7 @@ export class LearnCourseResults extends Context.Service<
       state: LearnCourseState,
       course: LearnCourseMap,
       change: (current: LearnCourseState) => Result.Result<LearnCourseChange<A>, LearnError>,
+      options?: { readonly trackAutoWriteRevision?: boolean | undefined },
     ) => Effect.Effect<
       {
         readonly value: A;
@@ -290,11 +291,16 @@ const make = Effect.gen(function* () {
   const captureCommittedResult = Effect.fnUntraced(function* (
     workspaceRoot: string,
     courseUid: string,
+    trackAutoWriteRevision = false,
   ): Effect.fn.Return<LearnCommittedResult> {
     const autoWrite = serverSettings?.readAutoWriteState();
     const savedAtMs = DateTime.toEpochMillis(yield* DateTime.now);
-    const revision = currentRevision(courseUid) + 1;
-    committedRevisions.set(courseUid, revision);
+    const revision = trackAutoWriteRevision
+      ? currentRevision(courseUid) + 1
+      : currentRevision(courseUid);
+    if (trackAutoWriteRevision) {
+      committedRevisions.set(courseUid, revision);
+    }
     return {
       workspaceRoot,
       courseUid,
@@ -644,6 +650,7 @@ const make = Effect.gen(function* () {
       state: LearnCourseState,
       course: LearnCourseMap,
       change: (current: LearnCourseState) => Result.Result<LearnCourseChange<A>, LearnError>,
+      options?: { readonly trackAutoWriteRevision?: boolean | undefined },
     ) {
       if (state.issue !== undefined) return yield* refuse(state.issue);
       let found = state.found;
@@ -692,8 +699,14 @@ const make = Effect.gen(function* () {
       });
       const after = withHead(expected, saved.head);
       // Capture eligibility, generation, UID, and timestamp right at the transaction commit boundary
-      // before post-commit identity file writes or safety-copy scheduling.
-      const committedResult = yield* captureCommittedResult(after.workspace.root, saved.head.uid);
+      // before post-commit identity file writes or safety-copy scheduling. Only eligibility-affecting
+      // operations advance the revision so ordinary navigation (`recordOpened`, `setDepth`, etc.)
+      // never cancels a qualifying automatic chapter (R10 H1).
+      const committedResult = yield* captureCommittedResult(
+        after.workspace.root,
+        saved.head.uid,
+        options?.trackAutoWriteRevision === true,
+      );
       yield* finishIdentity(after, saved.head);
       yield* copies.copyInBackground(toCourseFile(after));
       return {
@@ -922,7 +935,7 @@ const make = Effect.gen(function* () {
     blockedImports.delete(found.file);
     // Capture eligibility, generation, and committed target UID at the replace boundary before
     // post-commit identity I/O or any subsequent folder reload.
-    const committedResult = yield* captureCommittedResult(found.workspace.root, target.uid);
+    const committedResult = yield* captureCommittedResult(found.workspace.root, target.uid, true);
     yield* finishIdentity(found, target);
     yield* copies.copyInBackground(toCourseFile(found));
     return committedResult;

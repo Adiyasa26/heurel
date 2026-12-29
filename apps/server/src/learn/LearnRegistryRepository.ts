@@ -117,6 +117,10 @@ export class LearnRegistryRepository extends Context.Service<
     readonly markProvisionalThread: (threadId: ThreadId) => void;
     readonly clearProvisionalThread: (threadId: ThreadId) => void;
     readonly isProvisionalThread: (threadId: ThreadId) => boolean;
+    /** Strips provisional writing/authoring thread IDs synchronously at read time (R10 M1). */
+    readonly stripProvisional: (entry: LearnRegistryEntry) => LearnRegistryEntry;
+    /** Snapshot of all registry entries with provisional reservations stripped atomically at read time. */
+    readonly listVisible: Effect.Effect<ReadonlyArray<LearnRegistryEntry>>;
   }
 >()("heurel/learn/LearnRegistryRepository") {}
 
@@ -192,6 +196,23 @@ const make = Effect.gen(function* () {
       }),
     );
 
+  const stripProvisional = (entry: LearnRegistryEntry): LearnRegistryEntry => {
+    const hasProvisionalWriting =
+      entry.writing !== undefined && provisionalThreads.has(entry.writing.threadId);
+    const hasProvisionalAuthoring = entry.authoringThreadIds.some((id) =>
+      provisionalThreads.has(id),
+    );
+    if (!hasProvisionalWriting && !hasProvisionalAuthoring) return entry;
+    const { writing: _hiddenWriting, ...rest } = entry;
+    return {
+      ...rest,
+      ...(hasProvisionalWriting || entry.writing === undefined ? {} : { writing: entry.writing }),
+      authoringThreadIds: hasProvisionalAuthoring
+        ? entry.authoringThreadIds.filter((id) => !provisionalThreads.has(id))
+        : entry.authoringThreadIds,
+    };
+  };
+
   return LearnRegistryRepository.of({
     list: Ref.get(entries),
     modify,
@@ -202,6 +223,8 @@ const make = Effect.gen(function* () {
       provisionalThreads.delete(threadId);
     },
     isProvisionalThread: (threadId) => provisionalThreads.has(threadId),
+    stripProvisional,
+    listVisible: Ref.get(entries).pipe(Effect.map((items) => items.map(stripProvisional))),
   });
 });
 

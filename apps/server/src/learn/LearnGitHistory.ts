@@ -116,6 +116,8 @@ export class LearnGitHistory extends Context.Service<
     readonly whenSaved: (workspaceRoot: string) => Effect.Effect<void>;
     /** True while an accepted save or lesson-ID write is still running for `workspaceRoot`. */
     readonly hasPendingSave: (workspaceRoot: string) => Effect.Effect<boolean>;
+    /** Synchronous pending-save check for an already-resolved canonical path (per-course isolated). */
+    readonly hasPendingSaveSync: (canonicalWorkspaceRoot: string) => boolean;
     /**
      * Waits for accepted saves, including lesson IDs, and refuses new saves during shutdown.
      */
@@ -736,6 +738,10 @@ export const make = Effect.gen(function* () {
     return pendingByCourse.has(key);
   });
 
+  const hasPendingSaveSync: LearnGitHistory["Service"]["hasPendingSaveSync"] = (
+    canonicalWorkspaceRoot,
+  ) => pendingByCourse.has(normalizeProjectPathForComparison(path.resolve(canonicalWorkspaceRoot)));
+
   return LearnGitHistory.of({
     coursesRoot,
     initCourse: Effect.fn("LearnGitHistory.initCourse")((input) =>
@@ -747,6 +753,7 @@ export const make = Effect.gen(function* () {
     commitInBackground,
     whenSaved,
     hasPendingSave,
+    hasPendingSaveSync,
     finishSaves: Effect.suspend(() => {
       isStopping = true;
       return runningSaves === 0 ? Effect.void : Deferred.await(savesFinished);

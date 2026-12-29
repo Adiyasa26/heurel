@@ -113,6 +113,7 @@ interface WaitingAutoWriteRecord {
   readonly workspaceRoot: string;
   readonly autoWrite: LearnAutoWriteWaiting;
   readonly retryAtMs: number | null;
+  readonly fromChatLimit?: boolean | undefined;
   readonly epoch: number;
   readonly lifecycleEpoch: number;
   readonly resultRev: number;
@@ -237,6 +238,7 @@ const make = Effect.gen(function* () {
   const trackedAutoThreads = new Map<ThreadId, string>();
   let activeSweeps = 0;
   let sweepChangeVersion = 0;
+  let checkedChatLimitVersion = 0;
   let providerUsageVersion = 0;
   let checkedProviderUsageVersion = 0;
   const getCourseLifecycleEpoch = (courseUid: string) => courseLifecycleEpoch.get(courseUid) ?? 0;
@@ -1542,6 +1544,7 @@ const make = Effect.gen(function* () {
                 workspaceRoot: workspace.root,
                 autoWrite: { limitUntil: knownLimit.limitUntil },
                 retryAtMs: knownLimit.retryAtMs,
+                fromChatLimit: knownLimit.fromChatLimit,
                 epoch: effectiveEpoch,
                 lifecycleEpoch: effectiveLifecycleEpoch,
                 resultRev: effectiveResultRev,
@@ -1676,6 +1679,7 @@ const make = Effect.gen(function* () {
                 workspaceRoot: workspace.root,
                 autoWrite: { limitUntil: latestLimit.limitUntil },
                 retryAtMs: latestLimit.retryAtMs,
+                fromChatLimit: latestLimit.fromChatLimit,
                 epoch: effectiveEpoch,
                 lifecycleEpoch: effectiveLifecycleEpoch,
                 resultRev: effectiveResultRev,
@@ -1865,6 +1869,65 @@ const make = Effect.gen(function* () {
             return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
           }
 
+          type LaunchBoundaryDecision =
+            | "ok"
+            | "disk-mismatch"
+            | "deferred-save"
+            | "revoked"
+            | "superseded"
+            | "changed";
+
+          const checkLaunchBoundary = Effect.fnUntraced(
+            function* (): Effect.fn.Return<LaunchBoundaryDecision> {
+              if (!(yield* verifyDiskCourseIdentity())) return "disk-mismatch";
+              // Zero-await synchronous checks immediately after the final disk identity read (R9 H1, R10 H2, M2).
+              if (history.hasPendingSaveSync(workspace.root)) return "deferred-save";
+              const launchState = serverSettings.readAutoWriteState();
+              if (
+                !launchState.enabled ||
+                launchState.generation !== effectiveEpoch ||
+                isDeletingCourse(entry.courseUid) ||
+                effectiveLifecycleEpoch !== getCourseLifecycleEpoch(entry.courseUid)
+              ) {
+                return "revoked";
+              }
+              if (hasSupersededResultRev(entry.courseUid, effectiveResultRev)) return "superseded";
+              if (sweepChangeVersion !== preFinalChangeVersion) return "changed";
+              return "ok";
+            },
+          );
+
+          const handleLaunchBoundaryRejection = Effect.fnUntraced(function* (
+            decision: Exclude<LaunchBoundaryDecision, "ok">,
+          ) {
+            if (decision === "changed") {
+              if (!pendingAutoChecks.has(entry.courseUid)) {
+                pendingAutoChecks.set(entry.courseUid, {
+                  courseUid: entry.courseUid,
+                  workspaceRoot: workspace.root,
+                  dueAtMs: 0,
+                  epoch: effectiveEpoch,
+                  lifecycleEpoch: effectiveLifecycleEpoch,
+                  resultRev: effectiveResultRev,
+                });
+              }
+              yield* rollbackUnusedReservation;
+              yield* autoWriteDue.invalidate;
+              return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
+            }
+            yield* rollbackUnusedReservation;
+            if (decision === "deferred-save") {
+              return { _tag: "DeferredSave" } as const;
+            }
+            if (decision === "superseded") {
+              yield* clearWaitingAutoWriteIfRev(entry.courseUid, effectiveResultRev);
+              yield* autoWriteDue.invalidate;
+            } else {
+              yield* clearWaitingAutoWrite(entry.courseUid);
+            }
+            return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
+          });
+
           if (options?.startedBy === "heurel") {
             const postReservePendingSave = yield* history
               .hasPendingSave(workspace.root)
@@ -1931,58 +1994,15 @@ const make = Effect.gen(function* () {
               return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
             }
 
-            // Launch-boundary canonical path & UID verification AFTER settings-semaphore contention
-            // clears, followed by an immediate synchronous (zero-await) re-check of all authorization
-            // invariants so no async window remains between identity verification and launch (R9 H1).
-            const launchDiskOk = yield* verifyDiskCourseIdentity().pipe(
+            // Launch-boundary verification AFTER settings-semaphore contention clears (R9 H1, R10 M2).
+            // Keep `threadId` marked provisional through `threadLaunch.launch` async prep until
+            // `beforeClaim` succeeds right before `thread.create` (R10 H2).
+            const preLaunchDecision = yield* checkLaunchBoundary().pipe(
               Effect.onError(() => rollbackUnusedReservation),
             );
-            if (!launchDiskOk) {
-              yield* rollbackUnusedReservation;
-              yield* clearWaitingAutoWrite(entry.courseUid);
-              return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
+            if (preLaunchDecision !== "ok") {
+              return yield* handleLaunchBoundaryRejection(preLaunchDecision);
             }
-            const launchState = serverSettings.readAutoWriteState();
-            if (
-              !launchState.enabled ||
-              launchState.generation !== effectiveEpoch ||
-              isDeletingCourse(entry.courseUid) ||
-              effectiveLifecycleEpoch !== getCourseLifecycleEpoch(entry.courseUid)
-            ) {
-              yield* rollbackUnusedReservation;
-              yield* clearWaitingAutoWrite(entry.courseUid);
-              return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
-            }
-            if (hasSupersededResultRev(entry.courseUid, effectiveResultRev)) {
-              yield* rollbackUnusedReservation;
-              yield* clearWaitingAutoWriteIfRev(entry.courseUid, effectiveResultRev);
-              yield* autoWriteDue.invalidate;
-              return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
-            }
-            if (sweepChangeVersion !== preFinalChangeVersion) {
-              if (!pendingAutoChecks.has(entry.courseUid)) {
-                pendingAutoChecks.set(entry.courseUid, {
-                  courseUid: entry.courseUid,
-                  workspaceRoot: workspace.root,
-                  dueAtMs: 0,
-                  epoch: effectiveEpoch,
-                  lifecycleEpoch: effectiveLifecycleEpoch,
-                  resultRev: effectiveResultRev,
-                });
-              }
-              yield* rollbackUnusedReservation;
-              yield* autoWriteDue.invalidate;
-              return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
-            }
-            const currentPending = pendingAutoChecks.get(entry.courseUid);
-            if (currentPending !== undefined && currentPending.resultRev <= effectiveResultRev) {
-              pendingAutoChecks.delete(entry.courseUid);
-            }
-            registry.clearProvisionalThread(threadId);
-            trackedAutoThreads.set(threadId, entry.courseUid);
-            rememberThreadChapter(threadId, writing.slugs);
-            yield* clearWaitingAutoWrite(entry.courseUid);
-            yield* publishUpsert(savedEntry);
           } else {
             rememberThreadChapter(threadId, writing.slugs);
             pendingAutoChecks.delete(entry.courseUid);
@@ -2000,8 +2020,43 @@ const make = Effect.gen(function* () {
                   TITLE_MAX_CHARS,
                 );
 
+          let beforeClaimRejection: Exclude<LaunchBoundaryDecision, "ok"> | undefined;
+          const beforeClaim =
+            options?.startedBy === "heurel"
+              ? () =>
+                  checkLaunchBoundary().pipe(
+                    Effect.map((decision) => {
+                      if (decision === "ok") {
+                        // Reveal the reservation immediately before `thread.create` claims the thread (R10 H2).
+                        registry.clearProvisionalThread(threadId);
+                        return true;
+                      }
+                      beforeClaimRejection = decision;
+                      return false;
+                    }),
+                  )
+              : undefined;
+
+          const finalizeStartedAutoWriter =
+            options?.startedBy === "heurel"
+              ? Effect.gen(function* () {
+                  const currentPending = pendingAutoChecks.get(entry.courseUid);
+                  if (
+                    currentPending !== undefined &&
+                    currentPending.resultRev <= effectiveResultRev
+                  ) {
+                    pendingAutoChecks.delete(entry.courseUid);
+                  }
+                  registry.clearProvisionalThread(threadId);
+                  trackedAutoThreads.set(threadId, entry.courseUid);
+                  rememberThreadChapter(threadId, writing.slugs);
+                  yield* clearWaitingAutoWrite(entry.courseUid);
+                  yield* publishUpsert(savedEntry);
+                })
+              : Effect.void;
+
           // Only roll back the record if the thread does not exist afterwards.
-          const launchResult = yield* Effect.uninterruptibleMask((restore) =>
+          const launchStep = yield* Effect.uninterruptibleMask((restore) =>
             Effect.gen(function* () {
               const exit = yield* Effect.exit(
                 restore(
@@ -2023,20 +2078,26 @@ const make = Effect.gen(function* () {
                     },
                     createdBy: "user",
                     creationSource: "server",
+                    ...(beforeClaim === undefined ? {} : { beforeClaim }),
                   }),
                 ),
               );
               if (Exit.isSuccess(exit)) {
+                yield* finalizeStartedAutoWriter;
                 yield* chats.setInUse(threadId, true);
-                return { _tag: "Started", writing } as const;
+                return { _tag: "Done", result: { _tag: "Started", writing } } as const;
               }
               const existingThread = yield* projections
                 .findThread(threadId)
                 .pipe(Effect.orElseSucceed(() => null));
               if (existingThread !== null) {
                 // Thread exists: keep and follow it, whatever failed after creation.
+                yield* finalizeStartedAutoWriter;
                 yield* chats.setInUse(threadId, true);
-                return { _tag: "Started", writing } as const;
+                return { _tag: "Done", result: { _tag: "Started", writing } } as const;
+              }
+              if (beforeClaimRejection !== undefined) {
+                return yield* handleLaunchBoundaryRejection(beforeClaimRejection);
               }
               recentThreadChapters.delete(threadId);
               trackedAutoThreads.delete(threadId);
@@ -2061,15 +2122,16 @@ const make = Effect.gen(function* () {
                   });
                 })
                 .pipe(
-                  Effect.tap((updated) =>
-                    updated === undefined
+                  Effect.tap((updated) => {
+                    registry.clearProvisionalThread(threadId);
+                    return updated === undefined
                       ? Effect.void
                       : publishRemoved(updated.courseUid, updated.workspaceRoot).pipe(
                           Effect.andThen(
                             options?.startedBy === "heurel" ? notifyAutoWriteChanged : Effect.void,
                           ),
-                        ),
-                  ),
+                        );
+                  }),
                   Effect.tap(() => Effect.sync(() => recentThreadChapters.delete(threadId))),
                   Effect.catch((cause) =>
                     Effect.logWarning(
@@ -2103,7 +2165,7 @@ const make = Effect.gen(function* () {
               });
             }),
           );
-          return { _tag: "Done", result: launchResult } as const;
+          return launchStep;
         }),
       );
 
@@ -2482,6 +2544,7 @@ const make = Effect.gen(function* () {
   ) {
     const nowMs = DateTime.toEpochMillis(now);
     let limited = false;
+    let fromChatLimit = false;
     let latestResetAt: string | null = null;
     let latestResetMs = -Infinity;
     const recordReset = (resetAt: string | null | undefined) => {
@@ -2575,6 +2638,7 @@ const make = Effect.gen(function* () {
             continue;
           }
         }
+        fromChatLimit = true;
         recordReset(candidate.usageLimitResetAt);
       }
     }
@@ -2583,6 +2647,7 @@ const make = Effect.gen(function* () {
       ? ({
           limitUntil: latestResetAt,
           retryAtMs: Number.isFinite(latestResetMs) ? latestResetMs : null,
+          fromChatLimit,
         } as const)
       : null;
   });
@@ -2900,6 +2965,7 @@ const make = Effect.gen(function* () {
                 workspaceRoot: root,
                 autoWrite: { limitUntil: knownLimit.limitUntil },
                 retryAtMs: knownLimit.retryAtMs,
+                fromChatLimit: knownLimit.fromChatLimit,
                 epoch,
                 lifecycleEpoch,
                 resultRev,
@@ -3122,6 +3188,8 @@ const make = Effect.gen(function* () {
     activeSweeps += 1;
     yield* Effect.gen(function* () {
       const startChangeVersion = sweepChangeVersion;
+      const chatLimitChanged = sweepChangeVersion !== checkedChatLimitVersion;
+      checkedChatLimitVersion = sweepChangeVersion;
       const usageChanged = providerUsageVersion !== checkedProviderUsageVersion;
       checkedProviderUsageVersion = providerUsageVersion;
 
@@ -3173,6 +3241,7 @@ const make = Effect.gen(function* () {
         if (
           isLimitWait &&
           !usageChanged &&
+          !(waiting.fromChatLimit === true && chatLimitChanged) &&
           waiting.retryAtMs !== null &&
           waiting.retryAtMs > nowMs
         ) {

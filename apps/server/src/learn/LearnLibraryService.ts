@@ -632,7 +632,17 @@ const make = Effect.gen(function* () {
           ? healed
           : entries;
         const result = reconcileLearnLibrary({ entries: canonical, scanned, presentKeys, at });
-        return { next: result.next, result };
+        // Strip provisional reservations synchronously inside `registry.modify` before awaiting
+        // drafts so snapshots spanning rollback never expose nonexistent writer IDs (R10 M1).
+        const visibleResult = {
+          ...result,
+          bindings: result.bindings.map((binding) => ({
+            ...binding,
+            entry: registry.stripProvisional(binding.entry),
+          })),
+          missing: result.missing.map(registry.stripProvisional),
+        };
+        return { next: result.next, result: visibleResult };
       }),
     );
     // Close any moved course's old chapter-writer chat outside `registry.modify`.
@@ -680,7 +690,8 @@ const make = Effect.gen(function* () {
   });
 
   /** One course's row from its own folder, without rescanning the library when it loads. */
-  const rowOf = Effect.fnUntraced(function* (entry: LearnRegistryEntry) {
+  const rowOf = Effect.fnUntraced(function* (rawEntry: LearnRegistryEntry) {
+    const entry = registry.stripProvisional(rawEntry);
     const scanned =
       entry.projectId === undefined
         ? undefined
@@ -948,7 +959,7 @@ const make = Effect.gen(function* () {
         }
         if (workspace === undefined) {
           const [row] = yield* withCanDelete(
-            [missingRow(updated, chapterWriter.isProvisionalThread)],
+            [missingRow(registry.stripProvisional(updated), chapterWriter.isProvisionalThread)],
             yield* drafts.list,
           );
           return row!;
