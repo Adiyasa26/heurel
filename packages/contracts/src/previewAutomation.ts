@@ -623,6 +623,7 @@ export const PreviewAutomationHostFocus = Schema.Struct({
         threadId: ThreadId,
         tabId: PreviewTabId,
         visible: Schema.optional(Schema.Boolean),
+        learnerOnly: Schema.optional(Schema.Boolean),
       }),
     ),
   ),
@@ -818,6 +819,7 @@ export const PreviewAutomationControlReason = Schema.Literals([
   "agentMismatch",
   "unclaimedTab",
   "humanControl",
+  "learnerOnly",
   "tabRequired",
   "closed",
   "interrupted",
@@ -841,6 +843,8 @@ export class PreviewAutomationControlInterruptedError extends Schema.TaggedError
       return "This tab has no agent owner. Ask the user to close it in the browser panel.";
     if (this.reason === "humanControl")
       return "A human controls this browser tab. Wait until they release control.";
+    if (this.reason === "learnerOnly")
+      return "This browser tab is a learner-only practice tab. Agents cannot view, navigate, or interact with it.";
     if (this.reason === "tabRequired")
       return "Multiple browser tabs belong to this session. Pass a tabId from preview_open or from the tabs listed by preview_status.";
     if (this.reason === "dialogPending")

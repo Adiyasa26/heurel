@@ -238,7 +238,10 @@
     "./learnGlossaryRefs": "./src/learnGlossaryRefs.ts",
     "./learnJournal": "./src/learnJournal.ts",
     "./learnApps": "./src/learnApps.ts",
-    "./learnVersionDrift": "./src/learnVersionDrift.ts"
+    "./learnVersionDrift": "./src/learnVersionDrift.ts",
+    "./learnPracticeUrl": "./src/learnPracticeUrl.ts",
+    "./publicAddress": "./src/publicAddress.ts",
+    "./publicProxy": "./src/publicProxy.ts"
   },
   "dependencies": {
     "@heurel/contracts": "workspace:*",

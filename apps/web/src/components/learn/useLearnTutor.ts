@@ -121,10 +121,17 @@ export function useLearnTutor(input: {
       : allThreads;
   const createThread = useOrchestrationCommand(threadEnvironment.create, { reportFailure: false });
   const deleteThread = useOrchestrationCommand(threadEnvironment.delete, { reportFailure: false });
+  const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
+    reportFailure: false,
+  });
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
     reportFailure: false,
   });
   const pendingRef = useRef(false);
+  const taggedTutorThreadsRef = useRef(new Set<string>());
+  const taggingTutorThreadsRef = useRef(
+    new Map<string, Promise<AtomCommandResult<unknown, unknown>>>(),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -157,8 +164,33 @@ export function useLearnTutor(input: {
     });
   }, [workspaceKey, storeKey]);
 
+  const ensureTutorThreadTagged = (
+    threadId: ThreadId,
+  ): Promise<AtomCommandResult<unknown, unknown>> | null => {
+    if (environmentId === null) return null;
+    const key = `${environmentId}\u0001${threadId}`;
+    if (taggedTutorThreadsRef.current.has(key)) return null;
+    const inFlight = taggingTutorThreadsRef.current.get(key);
+    if (inFlight) return inFlight;
+    const request = updateThreadMetadata({
+      environmentId,
+      input: { threadId, learnTutor: true },
+    }).then((result) => {
+      taggingTutorThreadsRef.current.delete(key);
+      if (result._tag === "Success") {
+        taggedTutorThreadsRef.current.add(key);
+      }
+      return result;
+    });
+    taggingTutorThreadsRef.current.set(key, request);
+    return request;
+  };
+
   const rememberTutorThread = (threadId: ThreadId | null) => {
     if (workspaceKey === null || (threadId && excluded(threadId))) return;
+    if (threadId) {
+      void ensureTutorThreadTagged(threadId);
+    }
     if (
       threadId &&
       tree &&
@@ -231,6 +263,14 @@ export function useLearnTutor(input: {
       setError(m(msg("The tutor chat is no longer available.")));
       return false;
     }
+    const tagging = ensureTutorThreadTagged(threadId);
+    if (tagging !== null) {
+      const tagged = await tagging;
+      if (tagged._tag === "Failure") {
+        reportFailure(tagged, m(msg("Could not send the message to the tutor.")));
+        return false;
+      }
+    }
     const providers =
       appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.providers ?? [];
     const prepared = prepareLearnTutorTurnForModelCapabilities({
@@ -297,6 +337,7 @@ export function useLearnTutor(input: {
         threadId,
         projectId: targetProjectId,
         title: options.title ?? UNTITLED_THREAD_TITLE,
+        learnTutor: true,
         modelSelection,
         runtimeMode,
         interactionMode: DEFAULT_INTERACTION_MODE,
@@ -309,6 +350,7 @@ export function useLearnTutor(input: {
       reportFailure(created, m(msg("Could not start a tutor chat.")));
       return null;
     }
+    taggedTutorThreadsRef.current.add(`${environmentId}\u0001${threadId}`);
     // A thread whose first message failed is dropped; an empty one asked for stays.
     const discard = () =>
       void deleteThread({ environmentId, input: { threadId, onlyIfUnused: true } });

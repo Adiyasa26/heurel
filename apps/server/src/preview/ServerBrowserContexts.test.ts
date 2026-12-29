@@ -283,4 +283,30 @@ describe("ServerBrowserContexts", () => {
     );
     await pool.close();
   });
+
+  it("launches learnerOnly contexts in a dedicated browser behind the public SOCKS5 proxy", async () => {
+    const sharedBrowser = makeBrowser();
+    const learnerBrowser = makeBrowser();
+    launches.launch
+      .mockResolvedValueOnce(sharedBrowser as unknown as Browser)
+      .mockResolvedValueOnce(learnerBrowser as unknown as Browser);
+    const pool = new ServerBrowserContexts({
+      ...options(),
+      learnerProxyPort: async () => 45678,
+    });
+    await pool.contextFor("default", "agent");
+    await pool.contextFor("default", "practice-1", { learnerOnly: true });
+    expect(launches.launch).toHaveBeenCalledTimes(2);
+    const learnerArgs = launches.launch.mock.calls[1]?.[0]?.args ?? [];
+    expect(learnerArgs).toContain("--proxy-server=socks5://127.0.0.1:45678");
+    expect(learnerArgs).toContain("--proxy-bypass-list=<-loopback>");
+    expect(learnerArgs).toContain("--force-webrtc-ip-handling-policy=disable_non_proxied_udp");
+    await pool.close();
+
+    const unconfigured = new ServerBrowserContexts(options());
+    await expect(
+      unconfigured.contextFor("default", "practice-2", { learnerOnly: true }),
+    ).rejects.toThrow("Learner practice proxy is not configured.");
+    await unconfigured.close();
+  });
 });

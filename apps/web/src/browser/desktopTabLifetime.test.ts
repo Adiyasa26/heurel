@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 const { closeDevTools, closeTab, createTab, stopBrowserRecording } = vi.hoisted(() => ({
   closeDevTools: vi.fn(async () => undefined),
   closeTab: vi.fn<(tabId: string) => Promise<void>>(async () => undefined),
-  createTab: vi.fn<() => Promise<void>>(),
+  createTab: vi.fn<(tabId: string, defaults?: Record<string, unknown>) => Promise<void>>(),
   stopBrowserRecording: vi.fn(async () => null),
 }));
 
@@ -77,5 +77,21 @@ describe("desktopTabLifetime", () => {
     resolveClose?.();
     await reacquired.ready;
     expect(createTab).toHaveBeenCalledTimes(2);
+  });
+
+  it("omits serverTab and sets learnerOnly when acquiring a learner-only practice tab", async () => {
+    createTab.mockResolvedValue(undefined);
+    const lease = acquireDesktopTab(
+      "tab_practice_learner_only",
+      { threadId: "learn-practice:course-1", tabId: "tab-1" },
+      true,
+    );
+    await lease.ready;
+    expect(createTab).toHaveBeenCalledWith(
+      "tab_practice_learner_only",
+      expect.objectContaining({ learnerOnly: true }),
+    );
+    expect(createTab.mock.calls[0]?.[1]).not.toHaveProperty("serverTab");
+    lease.release();
   });
 });

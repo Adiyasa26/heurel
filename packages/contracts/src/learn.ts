@@ -246,6 +246,8 @@ export const LearnTarget = Schema.Struct({
   displayName: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(160))),
   versionRange: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120))),
   tier0: Schema.optional(Schema.Boolean),
+  /** Public http(s) URL for practicing this course/lesson in the learner-only practice tab. */
+  practiceUrl: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(2_048))),
 });
 /** What a course is practiced in; see {@link LearnTarget}. */
 export type LearnTarget = typeof LearnTarget.Type;
@@ -1077,6 +1079,8 @@ export const LearnNodeDocument = Schema.Struct({
   targetApp: Schema.optional(Schema.String),
   /** Normalized node target, derived from legacy `targetApp` when the node has none. */
   target: Schema.optional(LearnTarget),
+  /** Public http(s) URL for practicing this lesson in the learner-only practice tab. */
+  practiceUrl: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(2_048))),
   verifierKind: Schema.optional(LearnVerifierKind),
   fsrs: Schema.optional(LearnFsrsState),
   mistakes: Schema.optional(Schema.Array(LearnMistakeEntry)),

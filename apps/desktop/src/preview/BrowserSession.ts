@@ -1,4 +1,7 @@
 import * as HostProcess from "@heurel/shared/HostProcess";
+import { parseLearnPracticeUrl } from "@heurel/shared/learnPracticeUrl";
+import * as PublicAddress from "@heurel/shared/publicAddress";
+import { publicProxy } from "@heurel/shared/publicProxy";
 import type { Certificate, Session, WebContents } from "electron";
 import { app, BrowserWindow, session, systemPreferences } from "electron";
 import { msg } from "gt-i18n";
@@ -6,6 +9,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -13,6 +17,7 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
@@ -25,8 +30,15 @@ const PREVIEW_PARTITION_PREFIX = "persist:heurel-preview-";
 /** Ephemeral partitions omit persist: but retain a product prefix so the webview gate recognizes them. */
 const PREVIEW_EPHEMERAL_PARTITION_PREFIX = "heurel-preview-ephemeral-";
 const PROFILE_PARTITION_MARKER = "profile-";
+const LEARN_PRACTICE_PARTITION_MARKER = "learn-practice-";
 
-export type BrowserSessionPartitionNamespace = "profile";
+export type BrowserSessionPartitionNamespace = "profile" | "learn-practice";
+
+export const BrowserSessionPublicAddressGuard = Context.Reference<
+  ReturnType<typeof PublicAddress.make>
+>("@heurel/desktop/preview/BrowserSession/PublicAddressGuard", {
+  defaultValue: () => PublicAddress.make({}),
+});
 
 // Electron's clipboard API uses clipboard-sanitized-write and checks both permission handlers.
 const ALLOWED_PREVIEW_PERMISSIONS: ReadonlySet<string> = new Set([
@@ -38,6 +50,13 @@ const ALLOWED_PREVIEW_PERMISSIONS: ReadonlySet<string> = new Set([
   "loopback-network",
   // Deny local-fonts to untrusted previews: it exposes installed-font fingerprints and file bytes.
   // Deny notifications: pages could impersonate Heurel; app notifications use the default session.
+]);
+
+// Learner-only practice tabs omit loopback-network and run an SSRF guard on all requests.
+const ALLOWED_LEARNER_PRACTICE_PERMISSIONS: ReadonlySet<string> = new Set([
+  "clipboard-sanitized-write",
+  "fullscreen",
+  "pointerLock",
 ]);
 
 const NEVER_EXTERNAL_PROTOCOLS: ReadonlySet<string> = new Set([
@@ -355,7 +374,22 @@ export const make = Effect.gen(function* BrowserSessionMake() {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
+  const publicAddressGuard = yield* BrowserSessionPublicAddressGuard;
+  const serviceScope = yield* Scope.Scope;
+  const learnerProxyPortRef = yield* SynchronizedRef.make<number | null>(null);
+  const ensureLearnerProxyPort = (partition: string) =>
+    SynchronizedRef.modifyEffect(learnerProxyPortRef, (existing) => {
+      if (existing !== null) return Effect.succeed([existing, existing] as const);
+      return publicProxy.pipe(
+        Scope.provide(serviceScope),
+        Effect.map(({ port }) => [port, port] as const),
+        Effect.mapError(
+          (cause) => new BrowserSessionCreationError({ scope: partition, partition, cause }),
+        ),
+      );
+    });
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
+  const runPromiseExit = Effect.runPromiseExitWith(yield* Effect.context<never>());
   // One prompt at a time, so a page cannot stack dialogs by looping a deep link.
   let permissionPromptOpen = false;
   let mediaRecoveryOpen = false;
@@ -691,7 +725,13 @@ ${{ url: truncateForPrompt(url) }}`),
       ),
     );
     const prefix = persistent ? PREVIEW_PARTITION_PREFIX : PREVIEW_EPHEMERAL_PARTITION_PREFIX;
-    return `${prefix}${namespace === "profile" ? PROFILE_PARTITION_MARKER : ""}${Hex.encode(digest).slice(0, 20)}`;
+    const marker =
+      namespace === "profile"
+        ? PROFILE_PARTITION_MARKER
+        : namespace === "learn-practice"
+          ? LEARN_PRACTICE_PARTITION_MARKER
+          : "";
+    return `${prefix}${marker}${Hex.encode(digest).slice(0, 20)}`;
   });
 
   const getSession = Effect.fn("BrowserSession.getSession")(function* (
@@ -699,6 +739,10 @@ ${{ url: truncateForPrompt(url) }}`),
     persistent = true,
     namespace?: BrowserSessionPartitionNamespace,
   ) {
+    const isLearnerPractice = namespace === "learn-practice";
+    const allowedPermissions = isLearnerPractice
+      ? ALLOWED_LEARNER_PRACTICE_PERMISSIONS
+      : ALLOWED_PREVIEW_PERMISSIONS;
     const partition = yield* getPartition(scope, persistent, namespace);
     const preferredSystemLanguages = yield* electronApp.preferredSystemLanguages;
     return yield* SynchronizedRef.modifyEffect(sessionsRef, (sessions) => {
@@ -871,6 +915,10 @@ ${{ url: truncateForPrompt(url) }}`),
           browserSession.setPermissionRequestHandler(
             (webContents, permission, callback, details) => {
               if (permission === "openExternal") {
+                if (isLearnerPractice) {
+                  callback(false);
+                  return;
+                }
                 confirmOpenExternal(
                   webContents,
                   "externalURL" in details ? details.externalURL : undefined,
@@ -897,7 +945,7 @@ ${{ url: truncateForPrompt(url) }}`),
                 );
                 return;
               }
-              callback(ALLOWED_PREVIEW_PERMISSIONS.has(permission));
+              callback(allowedPermissions.has(permission));
             },
           );
           browserSession.setPermissionCheckHandler(
@@ -919,9 +967,43 @@ ${{ url: truncateForPrompt(url) }}`),
                     systemPreferences.getMediaAccessStatus(device) === "granted")
                 );
               }
-              return ALLOWED_PREVIEW_PERMISSIONS.has(permission);
+              return allowedPermissions.has(permission);
             },
           );
+          if (isLearnerPractice) {
+            browserSession.webRequest.onBeforeRequest(
+              { urls: ["<all_urls>"] },
+              (details, callback) => {
+                const rawUrl = details.url;
+                if (rawUrl === "about:blank") {
+                  callback({});
+                  return;
+                }
+                const parsedRaw = URL.parse(rawUrl);
+                if (parsedRaw === null) {
+                  callback({ cancel: true });
+                  return;
+                }
+                if (parsedRaw.protocol === "data:" || parsedRaw.protocol === "blob:") {
+                  callback(details.resourceType === "mainFrame" ? { cancel: true } : {});
+                  return;
+                }
+                const normalized =
+                  parsedRaw.protocol === "ws:" || parsedRaw.protocol === "wss:"
+                    ? `${parsedRaw.protocol === "wss:" ? "https:" : "http:"}${rawUrl.slice(parsedRaw.protocol.length)}`
+                    : rawUrl;
+                const practiceUrl = parseLearnPracticeUrl(normalized);
+                if (practiceUrl === undefined) {
+                  callback({ cancel: true });
+                  return;
+                }
+                void runPromiseExit(publicAddressGuard.check(practiceUrl)).then(
+                  (exit) => callback(Exit.isSuccess(exit) ? {} : { cancel: true }),
+                  () => callback({ cancel: true }),
+                );
+              },
+            );
+          }
           const clientHints = lowEntropyClientHints(process.versions.chrome, platform);
           const electronUserAgent = session.defaultSession.getUserAgent();
           // Electron adds client hints to subresources only; sites that compare them across a session reject navigations without them.
@@ -953,14 +1035,36 @@ ${{ url: truncateForPrompt(url) }}`),
           }),
       }).pipe(
         Effect.flatMap((browserSession) =>
-          loadCertificateTrust(browserSession).pipe(
-            Effect.map((trust) => {
-              certificateTrust.set(browserSession, trust);
-              const next = new Map(sessions);
-              next.set(partition, browserSession);
-              return [browserSession, next] as const;
-            }),
-          ),
+          isLearnerPractice
+            ? Effect.gen(function* () {
+                const proxyPort = yield* ensureLearnerProxyPort(partition);
+                yield* Effect.tryPromise({
+                  try: () =>
+                    browserSession.setProxy({
+                      mode: "fixed_servers",
+                      proxyRules: `socks5://127.0.0.1:${proxyPort}`,
+                      // Remove Chromium's implicit loopback bypass so loopback goes to publicProxy and is refused.
+                      proxyBypassRules: "<-loopback>",
+                    }),
+                  catch: (cause) =>
+                    new BrowserSessionCreationError({
+                      scope,
+                      partition,
+                      cause,
+                    }),
+                });
+                const next = new Map(sessions);
+                next.set(partition, browserSession);
+                return [browserSession, next] as const;
+              })
+            : loadCertificateTrust(browserSession).pipe(
+                Effect.map((trust) => {
+                  certificateTrust.set(browserSession, trust);
+                  const next = new Map(sessions);
+                  next.set(partition, browserSession);
+                  return [browserSession, next] as const;
+                }),
+              ),
         ),
       );
     });

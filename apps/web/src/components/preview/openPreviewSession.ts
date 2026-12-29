@@ -29,6 +29,7 @@ interface OpenPreviewSessionInput<E> {
   zoomFactor?: PreviewZoomFactor;
   colorScheme?: PreviewAppearancePreference;
   runtime?: PreviewRuntime;
+  learnerOnly?: boolean;
 }
 
 export async function openPreviewSession<E>(
@@ -49,6 +50,7 @@ export async function openPreviewSession<E>(
       ...(input.url === undefined ? {} : { url: input.url }),
       viewport: input.viewport ?? defaults.viewport,
       profileId: input.profileId ?? defaults.profileId,
+      ...(input.learnerOnly ? { learnerOnly: true } : {}),
       ...(runtime === undefined || runtime === "desktop"
         ? {}
         : {

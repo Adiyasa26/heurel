@@ -5244,6 +5244,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       title: command.title,
       ...(command.titleRenamed === true ? { titleRenamed: true } : {}),
       ...(command.courseCreation ? { courseCreation: "open" as const } : {}),
+      ...(command.learnTutor ? { learnTutor: true } : {}),
       providerInstanceId: command.modelSelection.instanceId,
       modelSelection: command.modelSelection,
       runtimeMode: command.runtimeMode,
@@ -6654,6 +6655,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...thread,
             ...(command.title === undefined ? {} : { title: command.title, titleRenamed: true }),
             ...(command.closeCourseCreation ? { courseCreation: "closed" as const } : {}),
+            ...(command.learnTutor ? { learnTutor: true } : {}),
             ...(command.limitRecovery === undefined ? {} : { limitRecovery }),
             ...(command.limitRecovery !== undefined &&
             limitRecovery?.snooze === true &&

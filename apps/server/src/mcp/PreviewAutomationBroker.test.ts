@@ -20,6 +20,9 @@ import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as PublicAddress from "@heurel/shared/publicAddress";
+import * as ServerConfig from "../config.ts";
+import * as PreviewManager from "../preview/Manager.ts";
 import { PreviewBrowserRootError } from "../preview/PreviewBrowserHost.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
 
@@ -875,4 +878,123 @@ it.effect.each<{
 
     expect((yield* ask(status)).request.tabId).toBe(row.expected);
   }),
+);
+
+it.effect("refuses every automation operation targeting a learnerOnly practice tab", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const broker = yield* makeBroker;
+      const practiceTabId = PreviewTabId.make("practice-tab-1");
+      const practiceThreadId = ThreadId.make("learn-practice:course-1");
+      const received: RoutedRequest[] = [];
+      let hostConnectionId = "";
+      const requests = requestsFrom(
+        yield* broker.connect(
+          makeHost({
+            supportedOperations: [
+              "open",
+              "status",
+              "snapshot",
+              "evaluate",
+              "click",
+              "waitFor",
+              "navigate",
+            ],
+          }),
+        ),
+        (connectionId) => {
+          hostConnectionId = connectionId;
+        },
+      );
+      yield* Stream.runForEach(requests, (request) =>
+        Effect.sync(() => {
+          received.push(request);
+        }),
+      ).pipe(Effect.forkScoped);
+      yield* Effect.yieldNow;
+      yield* broker.focusHost({
+        clientId: "client-1",
+        environmentId: scope.environmentId,
+        connectionId: hostConnectionId,
+        focused: true,
+        liveTabs: [
+          { threadId: practiceThreadId, tabId: practiceTabId, visible: true, learnerOnly: true },
+        ],
+      });
+
+      for (const operation of [
+        "open",
+        "status",
+        "snapshot",
+        "evaluate",
+        "click",
+        "waitFor",
+        "navigate",
+      ] as const) {
+        const error = yield* broker
+          .invoke<void>({
+            scope,
+            operation,
+            tabId: practiceTabId,
+            input:
+              operation === "open" ? { reuseExistingTab: true, url: "https://example.com" } : {},
+          })
+          .pipe(Effect.flip);
+        expect(error._tag, operation).toBe("PreviewAutomationControlInterruptedError");
+        if (error._tag === "PreviewAutomationControlInterruptedError") {
+          expect(error.reason, operation).toBe("learnerOnly");
+        }
+      }
+      expect(received).toHaveLength(0);
+    }),
+  ),
+);
+
+it.effect(
+  "refuses desktop learnerOnly tabs via PreviewManager even when absent from liveTabs",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const manager = yield* PreviewManager.make.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.succeed(
+                PreviewManager.PreviewManagerPublicAddressGuard,
+                PublicAddress.make({
+                  resolve: (_host, _options, callback) =>
+                    callback(null, [{ address: "93.184.216.34", family: 4 }]),
+                }),
+              ),
+              ServerConfig.layerTest(process.cwd(), {
+                prefix: "heurel-broker-desktop-learner-",
+              }).pipe(Layer.provide(NodeServices.layer)),
+              NodeCrypto.layer,
+            ),
+          ),
+        );
+        const desktopPractice = yield* manager.open({
+          threadId: ThreadId.make("learn-practice:course-desktop"),
+          url: "https://practice.example.com/",
+          runtime: "desktop",
+          learnerOnly: true,
+        });
+        const broker = yield* PreviewAutomationBroker.make.pipe(
+          Effect.provide(
+            Layer.mergeAll(NodeCrypto.layer, Layer.succeed(PreviewManager.PreviewManager, manager)),
+          ),
+        );
+        const error = yield* broker
+          .invoke<void>({
+            scope,
+            operation: "snapshot",
+            tabId: PreviewTabId.make(desktopPractice.tabId),
+            input: {},
+          })
+          .pipe(Effect.flip);
+        expect(error._tag).toBe("PreviewAutomationControlInterruptedError");
+        if (error._tag === "PreviewAutomationControlInterruptedError") {
+          expect(error.reason).toBe("learnerOnly");
+        }
+      }),
+    ),
 );

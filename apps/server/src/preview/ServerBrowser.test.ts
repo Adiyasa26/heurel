@@ -9,6 +9,7 @@ import * as HostProcess from "@heurel/shared/HostProcess";
 import { it } from "@effect/vitest";
 import { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import { PreviewTabId } from "@heurel/contracts/preview";
+import * as PublicAddress from "@heurel/shared/publicAddress";
 import type {
   PreviewAutomationResizeResult,
   PreviewAutomationSnapshot,
@@ -4638,4 +4639,199 @@ it.live(
         expect(JSON.stringify(failure)).toMatch(/recorder|encoder/i);
       }),
     ).pipe(Effect.provide(layer)),
+);
+
+const learnerPublicAddressLayer = Layer.mergeAll(
+  Layer.succeed(
+    Manager.PreviewManagerPublicAddressGuard,
+    PublicAddress.make({
+      resolve: (host, _options, callback) => {
+        if (host === "rebind.example.com") {
+          callback(null, [{ address: "127.0.0.1", family: 4 }]);
+          return;
+        }
+        callback(null, [{ address: "93.184.216.34", family: 4 }]);
+      },
+    }),
+  ),
+  Layer.succeed(
+    ServerBrowser.ServerBrowserPublicAddressGuard,
+    PublicAddress.make({
+      resolve: (host, _options, callback) => {
+        if (host === "rebind.example.com") {
+          callback(null, [{ address: "127.0.0.1", family: 4 }]);
+          return;
+        }
+        callback(null, [{ address: "93.184.216.34", family: 4 }]);
+      },
+    }),
+  ),
+);
+
+it.effect(
+  "refuses all agent operations on learnerOnly practice tabs, skips DesktopBrowserChannel, and blocks private redirects/popups",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const browser = yield* ServerBrowser.ServerBrowser;
+        const manager = yield* Manager.PreviewManager;
+        const broker = yield* Broker.PreviewAutomationBroker;
+        yield* Effect.yieldNow;
+
+        desktopRendersNext = true;
+        const opened = yield* manager.open({
+          threadId: scope.thread.threadId,
+          url: "https://practice.example.com/start",
+          runtime: "server",
+          learnerOnly: true,
+        });
+        const viewer = yield* browser.attachViewer(viewerInput(opened.tabId, true));
+        expect(desktopConnections).toHaveLength(0);
+        expect(contexts).toHaveLength(1);
+        const context = contexts[0]!;
+        const cdp = context.sessions[0]!;
+
+        // All automation operations (including open/status/snapshot/evaluate/waitFor/click) fail with reason: "learnerOnly".
+        for (const operation of [
+          "open",
+          "status",
+          "snapshot",
+          "evaluate",
+          "waitFor",
+          "click",
+        ] as const) {
+          const error = yield* broker
+            .invoke<void>({
+              scope,
+              operation,
+              tabId: PreviewTabId.make(opened.tabId),
+              input:
+                operation === "open"
+                  ? { reuseExistingTab: true, url: "https://practice.example.com/hijack" }
+                  : {},
+            })
+            .pipe(Effect.flip);
+          expect(error._tag, operation).toBe("PreviewAutomationControlInterruptedError");
+          if (error._tag === "PreviewAutomationControlInterruptedError") {
+            expect(error.reason, operation).toBe("learnerOnly");
+          }
+        }
+
+        // Cross-thread probing of the learnerOnly tabId is also refused.
+        const otherScope = {
+          ...scope,
+          thread: { ...scope.thread, threadId: ThreadId.make("other-agent-thread") },
+        };
+        const crossThreadError = yield* broker
+          .invoke<void>({
+            scope: otherScope,
+            operation: "snapshot",
+            tabId: PreviewTabId.make(opened.tabId),
+            input: {},
+          })
+          .pipe(Effect.flip);
+        expect(crossThreadError).toMatchObject({
+          _tag: "PreviewAutomationControlInterruptedError",
+          reason: "learnerOnly",
+        });
+
+        // Unqualified status omits learnerOnly tabs completely.
+        const status = yield* broker.invoke<PreviewAutomationStatus>({
+          scope,
+          operation: "status",
+          input: {},
+        });
+        expect(status.tabId).toBeNull();
+        expect(status.tabs ?? []).toEqual([]);
+
+        // Viewer navigation to private / metadata / file / DNS-rebind addresses is blocked with LoadFailed.
+        const gotoCallsBefore = context.page.goto.mock.calls.length;
+        const events = yield* manager.subscribeEvents;
+        for (const blockedUrl of [
+          "http://127.0.0.1:8080/secret",
+          "http://169.254.169.254/latest/meta-data/",
+          "file:///etc/passwd",
+          "https://rebind.example.com/private",
+        ]) {
+          yield* viewer.input({ type: "navigate", url: blockedUrl });
+          const failed = yield* PubSub.take(events);
+          expect(failed.type, blockedUrl).toBe("failed");
+          if (failed.type === "failed") {
+            expect(failed.code, blockedUrl).toBe(-20);
+            expect(failed.description, blockedUrl).toBe("ERR_BLOCKED_BY_CLIENT");
+          }
+        }
+        expect(context.page.goto.mock.calls.length).toBe(gotoCallsBefore);
+
+        // CDP Fetch guard blocks HTTP 302 redirects to loopback / link-local metadata.
+        cdp.send.mockClear();
+        yield* Effect.promise(() =>
+          cdp.emitAsync("Fetch.requestPaused", {
+            requestId: "req-redirect-1",
+            request: { url: "https://practice.example.com/bounce" },
+            resourceType: "Document",
+            responseStatusCode: 302,
+            responseHeaders: [
+              { name: "Location", value: "http://169.254.169.254/latest/meta-data/" },
+            ],
+          }),
+        );
+        yield* Effect.promise(() =>
+          vi.waitFor(() => {
+            expect(cdp.send).toHaveBeenCalledWith("Fetch.failRequest", {
+              requestId: "req-redirect-1",
+              errorReason: "BlockedByClient",
+            });
+          }),
+        );
+
+        // Response-stage network errors preserve their original reason instead of turning into BlockedByClient.
+        cdp.send.mockClear();
+        yield* Effect.promise(() =>
+          cdp.emitAsync("Fetch.requestPaused", {
+            requestId: "req-offline-1",
+            request: { url: "https://practice.example.com/offline" },
+            resourceType: "Document",
+            responseErrorReason: "InternetDisconnected",
+          }),
+        );
+        yield* Effect.promise(() =>
+          vi.waitFor(() => {
+            expect(cdp.send).toHaveBeenCalledWith("Fetch.failRequest", {
+              requestId: "req-offline-1",
+              errorReason: "InternetDisconnected",
+            });
+          }),
+        );
+
+        // Popups targeting private addresses are closed instead of adopted; public popups navigate in-place.
+        const privatePopup = makeContext(undefined, "http://127.0.0.1:3000/secret").page;
+        context.page.emit("popup", privatePopup);
+        yield* Effect.promise(() =>
+          vi.waitFor(() => {
+            expect(privatePopup.close).toHaveBeenCalled();
+          }),
+        );
+
+        const publicPopup = makeContext(
+          undefined,
+          "https://practice.example.com/popup-target",
+        ).page;
+        context.page.emit("popup", publicPopup);
+        yield* Effect.promise(() =>
+          vi.waitFor(() => {
+            expect(publicPopup.close).toHaveBeenCalled();
+            expect(context.page.goto).toHaveBeenCalledWith(
+              "https://practice.example.com/popup-target",
+              expect.any(Object),
+            );
+          }),
+        );
+        expect((yield* manager.list({ threadId: scope.thread.threadId })).sessions).toHaveLength(1);
+
+        // Closing the practice tab closes the underlying page cleanly.
+        yield* manager.close({ threadId: scope.thread.threadId, tabId: opened.tabId });
+        expect(context.page.isClosed()).toBe(true);
+      }),
+    ).pipe(Effect.provide(layer.pipe(Layer.provide(learnerPublicAddressLayer)))),
 );

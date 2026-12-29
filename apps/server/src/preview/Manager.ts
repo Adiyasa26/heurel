@@ -19,6 +19,8 @@ import {
   newPreviewTabId,
   normalizePreviewUrl,
 } from "@heurel/shared/preview";
+import { parseLearnPracticeUrl } from "@heurel/shared/learnPracticeUrl";
+import * as PublicAddress from "@heurel/shared/publicAddress";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -66,6 +68,8 @@ export class PreviewManager extends Context.Service<
       handler: (snapshots: ReadonlyArray<PreviewSessionSnapshot>) => Effect.Effect<void>,
     ) => Effect.Effect<void, never, Scope.Scope>;
     readonly list: (input: PreviewListInput) => Effect.Effect<PreviewListResult>;
+    /** Reports whether any open tab on any thread with `tabId` is marked `learnerOnly`. */
+    readonly isLearnerOnlyTab: (tabId: string) => Effect.Effect<boolean>;
     readonly events: Stream.Stream<PreviewEvent>;
     readonly subscribeEvents: Effect.Effect<PubSub.Subscription<PreviewEvent>, never, Scope.Scope>;
   }
@@ -118,11 +122,18 @@ const normalizeUrl = (rawUrl: string): Effect.Effect<string, PreviewInvalidUrlEr
     },
   });
 
+export const PreviewManagerPublicAddressGuard = Context.Reference<
+  ReturnType<typeof PublicAddress.make>
+>("heurel/preview/Manager/PublicAddressGuard", {
+  defaultValue: () => PublicAddress.make({}),
+});
+
 const currentIsoTimestamp = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
 /** @public */
 export const make = Effect.gen(function* PreviewManagerMake() {
   const random = yield* SecureRandom.SecureRandom;
+  const publicAddress = yield* PreviewManagerPublicAddressGuard;
   const serverEpoch = yield* random.uuidV4();
   const stateRef = yield* SynchronizedRef.make<ManagerState>(initialState);
   const eventsPubSub = yield* PubSub.unbounded<PreviewEvent>();
@@ -176,15 +187,38 @@ export const make = Effect.gen(function* PreviewManagerMake() {
   const open: PreviewManager["Service"]["open"] = Effect.fn("PreviewManager.open")(
     function* (input) {
       const runtime = input.runtime;
+      const learnerOnly = input.learnerOnly === true;
+      const normalizedUrl = input.url === undefined ? undefined : yield* normalizeUrl(input.url);
+      if (learnerOnly && normalizedUrl !== undefined) {
+        const parsed = parseLearnPracticeUrl(normalizedUrl);
+        if (parsed === undefined) {
+          return yield* new PreviewInvalidUrlError({
+            inputLength: input.url?.length ?? normalizedUrl.length,
+            reason: "private-address",
+            cause: new PublicAddress.PublicAddressError({ reason: "not-public" }),
+          });
+        }
+        yield* publicAddress.check(parsed).pipe(
+          Effect.mapError(
+            (cause) =>
+              new PreviewInvalidUrlError({
+                inputLength: input.url?.length ?? normalizedUrl.length,
+                reason: "private-address",
+                cause,
+              }),
+          ),
+        );
+      }
       // Persisted client surfaces must not bind to a different tab after a server restart.
       const tabId = `${newPreviewTabId()}${runtime === "server" ? `_${serverEpoch}` : ""}`;
       const updatedAt = yield* currentIsoTimestamp;
       const snapshot: PreviewSessionSnapshot = {
         threadId: input.threadId,
         tabId,
-        navStatus: input.url
-          ? { _tag: "Loading", url: yield* normalizeUrl(input.url), title: "" }
-          : { _tag: "Idle" },
+        navStatus:
+          normalizedUrl !== undefined
+            ? { _tag: "Loading", url: normalizedUrl, title: "" }
+            : { _tag: "Idle" },
         canGoBack: false,
         canGoForward: false,
         viewport: input.viewport ?? FILL_PREVIEW_VIEWPORT,
@@ -192,7 +226,8 @@ export const make = Effect.gen(function* PreviewManagerMake() {
         ...(runtime === undefined ? {} : { runtime }),
         ...(input.colorScheme === undefined ? {} : { colorScheme: input.colorScheme }),
         ...(input.zoomFactor === undefined ? {} : { zoomFactor: input.zoomFactor }),
-        ...(runtime === "server" && input.automationOwner !== undefined
+        ...(learnerOnly ? { learnerOnly: true } : {}),
+        ...(runtime === "server" && !learnerOnly && input.automationOwner !== undefined
           ? { automationOwner: input.automationOwner }
           : {}),
         ...(input.reveal === undefined ? {} : { reveal: input.reveal }),
@@ -443,6 +478,19 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     },
   );
 
+  const isLearnerOnlyTab: PreviewManager["Service"]["isLearnerOnlyTab"] = Effect.fn(
+    "PreviewManager.isLearnerOnlyTab",
+  )(function* (tabId) {
+    return yield* SynchronizedRef.get(stateRef).pipe(
+      Effect.map((state) => {
+        for (const session of state.sessions.values()) {
+          if (session.tabId === tabId && session.learnerOnly === true) return true;
+        }
+        return false;
+      }),
+    );
+  });
+
   const requestReveal: PreviewManager["Service"]["requestReveal"] = Effect.fn(
     "PreviewManager.requestReveal",
   )(function* (input) {
@@ -485,6 +533,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     close,
     registerBeforeClose,
     list,
+    isLearnerOnlyTab,
     events,
     subscribeEvents: PubSub.subscribe(eventsPubSub),
   });

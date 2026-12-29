@@ -83,6 +83,8 @@ interface Options {
   readonly chrome: { readonly version: string; readonly platform: NodeJS.Platform };
   /** Closes the shared browser once it has held no context for this long. */
   readonly idleBrowserMs?: number;
+  /** Local SOCKS5 public-only proxy port for learner-only practice tabs. */
+  readonly learnerProxyPort?: () => Promise<number>;
   readonly onContextClose?: (context: BrowserContext) => void;
   readonly browserType?: Launcher;
   readonly fs?: Pick<typeof NodeFSP, "mkdir" | "rm">;
@@ -158,10 +160,14 @@ const previewPermissions = new WeakMap<BrowserContext, Promise<void>>();
  * replaces the whole set, so one context-long session grants both at once. Loopback only, as on
  * desktop: Playwright's `local-network-access` would also grant LAN, which the desktop denies.
  */
-export const grantPreviewPermissions = (context: BrowserContext, page: Page) => {
+export const grantPreviewPermissions = (
+  context: BrowserContext,
+  page: Page,
+  options?: { readonly allowLoopback?: boolean },
+) => {
   let granted = previewPermissions.get(context);
   if (!granted) {
-    granted = setPreviewPermissions(context, page);
+    granted = setPreviewPermissions(context, page, options?.allowLoopback !== false);
     previewPermissions.set(context, granted);
     void granted.catch(() => previewPermissions.delete(context));
   }
@@ -178,7 +184,11 @@ const pageBrowserContextId = async (context: BrowserContext, page: Page) => {
   }
 };
 
-const setPreviewPermissions = async (context: BrowserContext, page: Page) => {
+const setPreviewPermissions = async (
+  context: BrowserContext,
+  page: Page,
+  allowLoopback: boolean,
+) => {
   const browser = context.browser();
   if (!browser) throw new Error("The preview context has no browser.");
   const browserContextId = await pageBrowserContextId(context, page);
@@ -195,7 +205,9 @@ const setPreviewPermissions = async (context: BrowserContext, page: Page) => {
     if (closed) throw new Error("The preview context closed.");
     await created.send("Browser.grantPermissions", {
       ...(browserContextId ? { browserContextId } : {}),
-      permissions: ["clipboardSanitizedWrite", "loopbackNetwork"],
+      permissions: allowLoopback
+        ? ["clipboardSanitizedWrite", "loopbackNetwork"]
+        : ["clipboardSanitizedWrite"],
     });
   } catch (cause) {
     await created.detach().catch(Function.constVoid);
@@ -248,9 +260,12 @@ export class ServerBrowserContexts {
   private readonly contexts = new Map<string, Promise<BrowserContext>>();
   private readonly clearing = new Map<string, Promise<void>>();
   private browser: Promise<Browser> | undefined;
+  private learnerBrowser: Promise<Browser> | undefined;
   private closing: Promise<void> | undefined;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
+  private learnerIdleTimer: ReturnType<typeof setTimeout> | undefined;
   private pendingSharedContexts = 0;
+  private pendingLearnerContexts = 0;
 
   constructor(options: Options) {
     this.options = options;
@@ -353,16 +368,88 @@ export class ServerBrowserContexts {
     await browser.close().catch(Function.constVoid);
   }
 
-  contextFor(profileId: string, isolationKey?: string): Promise<BrowserContext> {
+  private learnerPracticeBrowser() {
+    if (!this.learnerBrowser) {
+      const launched = (async () => {
+        if (!this.options.learnerProxyPort) {
+          throw new Error("Learner practice proxy is not configured.");
+        }
+        const proxyPort = await this.options.learnerProxyPort();
+        const { executable, args, ...options } = await this.launchOptions();
+        const chromium = this.chromium();
+        const browser = await this.launch(executable, (executablePath) =>
+          chromium.launch({
+            ...options,
+            args: [
+              ...args,
+              `--proxy-server=socks5://127.0.0.1:${proxyPort}`,
+              // Loopback would otherwise skip the SOCKS5 proxy.
+              "--proxy-bypass-list=<-loopback>",
+              // WebRTC would otherwise send non-proxied UDP directly.
+              "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+            ],
+            executablePath,
+          }),
+        );
+        stubWorkerBadges(browser);
+        browser.on("disconnected", () => {
+          if (this.learnerBrowser === launched) this.learnerBrowser = undefined;
+        });
+        return browser;
+      })();
+      this.learnerBrowser = launched;
+      void launched.catch(() => {
+        if (this.learnerBrowser === launched) this.learnerBrowser = undefined;
+      });
+    }
+    return this.learnerBrowser;
+  }
+
+  private async learnerContext(options?: Parameters<Browser["newContext"]>[0]) {
+    clearTimeout(this.learnerIdleTimer);
+    this.pendingLearnerContexts++;
+    const launched = this.learnerPracticeBrowser();
+    try {
+      const context = await (await launched).newContext(options);
+      context.on("close", () => this.retireLearnerWhenIdle(launched));
+      return context;
+    } finally {
+      this.pendingLearnerContexts--;
+      this.retireLearnerWhenIdle(launched);
+    }
+  }
+
+  private retireLearnerWhenIdle(launched: Promise<Browser>) {
+    const delay = this.options.idleBrowserMs;
+    if (delay === undefined || this.closing || this.pendingLearnerContexts > 0) return;
+    clearTimeout(this.learnerIdleTimer);
+    this.learnerIdleTimer = setTimeout(() => void this.retireLearner(launched), delay);
+    this.learnerIdleTimer.unref();
+  }
+
+  private async retireLearner(launched: Promise<Browser>) {
+    const browser = await launched.catch(() => undefined);
+    if (!browser || this.learnerBrowser !== launched || this.pendingLearnerContexts > 0) return;
+    if (browser.contexts().length > 0) return;
+    this.learnerBrowser = undefined;
+    await browser.close().catch(Function.constVoid);
+  }
+
+  contextFor(
+    profileId: string,
+    isolationKey?: string,
+    options?: { readonly learnerOnly?: boolean },
+  ): Promise<BrowserContext> {
     if (this.closing) return Promise.reject(new Error("The preview browser is closed."));
-    const key = JSON.stringify([profileId, isolationKey ?? null]);
+    const learnerOnly = options?.learnerOnly === true;
+    const key = JSON.stringify([profileId, isolationKey ?? null, learnerOnly]);
     const cached = this.contexts.get(key);
     if (cached) return cached;
     const cleared = this.clearing.get(key)?.catch(Function.constVoid) ?? Promise.resolve();
     const pending = cleared
       .then(() => {
         if (this.closing) throw new Error("The preview browser is closed.");
-        return this.createContext(profileId, isolationKey);
+        return this.createContext(profileId, isolationKey, learnerOnly);
       })
       .then(async (context) => {
         context.on("close", () => {
@@ -384,8 +471,11 @@ export class ServerBrowserContexts {
     return pending;
   }
 
-  private async createContext(profileId: string, isolationKey?: string) {
+  private async createContext(profileId: string, isolationKey?: string, learnerOnly = false) {
     const contextOptions = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 };
+    if (learnerOnly) {
+      return this.learnerContext(contextOptions);
+    }
     if (isolationKey !== undefined || profileId === INCOGNITO_BROWSER_PROFILE_ID) {
       return this.sharedContext(contextOptions);
     }
@@ -439,7 +529,7 @@ export class ServerBrowserContexts {
 
   async clearProfile(profileId: string) {
     if (profileId === INCOGNITO_BROWSER_PROFILE_ID) return;
-    const key = JSON.stringify([profileId, null]);
+    const key = JSON.stringify([profileId, null, false]);
     const existing = this.clearing.get(key);
     if (existing) return existing;
     const clearing = (async () => {
@@ -466,12 +556,19 @@ export class ServerBrowserContexts {
 
   private async dispose() {
     clearTimeout(this.idleTimer);
+    clearTimeout(this.learnerIdleTimer);
     await Promise.allSettled([
       ...this.clearing.values(),
       ...[...this.contexts.values()].map(async (pending) => (await pending).close()),
     ]);
-    const browser = await this.browser?.catch(() => undefined);
-    await browser?.close().catch(Function.constVoid);
+    const [browser, learnerBrowser] = await Promise.all([
+      this.browser?.catch(() => undefined),
+      this.learnerBrowser?.catch(() => undefined),
+    ]);
+    await Promise.allSettled([
+      browser?.close().catch(Function.constVoid),
+      learnerBrowser?.close().catch(Function.constVoid),
+    ]);
     this.contexts.clear();
   }
 }

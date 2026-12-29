@@ -99,9 +99,15 @@ const createTab = DesktopIpc.makeIpcMethod({
     zoomFactor,
     colorScheme,
     serverTab,
+    learnerOnly,
   }) {
     const manager = yield* PreviewManager.PreviewManager;
-    yield* manager.createTab(tabId, { zoomFactor, colorScheme, serverTab });
+    yield* manager.createTab(tabId, {
+      zoomFactor,
+      colorScheme,
+      serverTab: learnerOnly ? undefined : serverTab,
+      ...(learnerOnly ? { learnerOnly: true } : {}),
+    });
   }),
 });
 
@@ -333,11 +339,19 @@ const clearCache = DesktopIpc.makeIpcMethod({
 export function resolvePartitionScope(
   environmentId: string,
   profileId: string | undefined,
+  learnerOnly = false,
 ): {
   readonly scope: string;
   readonly persistent: boolean;
-  readonly namespace?: "profile";
+  readonly namespace?: "profile" | "learn-practice";
 } {
+  if (learnerOnly) {
+    return {
+      scope: JSON.stringify([environmentId, profileId ?? DEFAULT_BROWSER_PROFILE_ID]),
+      persistent: profileId !== INCOGNITO_BROWSER_PROFILE_ID,
+      namespace: "learn-practice" as const,
+    };
+  }
   if (profileId === undefined || profileId === DEFAULT_BROWSER_PROFILE_ID) {
     return { scope: environmentId, persistent: true };
   }
@@ -370,15 +384,28 @@ const getPreviewConfig = DesktopIpc.makeIpcMethod({
     environmentId,
     profileId,
     tunnelLoopback,
+    learnerOnly,
   }) {
     const manager = yield* PreviewManager.PreviewManager;
     const tunnel = yield* LoopbackTunnel.LoopbackTunnel;
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
-    const { scope, persistent, namespace } = resolvePartitionScope(environmentId, profileId);
-    // Session creation installs UA and permission handlers before a guest can attach.
+    const isLearnerOnly = learnerOnly === true;
+    const { scope, persistent, namespace } = resolvePartitionScope(
+      environmentId,
+      profileId,
+      isLearnerOnly,
+    );
+    // Session creation installs UA, proxy, and permission handlers before a guest can attach.
     const session = yield* manager.getBrowserSession(scope, persistent, namespace);
-    // Routed before the renderer learns the partition, so no guest loads loopback directly.
-    yield* tunnel.route({ environmentId, session, tunnelled: tunnelLoopback === true });
+    // Learner practice tabs own their own public-only SOCKS5 proxy and webRequest SSRF guard,
+    // so LoopbackTunnel must never reset setProxy or onBeforeRequest on them.
+    if (!isLearnerOnly) {
+      yield* tunnel.route({
+        environmentId,
+        session,
+        tunnelled: tunnelLoopback === true,
+      });
+    }
     return {
       partition: yield* manager.getBrowserPartition(scope, persistent, namespace),
       webPreferences: PREVIEW_WEBVIEW_PREFERENCES,

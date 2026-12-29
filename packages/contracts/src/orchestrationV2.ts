@@ -700,6 +700,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   /** Set by a rename or a naming launch until a generated title replaces it; absent reads false. */
   titleRenamed: Schema.optional(Schema.Boolean),
   courseCreation: Schema.optional(Schema.Literals(["open", "closed"])),
+  /** Tagged on Learn tutor threads so they and their subagents never receive browser preview tools. */
+  learnTutor: Schema.optional(Schema.Boolean),
   rollbackRequestId: Schema.optional(CommandId),
   rollbackFailure: Schema.optional(
     Schema.NullOr(
@@ -3698,6 +3700,7 @@ export const OrchestrationV2Command = Schema.Union([
     title: TrimmedNonEmptyString,
     titleRenamed: Schema.optional(Schema.Boolean),
     courseCreation: Schema.optional(Schema.Literal(true)),
+    learnTutor: Schema.optional(Schema.Literal(true)),
     modelSelection: ModelSelection,
     runtimeMode: RuntimeMode,
     interactionMode: ProviderInteractionMode,
@@ -3885,6 +3888,7 @@ export const OrchestrationV2Command = Schema.Union([
     title: Schema.optional(TrimmedNonEmptyString),
     regenerateTitle: Schema.optional(Schema.Boolean),
     closeCourseCreation: Schema.optional(Schema.Literal(true)),
+    learnTutor: Schema.optional(Schema.Literal(true)),
     branch: Schema.optional(Schema.NullOr(GitRefName)),
     worktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
     expectedWorktreePath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),

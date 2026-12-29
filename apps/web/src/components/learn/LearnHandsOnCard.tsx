@@ -69,6 +69,8 @@ export interface LearnHandsOnCardProps {
   readonly onSnapWindowForCheck?: (() => void) | undefined;
   /** Grades an uploaded copy of a file-check node's file; the control shows only when set. */
   readonly fileCheck?: Pick<LearnFileCheckControlProps, "check" | "onChecked"> | undefined;
+  /** Opens the lesson's public web practice URL in the side-by-side learner-only practice tab. */
+  readonly onPracticeHere?: ((url: string) => void) | undefined;
 }
 
 /** The lesson's way into practice: what to do in the target app, and the session and check controls. */
@@ -85,6 +87,7 @@ export function LearnHandsOnCard({
   onRunCheck,
   onSnapWindowForCheck,
   fileCheck,
+  onPracticeHere,
 }: LearnHandsOnCardProps) {
   const gt = useGT();
   const targetApp = node.targetApp ?? courseTargetApp;
@@ -194,7 +197,7 @@ export function LearnHandsOnCard({
         />
       ) : null}
 
-      <LearnAppHandoff node={node} targetApp={targetApp} />
+      <LearnAppHandoff node={node} targetApp={targetApp} onPracticeHere={onPracticeHere} />
       {steps.length > 0 && stepsHidden ? (
         <div
           data-testid="learn-hands-on-card-steps-hidden"

@@ -41,8 +41,11 @@ import * as Stream from "effect/Stream";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import * as PreviewManager from "../preview/Manager.ts";
 
 const HOST_RESPONSE_GRACE_MS = 1_000;
+const LEARNER_ONLY_REFUSAL_MESSAGE =
+  "This browser tab is a learner-only practice tab. Agents cannot view, navigate, or interact with it.";
 
 // Carry an explicit preview_open reveal through navigation only on the in-process host.
 export const explicitReveal = Symbol("explicitReveal");
@@ -379,6 +382,7 @@ const classifyResponseError = (
 
 export const make = Effect.gen(function* PreviewAutomationBrokerMake() {
   const random = yield* SecureRandom.SecureRandom;
+  const previewManager = yield* Effect.serviceOption(PreviewManager.PreviewManager);
   const state = yield* SynchronizedRef.make<BrokerState>({
     clients: new Map(),
     assignments: new Map(),
@@ -535,93 +539,176 @@ export const make = Effect.gen(function* PreviewAutomationBrokerMake() {
   const invoke = Effect.fn("PreviewAutomationBroker.invoke")(function* <A = unknown>(
     input: Parameters<PreviewAutomationBroker["Service"]["invoke"]>[0],
   ): Effect.fn.Return<A, PreviewAutomationError> {
-    const deferred = yield* Deferred.make<unknown, PreviewAutomationError>();
-    const route = yield* SynchronizedRef.modify(state, (current) => {
-      const assignments = new Map(
-        Array.from(current.assignments).filter(([, assignment]) => {
-          const connection = current.clients.get(assignment.clientId);
-          return (
-            connection?.connectionId === assignment.connectionId &&
-            connection.queue === assignment.queue
-          );
-        }),
-      );
-      const assignmentKey = hostAssignmentKey(input.scope);
-      const assigned = assignments.get(assignmentKey);
-      const assignedConnection = assigned ? current.clients.get(assigned.clientId) : undefined;
-      const hasLiveAssignment = assignedConnection?.environmentId === input.scope.environmentId;
-      // Pin interactions to one desktop runtime so cookie/DOM state cannot jump between hosts.
-      const ownsTargetTab = (host: ClientConnection, visibleOnly = false) =>
-        host.liveTabs.some(
-          (tab) =>
-            tab.threadId === input.scope.thread.threadId &&
-            (!visibleOnly || tab.visible === true) &&
-            (input.tabId === undefined || tab.tabId === input.tabId),
-        );
-      const connection =
-        hasLiveAssignment && supportsOperation(assignedConnection, input.operation)
-          ? assignedConnection
-          : hasLiveAssignment
-            ? undefined
-            : Array.from(current.clients.values())
-                .filter(
-                  (host) =>
-                    host.environmentId === input.scope.environmentId &&
-                    supportsOperation(host, input.operation),
-                )
-                .sort(
-                  (left, right) =>
-                    Number(input.tabId !== undefined && ownsTargetTab(right)) -
-                      Number(input.tabId !== undefined && ownsTargetTab(left)) ||
-                    Number(right.preferred) - Number(left.preferred) ||
-                    Number(ownsTargetTab(right, true)) - Number(ownsTargetTab(left, true)) ||
-                    Number(ownsTargetTab(right)) - Number(ownsTargetTab(left)) ||
-                    Number(right.focused) - Number(left.focused) ||
-                    right.focusOrder - left.focusOrder,
-                )[0];
-      if (!connection) {
-        if (!hasLiveAssignment) assignments.delete(assignmentKey);
-        return [undefined, { ...current, assignments }] as const;
-      }
-      // First open may install Chromium for ten minutes; keep it alive without replaying effects.
-      const timeoutMs =
-        input.timeoutMs ?? (input.operation === "open" && connection.preferred ? 660_000 : 15_000);
-      const canReuseAssignedTab =
-        assigned !== undefined &&
-        assigned.connectionId === connection.connectionId &&
-        assigned.queue === connection.queue;
-      if (!canReuseAssignedTab) {
-        assignments.set(assignmentKey, {
-          clientId: connection.clientId,
-          connectionId: connection.connectionId,
-          queue: connection.queue,
-        });
-      }
-
-      const requestSequence = current.requestSequence;
-      const requestId = `preview-${requestSequence}`;
-      const tabId = input.tabId ?? (canReuseAssignedTab ? assigned.tabId : undefined);
+    if (
+      input.tabId !== undefined &&
+      Option.isSome(previewManager) &&
+      (yield* previewManager.value.isLearnerOnlyTab(input.tabId))
+    ) {
       const selectorDiagnostics = selectorDiagnosticsFromInput(input.input);
-      const context: PreviewAutomationRequestErrorContext = {
+      return yield* new PreviewAutomationControlInterruptedError({
         operation: input.operation,
         environmentId: input.scope.environmentId,
         threadId: input.scope.thread.threadId,
         providerSessionId: input.scope.thread.providerSessionId,
         providerInstanceId: input.scope.thread.providerInstanceId,
-        clientId: connection.clientId,
-        connectionId: connection.connectionId,
-        requestId,
-        ...(tabId === undefined ? {} : { tabId }),
-        timeoutMs,
+        clientId: SERVER_BROWSER_AUTOMATION_CLIENT_ID,
+        connectionId: "learner-only",
+        requestId: "learner-only",
+        tabId: input.tabId,
+        timeoutMs: input.timeoutMs ?? 15_000,
         ...selectorDiagnostics,
-      };
-      const pending = new Map(current.pending);
-      pending.set(requestId, { queue: connection.queue, deferred, context });
-      return [
-        { connection, requestId, requestContext: context, requestSequence },
-        { ...current, assignments, pending, requestSequence: current.requestSequence + 1 },
-      ] as const;
-    });
+        remoteTag: "PreviewAutomationControlInterruptedError",
+        remoteMessageLength: LEARNER_ONLY_REFUSAL_MESSAGE.length,
+        cause: new Error(LEARNER_ONLY_REFUSAL_MESSAGE),
+        reason: "learnerOnly",
+      });
+    }
+    const deferred = yield* Deferred.make<unknown, PreviewAutomationError>();
+    type InvokeRoute =
+      | {
+          readonly blockedLearnerOnly: true;
+          readonly requestContext: PreviewAutomationRequestErrorContext;
+        }
+      | {
+          readonly blockedLearnerOnly: false;
+          readonly connection: ClientConnection;
+          readonly requestId: string;
+          readonly requestContext: PreviewAutomationRequestErrorContext;
+          readonly requestSequence: number;
+        }
+      | undefined;
+    const route = yield* SynchronizedRef.modify(
+      state,
+      (current): readonly [InvokeRoute, BrokerState] => {
+        const assignments = new Map(
+          Array.from(current.assignments).filter(([, assignment]) => {
+            const connection = current.clients.get(assignment.clientId);
+            return (
+              connection?.connectionId === assignment.connectionId &&
+              connection.queue === assignment.queue
+            );
+          }),
+        );
+        const assignmentKey = hostAssignmentKey(input.scope);
+        const assigned = assignments.get(assignmentKey);
+        const assignedConnection = assigned ? current.clients.get(assigned.clientId) : undefined;
+        const hasLiveAssignment = assignedConnection?.environmentId === input.scope.environmentId;
+        // Pin interactions to one desktop runtime so cookie/DOM state cannot jump between hosts.
+        const ownsTargetTab = (host: ClientConnection, visibleOnly = false) =>
+          host.liveTabs.some(
+            (tab) =>
+              tab.threadId === input.scope.thread.threadId &&
+              (!visibleOnly || tab.visible === true) &&
+              (input.tabId === undefined ? tab.learnerOnly !== true : tab.tabId === input.tabId),
+          );
+        const learnerOnlyHostFor = (targetTabId: PreviewTabId | undefined) => {
+          if (targetTabId === undefined) return undefined;
+          for (const host of current.clients.values()) {
+            if (host.environmentId !== input.scope.environmentId) continue;
+            if (
+              host.liveTabs.some((tab) => tab.tabId === targetTabId && tab.learnerOnly === true)
+            ) {
+              return host;
+            }
+          }
+          return undefined;
+        };
+        const connection =
+          hasLiveAssignment && supportsOperation(assignedConnection, input.operation)
+            ? assignedConnection
+            : hasLiveAssignment
+              ? undefined
+              : Array.from(current.clients.values())
+                  .filter(
+                    (host) =>
+                      host.environmentId === input.scope.environmentId &&
+                      supportsOperation(host, input.operation),
+                  )
+                  .sort(
+                    (left, right) =>
+                      Number(input.tabId !== undefined && ownsTargetTab(right)) -
+                        Number(input.tabId !== undefined && ownsTargetTab(left)) ||
+                      Number(right.preferred) - Number(left.preferred) ||
+                      Number(ownsTargetTab(right, true)) - Number(ownsTargetTab(left, true)) ||
+                      Number(ownsTargetTab(right)) - Number(ownsTargetTab(left)) ||
+                      Number(right.focused) - Number(left.focused) ||
+                      right.focusOrder - left.focusOrder,
+                  )[0];
+        const canReuseAssignedTab =
+          connection !== undefined &&
+          assigned !== undefined &&
+          assigned.connectionId === connection.connectionId &&
+          assigned.queue === connection.queue;
+        const tabId = input.tabId ?? (canReuseAssignedTab ? assigned.tabId : undefined);
+        const learnerOnlyHost = learnerOnlyHostFor(tabId);
+        if (learnerOnlyHost !== undefined) {
+          const requestSequence = current.requestSequence;
+          const requestId = `preview-${requestSequence}`;
+          const selectorDiagnostics = selectorDiagnosticsFromInput(input.input);
+          const context: PreviewAutomationRequestErrorContext = {
+            operation: input.operation,
+            environmentId: input.scope.environmentId,
+            threadId: input.scope.thread.threadId,
+            providerSessionId: input.scope.thread.providerSessionId,
+            providerInstanceId: input.scope.thread.providerInstanceId,
+            clientId: learnerOnlyHost.clientId,
+            connectionId: learnerOnlyHost.connectionId,
+            requestId,
+            ...(tabId === undefined ? {} : { tabId }),
+            timeoutMs: input.timeoutMs ?? 15_000,
+            ...selectorDiagnostics,
+          };
+          return [
+            { blockedLearnerOnly: true as const, requestContext: context },
+            { ...current, assignments, requestSequence: current.requestSequence + 1 },
+          ] as const;
+        }
+        if (!connection) {
+          if (!hasLiveAssignment) assignments.delete(assignmentKey);
+          return [undefined, { ...current, assignments }] as const;
+        }
+        // First open may install Chromium for ten minutes; keep it alive without replaying effects.
+        const timeoutMs =
+          input.timeoutMs ??
+          (input.operation === "open" && connection.preferred ? 660_000 : 15_000);
+        if (!canReuseAssignedTab) {
+          assignments.set(assignmentKey, {
+            clientId: connection.clientId,
+            connectionId: connection.connectionId,
+            queue: connection.queue,
+          });
+        }
+
+        const requestSequence = current.requestSequence;
+        const requestId = `preview-${requestSequence}`;
+        const selectorDiagnostics = selectorDiagnosticsFromInput(input.input);
+        const context: PreviewAutomationRequestErrorContext = {
+          operation: input.operation,
+          environmentId: input.scope.environmentId,
+          threadId: input.scope.thread.threadId,
+          providerSessionId: input.scope.thread.providerSessionId,
+          providerInstanceId: input.scope.thread.providerInstanceId,
+          clientId: connection.clientId,
+          connectionId: connection.connectionId,
+          requestId,
+          ...(tabId === undefined ? {} : { tabId }),
+          timeoutMs,
+          ...selectorDiagnostics,
+        };
+        const pending = new Map(current.pending);
+        pending.set(requestId, { queue: connection.queue, deferred, context });
+        return [
+          {
+            blockedLearnerOnly: false as const,
+            connection,
+            requestId,
+            requestContext: context,
+            requestSequence,
+          },
+          { ...current, assignments, pending, requestSequence: current.requestSequence + 1 },
+        ] as const;
+      },
+    );
     if (!route) {
       return yield* new PreviewAutomationNoAvailableHostError({
         operation: input.operation,
@@ -629,6 +716,15 @@ export const make = Effect.gen(function* PreviewAutomationBrokerMake() {
         threadId: input.scope.thread.threadId,
         providerSessionId: input.scope.thread.providerSessionId,
         providerInstanceId: input.scope.thread.providerInstanceId,
+      });
+    }
+    if (route.blockedLearnerOnly) {
+      return yield* new PreviewAutomationControlInterruptedError({
+        ...route.requestContext,
+        remoteTag: "PreviewAutomationControlInterruptedError",
+        remoteMessageLength: LEARNER_ONLY_REFUSAL_MESSAGE.length,
+        cause: new Error(LEARNER_ONLY_REFUSAL_MESSAGE),
+        reason: "learnerOnly",
       });
     }
     const { connection, requestId, requestContext, requestSequence } = route;
