@@ -69,6 +69,25 @@ export interface LearnTutorProjectTarget {
 const UNTITLED_THREAD_TITLE = "New thread";
 const FRESH_TUTOR_TITLE_SEED = "Fresh tutor chat";
 
+/** The project's configured tutor model selection without applying rate-limit fallback. */
+export function readTutorExplicitModelSelection(
+  environmentId: EnvironmentId,
+  projectId: ProjectId,
+) {
+  const config = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId);
+  const settings = config?.settings ?? DEFAULT_SERVER_SETTINGS;
+  const providers = config?.providers ?? [];
+  const project = readProjects().find(
+    (candidate) => candidate.environmentId === environmentId && candidate.id === projectId,
+  );
+  const projectSettings = resolveProjectSettings(settings, projectId, project);
+  return (
+    projectSettings.settings.defaultModelSelection ??
+    resolveProjectDefaultProviderModelSelection(providers, settings, projectId) ??
+    undefined
+  );
+}
+
 /** The project's new-thread model and permission mode, read when a tutor thread starts. */
 function readTutorThreadSettings(environmentId: EnvironmentId, projectId: ProjectId) {
   const config = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId);

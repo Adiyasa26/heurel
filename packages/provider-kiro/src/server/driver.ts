@@ -24,6 +24,7 @@ import {
   type ProviderSnapshotSettings,
 } from "@heurel/provider-core/server/snapshotSettings";
 import type { ProviderTextGeneration } from "@heurel/provider-core/server/textGeneration";
+import { visionUnsupported } from "@heurel/provider-core/server/textGenerationOperations";
 import { makeLazyProviderAdapter } from "@heurel/provider-core/server/lazyAdapter";
 import { acpSelectionTransition } from "@heurel/provider-core/server/selectionTransition";
 import type { KiroAdapterDriverEnv } from "./adapter.ts";
@@ -61,6 +62,8 @@ const unsupportedTextGeneration: ProviderTextGeneration = (() => {
     generateLearnIntake: () => unsupported("generateLearnIntake"),
     generateLearnWarmup: () => unsupported("generateLearnWarmup"),
     generateLearnWizard: () => unsupported("generateLearnWizard"),
+    reviewLearnPracticeSnapshot: () =>
+      Effect.fail(visionUnsupported("reviewLearnPracticeSnapshot")),
   };
 })();
 

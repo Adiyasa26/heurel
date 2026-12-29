@@ -427,10 +427,14 @@ export class GitCommandError extends Schema.TaggedError<GitCommandError>()("GitC
   }
 }
 
+export const TextGenerationFailureReason = Schema.Literals(["vision_unsupported", "rate_limited"]);
+export type TextGenerationFailureReason = typeof TextGenerationFailureReason.Type;
+
 export class TextGenerationError extends Schema.TaggedError<TextGenerationError>()(
   "TextGenerationError",
   {
     operation: Schema.String,
+    reason: ForwardCompatibleOptional(TextGenerationFailureReason),
     detail: Schema.String,
     cause: Schema.optional(Schema.Defect()),
   },

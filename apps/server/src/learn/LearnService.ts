@@ -264,6 +264,7 @@ export class LearnService extends Context.Service<
     ) => Effect.Effect<LearnNodeDocument, LearnError>;
     readonly recordExternalCheck: (
       input: LearnRecordLessonCheckInput,
+      options?: { readonly requireCheck: boolean },
     ) => Effect.Effect<CheckDocument, LearnError>;
     /** Evaluates UIA/AX predicates against an observation; records nothing when inconclusive. */
     readonly verifyObservation: (
@@ -3252,7 +3253,7 @@ const make = Effect.gen(function* () {
 
   const recordExternalCheck: LearnService["Service"]["recordExternalCheck"] = Effect.fn(
     "LearnService.recordExternalCheck",
-  )(function* (input) {
+  )(function* (input, options) {
     const { document, committedResult, attempt } = yield* locked(
       Effect.gen(function* () {
         const state = yield* load(input);
@@ -3273,13 +3274,29 @@ const make = Effect.gen(function* () {
               new LearnInvalidRequestError({ reason: "node-locked", nodeSlug: node.slug }),
             );
           }
+          if (options?.requireCheck && !node.hasCheck) {
+            return Result.fail(
+              new LearnInvalidRequestError({ reason: "lesson-has-no-check", nodeSlug: node.slug }),
+            );
+          }
           const blockedByReadiness = !isLearnReadinessCertifiable(node.masteryReadiness);
+          const outcomeStatus =
+            input.outcomeStatus ??
+            (blockedByReadiness && input.passed ? ("inconclusive" as const) : undefined);
+          const isInconclusive = outcomeStatus === "inconclusive";
+          const passed = !isInconclusive && input.passed;
           const result: LearnCheckResult = {
-            passed: input.passed,
-            exitCode: input.passed ? 0 : 1,
-            output: input.summary,
+            passed,
+            exitCode: passed ? 0 : isInconclusive ? null : 1,
+            output:
+              blockedByReadiness &&
+              input.passed &&
+              input.outcomeStatus === undefined &&
+              (input.verifier ?? "agent") === "agent"
+                ? "Check could not count because this lesson needs repair."
+                : input.summary,
             truncated: false,
-            ...(input.passed ? {} : { reasonCode: "exit_nonzero" as const }),
+            ...(passed || isInconclusive ? {} : { reasonCode: "exit_nonzero" as const }),
             ...(input.misconceptionTag === undefined
               ? {}
               : { misconceptionTag: input.misconceptionTag }),
@@ -3289,9 +3306,7 @@ const make = Effect.gen(function* () {
             verifier: input.verifier ?? "agent",
             ...(input.score === undefined ? {} : { score: input.score }),
             ...(input.assisted === true ? { assisted: true } : {}),
-            ...(blockedByReadiness && input.passed
-              ? { outcomeStatus: "inconclusive" as const }
-              : {}),
+            ...(outcomeStatus === undefined ? {} : { outcomeStatus }),
             ...(recordedRevision === undefined ? {} : { assessmentRevision: recordedRevision }),
           };
           const settled =
@@ -3301,7 +3316,7 @@ const make = Effect.gen(function* () {
                 settleLearnTwinRep(current.twinRep, {
                   nodeCheckPassed:
                     !blockedByReadiness &&
-                    input.passed &&
+                    passed &&
                     input.assisted !== true &&
                     evidenceSatisfiesCognitiveType({
                       cognitiveType: node.cognitiveType,
@@ -3317,7 +3332,7 @@ const make = Effect.gen(function* () {
             cognitiveType: node.cognitiveType,
             hasCheck: node.hasCheck,
             locked: false,
-            checkPassed: input.passed,
+            checkPassed: passed,
             assistedPass: input.assisted,
             verifier: result.verifier,
             hintLevel: current.hintLevel,
@@ -3334,7 +3349,7 @@ const make = Effect.gen(function* () {
           });
           const challengeInstanceId = hashParts([
             result.verifier ?? "agent",
-            input.summary,
+            result.output,
             JSON.stringify(input.criteria ?? []),
             String(input.score ?? ""),
           ]);
@@ -3350,10 +3365,11 @@ const make = Effect.gen(function* () {
           const detailParts = [
             ...(input.misconceptionTag === undefined ? [] : [`tag:${input.misconceptionTag}`]),
             ...failedCriteria,
-            ...(input.summary.trim() ? [input.summary.trim()] : []),
+            ...(result.output.trim() ? [result.output.trim()] : []),
           ];
           const mistakes =
-            !input.passed &&
+            !passed &&
+            !isInconclusive &&
             (input.misconceptionTag !== undefined || input.mistakeCategory !== undefined)
               ? upsertActiveMistake(existingMistakes, {
                   id: mistakeId,
@@ -3361,7 +3377,7 @@ const make = Effect.gen(function* () {
                   category: input.mistakeCategory ?? "concept",
                   summary:
                     input.feedback?.trim() ||
-                    input.summary.trim() ||
+                    result.output.trim() ||
                     (input.misconceptionTag
                       ? `Misconception: ${input.misconceptionTag}`
                       : `Check failed on ${node.title}`),
@@ -3378,15 +3394,17 @@ const make = Effect.gen(function* () {
                   })
                 : existingMistakes;
           const handoffSummary =
-            input.summary.trim() ||
-            (input.passed
+            result.output.trim() ||
+            (passed
               ? `Passed external check on ${node.title}.`
-              : `External check failed on ${node.title}.`);
+              : isInconclusive
+                ? `Inconclusive external check on ${node.title}.`
+                : `External check failed on ${node.title}.`);
           const checkHistory = [
             ...current.checkHistory,
             {
               ranAt,
-              passed: input.passed,
+              passed,
               ...(result.reasonCode === undefined ? {} : { reasonCode: result.reasonCode }),
               ...(result.misconceptionTag === undefined
                 ? {}
@@ -3406,20 +3424,20 @@ const make = Effect.gen(function* () {
                   ...(current.quizAttempts ?? []),
                   {
                     ranAt,
-                    passed: input.passed,
+                    passed,
                     ...(input.assisted === true ? { assisted: true } : {}),
                     answers: input.quizAnswers,
                   },
                 ].slice(-QUIZ_ATTEMPT_LIMIT);
-          // Neither a retry with answers shown, a model verdict, nor a non-certifying/unavailable
-          // check revokes Gold already earned with valid evidence.
+          // Neither a retry with answers shown, a model verdict, nor an inconclusive/unavailable
+          // check revokes Gold already earned with valid evidence, and an agent's negative or
+          // inconclusive opinion never revokes an already-earned Silver pass either.
           const keepsGold =
             node.status === "owned" &&
             (blockedByReadiness ||
-              (input.passed &&
-                (!isCleanUnassistedPass ||
-                  input.assisted === true ||
-                  result.verifier === "agent")));
+              isInconclusive ||
+              result.verifier === "agent" ||
+              (passed && (!isCleanUnassistedPass || input.assisted === true)));
           const nextTwinRep =
             settled?.status === "pending" &&
             current.hintLevel < ASSISTED_HINT_LEVEL &&

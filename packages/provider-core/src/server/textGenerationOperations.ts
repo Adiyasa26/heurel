@@ -8,15 +8,18 @@ import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@heurel/shared/git";
 import { extractJsonObject } from "@heurel/shared/schemaJson";
 
-import type { ProviderTextGeneration } from "./textGeneration.ts";
+import type { ProviderTextGeneration, TextGenerationInlineImage } from "./textGeneration.ts";
 import {
   buildLearnIntakePrompt,
+  buildLearnPracticeSnapshotPrompt,
   isLearnIntakeConversation,
   buildLearnWarmupPrompt,
   buildLearnWizardPrompt,
+  LearnPracticeSnapshotReviewLenientRawOutput,
   LearnWizardLenientRawOutput,
   normalizeLearnWizardRawOutput,
   validateLearnIntakeOutput,
+  validateLearnPracticeSnapshotOutput,
   validateLearnWarmupHtml,
 } from "./learnGenerationPrompts.ts";
 import {
@@ -41,6 +44,8 @@ const TRANSCRIPTION_JSON_REPLY_INSTRUCTION =
 
 export type Operation = keyof ProviderTextGeneration;
 
+export type InlineImage = TextGenerationInlineImage;
+
 export interface Request<S extends Schema.Top> {
   readonly operation: Operation;
   readonly cwd: string;
@@ -48,6 +53,8 @@ export interface Request<S extends Schema.Top> {
   readonly outputSchema: S;
   readonly modelSelection: ModelSelection;
   readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
+  /** In-memory image that MUST NOT be dropped silently; runners without vision opt-in fail closed. */
+  readonly inlineImage?: InlineImage | undefined;
   /** Bounds the model's answer; a runner that times it itself excludes its provider's startup. */
   readonly responseTimeout?: `${number} ${Duration.Unit}` | undefined;
   /** Investigate cwd with read-only tools across turns; fail if the runner cannot guarantee read-only access. */
@@ -66,6 +73,15 @@ export const investigationUnsupported = (operation: Operation, provider: string)
   new TextGenerationError({
     operation,
     detail: `${provider} cannot investigate a checkout read-only. Choose another review guide model, or source control writer model when none is set.`,
+  });
+
+export const visionUnsupported = (operation: Operation, detail?: string) =>
+  new TextGenerationError({
+    operation,
+    reason: "vision_unsupported",
+    detail:
+      detail ??
+      "Your selected tutor model doesn't support pictures. Switch to a vision-capable model to use 'Show my tutor'.",
   });
 
 export type Runner = <S extends Schema.Top>(
@@ -137,11 +153,30 @@ export function fromRunner(
     readonly timesResponse?: boolean;
     /** The runner makes the model reply in `outputSchema`, so prompts need not ask for JSON. */
     readonly enforcesOutputSchema?: boolean;
+    /** Set true only for runners that send `request.inlineImage` to the model without silent drops. */
+    readonly supportsInlineImage?: boolean;
   },
 ): ProviderTextGeneration {
+  const guardedRunner: Runner = (request) => {
+    if (request.inlineImage === undefined) return runner(request);
+    if (options?.supportsInlineImage !== true)
+      return Effect.fail(visionUnsupported(request.operation));
+    // Structured-output errors can retain the entire provider response in a nested cause.
+    return runner(request).pipe(
+      Effect.withTracerEnabled(false),
+      Effect.mapError(
+        (error) =>
+          new TextGenerationError({
+            operation: request.operation,
+            detail: error.detail,
+            ...(error.reason === undefined ? {} : { reason: error.reason }),
+          }),
+      ),
+    );
+  };
   const run: Runner = options?.timesResponse
-    ? runner
-    : (request) => runner(request).pipe(timeoutResponse(request));
+    ? guardedRunner
+    : (request) => guardedRunner(request).pipe(timeoutResponse(request));
 
   const generateCommitMessage: ProviderTextGeneration["generateCommitMessage"] = Effect.fn(
     `${name}.generateCommitMessage`,
@@ -316,6 +351,31 @@ export function fromRunner(
     return normalizeLearnWizardRawOutput(generated);
   });
 
+  const reviewLearnPracticeSnapshot: ProviderTextGeneration["reviewLearnPracticeSnapshot"] =
+    Effect.fn(`${name}.reviewLearnPracticeSnapshot`)(function* (input) {
+      const { prompt, outputSchema } = buildLearnPracticeSnapshotPrompt({
+        lessonTitle: input.lessonTitle,
+        lessonGoal: input.lessonGoal,
+        lessonSteps: input.lessonSteps,
+        learnerQuestion: input.learnerQuestion,
+        recordAsCheck: input.recordAsCheck,
+      });
+      const request = {
+        operation: "reviewLearnPracticeSnapshot",
+        cwd: input.cwd,
+        modelSelection: input.modelSelection,
+        inlineImage: input.inlineImage,
+        responseTimeout: input.responseTimeout,
+        prompt,
+      } as const;
+      const generated = options?.enforcesOutputSchema
+        ? yield* run({ ...request, outputSchema })
+        : yield* run({ ...request, outputSchema: LearnPracticeSnapshotReviewLenientRawOutput });
+      return yield* validateLearnPracticeSnapshotOutput(generated, {
+        recordAsCheck: input.recordAsCheck,
+      });
+    });
+
   return {
     generateCommitMessage,
     generatePrContent,
@@ -326,5 +386,6 @@ export function fromRunner(
     generateLearnIntake,
     generateLearnWarmup,
     generateLearnWizard,
+    reviewLearnPracticeSnapshot,
   } satisfies ProviderTextGeneration;
 }

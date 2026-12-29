@@ -115,6 +115,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.learnDeleteCourse]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnRegenerateTitle]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnUpdateProfile]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnReviewPracticeSnapshot]: AuthOrchestrationOperateScope,
   // A check runs the course's command in the workspace, as a terminal does.
   [WS_METHODS.learnRunCheck]: AuthTerminalOperateScope,
   // Preflight probes the toolchain and compiling may dry-run checks, both as a terminal does.

@@ -370,15 +370,20 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     snapshot.getSnapshot,
     resolveRuntime,
   );
-  const protect = <A>(operation: string, effect: Effect.Effect<A, TextGenerationError>) =>
+  const protect = <A>(
+    operation: string,
+    effect: Effect.Effect<A, TextGenerationError>,
+  ): Effect.Effect<A, TextGenerationError> =>
     runtime.auth.controller.withAccess!(effect).pipe(
       Effect.scoped,
-      Effect.mapError(
-        (cause) =>
-          new TextGenerationError({
-            operation,
-            detail: "detail" in cause ? cause.detail : "Codex text generation failed.",
-          }),
+      Effect.mapError((cause): TextGenerationError =>
+        cause._tag === "TextGenerationError"
+          ? cause
+          : new TextGenerationError({
+              operation,
+              detail: "detail" in cause ? cause.detail : "Codex text generation failed.",
+              cause,
+            }),
       ),
     );
   const textGeneration = {
@@ -403,6 +408,8 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
       protect("generateLearnWarmup", nativeGeneration.generateLearnWarmup(value)),
     generateLearnWizard: (value) =>
       protect("generateLearnWizard", nativeGeneration.generateLearnWizard(value)),
+    reviewLearnPracticeSnapshot: (value) =>
+      protect("reviewLearnPracticeSnapshot", nativeGeneration.reviewLearnPracticeSnapshot(value)),
   } satisfies ProviderTextGeneration;
   return {
     instanceId,

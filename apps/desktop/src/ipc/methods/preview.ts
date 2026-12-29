@@ -15,6 +15,7 @@ import {
   DesktopPreviewArtifactInputSchema,
   DesktopPreviewConfigInputSchema,
   DesktopPreviewFindInPageInputSchema,
+  DesktopPreviewMemorySnapshotSchema,
   DesktopPreviewNavigateInputSchema,
   DesktopPreviewRecordingArtifactSchema,
   DesktopPreviewReadArtifactInputSchema,
@@ -551,6 +552,18 @@ export const captureScreenshot = DesktopIpc.makeIpcMethod({
   }),
 });
 
+const captureMemorySnapshot = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_CAPTURE_MEMORY_SNAPSHOT_CHANNEL,
+  payload: DesktopPreviewTabInputSchema,
+  result: Schema.Union([DesktopPreviewMemorySnapshotSchema, PreviewCaptureFailure]),
+  handler: Effect.fn("desktop.ipc.preview.captureMemorySnapshot")(function* ({ tabId }) {
+    const manager = yield* PreviewManager.PreviewManager;
+    return yield* manager
+      .captureMemorySnapshot(tabId)
+      .pipe(Effect.catch((error) => Effect.succeed(normalizeCaptureFailure(error, "screenshot"))));
+  }),
+});
+
 const revealArtifact = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PREVIEW_REVEAL_ARTIFACT_CHANNEL,
   payload: DesktopPreviewArtifactInputSchema,
@@ -628,6 +641,7 @@ export const methods = [
   pickElement,
   cancelPickElement,
   captureScreenshot,
+  captureMemorySnapshot,
   revealArtifact,
   copyArtifactToClipboard,
   readArtifact,

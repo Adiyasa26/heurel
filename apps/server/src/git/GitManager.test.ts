@@ -333,6 +333,14 @@ function createTextGeneration(
       Effect.fail(
         new TextGenerationError({ operation: "generateLearnWizard", detail: "Not used." }),
       ),
+    reviewLearnPracticeSnapshot: () =>
+      Effect.fail(
+        new TextGenerationError({
+          operation: "reviewLearnPracticeSnapshot",
+          reason: "vision_unsupported",
+          detail: "Not used.",
+        }),
+      ),
     ...overrides,
   };
 
@@ -387,6 +395,7 @@ function createTextGeneration(
     generateLearnIntake: (input) => implementation.generateLearnIntake(input),
     generateLearnWarmup: (input) => implementation.generateLearnWarmup(input),
     generateLearnWizard: (input) => implementation.generateLearnWizard(input),
+    reviewLearnPracticeSnapshot: (input) => implementation.reviewLearnPracticeSnapshot(input),
   };
 }
 

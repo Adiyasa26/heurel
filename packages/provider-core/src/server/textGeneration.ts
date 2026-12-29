@@ -6,6 +6,8 @@ import type {
   LearnIntakeHistoryTurn,
   LearnIntakeIntent,
   LearnPlanIntakeResult,
+  LearnPracticeSnapshotMimeType,
+  LearnPracticeSnapshotVerdict,
 } from "@heurel/contracts/learn";
 import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import type { PullRequestReviewGuide } from "@heurel/contracts/pullRequestReviewGuide";
@@ -177,6 +179,28 @@ export interface LearnWizardGivenAnswer {
 /** The model's plan as it answered; the server normalizes it and falls back when unusable. */
 export type LearnWizardGenerationResult = LearnWizardRawOutput;
 
+export interface TextGenerationInlineImage {
+  readonly bytes: Uint8Array;
+  readonly mimeType: LearnPracticeSnapshotMimeType;
+}
+
+export interface LearnPracticeSnapshotReviewInput {
+  readonly cwd: string;
+  readonly lessonTitle: string;
+  readonly lessonGoal?: string | undefined;
+  readonly lessonSteps?: ReadonlyArray<string> | undefined;
+  readonly learnerQuestion?: string | undefined;
+  readonly recordAsCheck: boolean;
+  readonly inlineImage: TextGenerationInlineImage;
+  readonly modelSelection: ModelSelection;
+  readonly responseTimeout?: `${number} ${Duration.Unit}` | undefined;
+}
+
+export interface LearnPracticeSnapshotReviewResult {
+  readonly hint: string;
+  readonly verdict?: LearnPracticeSnapshotVerdict | undefined;
+}
+
 export interface ProviderTextGeneration {
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
@@ -213,4 +237,8 @@ export interface ProviderTextGeneration {
   readonly generateLearnWizard: (
     input: LearnWizardGenerationInput,
   ) => Effect.Effect<LearnWizardGenerationResult, TextGenerationError>;
+
+  readonly reviewLearnPracticeSnapshot: (
+    input: LearnPracticeSnapshotReviewInput,
+  ) => Effect.Effect<LearnPracticeSnapshotReviewResult, TextGenerationError>;
 }

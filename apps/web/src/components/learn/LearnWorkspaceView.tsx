@@ -28,7 +28,7 @@ import { LearnResultsNotices } from "./LearnResultsNotices";
 import { useLearnResultsReload } from "./useLearnResultsReload";
 import { useLearnLibraryPermissions, useLearnLibraryRpcClient } from "~/rpc/learn";
 import { useAtomValue } from "@effect/atom-react";
-import { scopedThreadKey } from "@heurel/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@heurel/client-runtime/environment";
 import { AuthPreviewOperateScope } from "@heurel/contracts/auth";
 import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
 import type {
@@ -124,8 +124,11 @@ import { getTerminalFocusOwner } from "~/lib/terminalFocus";
 import { cn } from "~/lib/utils";
 import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
 import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "~/rightPanelLayout";
-import { useServerConfigs } from "~/state/entities";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useQuietThreadShell, useServerConfigs } from "~/state/entities";
+import {
+  useEnvironmentProvidersIgnoringCheckedAt,
+  usePrimaryEnvironmentId,
+} from "~/state/environments";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
 import { type LearnCallResult, useLearnPermissions, useLearnRpcClient } from "~/rpc/learn";
@@ -200,7 +203,7 @@ import { LearnHandsOnPreview } from "./notch/LearnHandsOnPreview";
 import { captureLearnWindowSnapForCheck } from "./learnWindowSnap";
 import { useLearnTerminal } from "./useLearnTerminal";
 import { useLearnProfilePrompt } from "./useLearnProfilePrompt";
-import { useLearnTutor } from "./useLearnTutor";
+import { readTutorExplicitModelSelection, useLearnTutor } from "./useLearnTutor";
 import { useLearnVersionDriftDeltaPack } from "./useLearnVersionDriftDeltaPack";
 
 // The threads sidebar embeds the full chat, which loads only when the sidebar opens.
@@ -355,6 +358,7 @@ export function LearnWorkspaceView({
     readonly url: string;
   } | null>(null);
   const serverConfigs = useServerConfigs();
+  const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
   const environmentCapabilities =
@@ -365,6 +369,34 @@ export function LearnWorkspaceView({
     environmentCapabilities?.learnPracticeTab === true &&
     ((isElectron && environmentId === primaryEnvironmentId) ||
       environmentCapabilities.serverBrowser === true);
+  const activeTutorRef =
+    environmentId !== null && tutor.activeTutorThreadId !== null
+      ? scopeThreadRef(environmentId, tutor.activeTutorThreadId)
+      : null;
+  const activeTutorModelSelection = useQuietThreadShell(activeTutorRef)?.modelSelection;
+  const practiceTutorModelSelection =
+    activeTutorModelSelection ??
+    (environmentId !== null && projectId !== null
+      ? readTutorExplicitModelSelection(environmentId, projectId)
+      : undefined);
+  const practiceTutorModelLabel = (() => {
+    if (practiceTutorModelSelection === undefined) return undefined;
+    const providers =
+      environmentId === null ? [] : (providersByEnvironment.get(environmentId) ?? []);
+    const provider = providers.find(
+      (candidate) => candidate.instanceId === practiceTutorModelSelection.instanceId,
+    );
+    const model = provider?.models.find(
+      (candidate) => candidate.slug === practiceTutorModelSelection.model,
+    );
+    const providerLabel = provider?.displayName ?? practiceTutorModelSelection.instanceId;
+    const modelLabel = model?.name ?? practiceTutorModelSelection.model;
+    return `${providerLabel} (${modelLabel})`;
+  })();
+  const canShowPracticeTutor =
+    environmentCapabilities?.learnPracticeSnapshot === true &&
+    permissions.canReviewPracticeSnapshot &&
+    practiceTutorModelSelection !== undefined;
   const [hintPending, setHintPending] = useState(false);
   // The same gate as every other New course control, and as course planning itself.
   const canStartCourse = tutor.canStartTutorElsewhere && canEnsureDraft;
@@ -605,6 +637,50 @@ export function LearnWorkspaceView({
   const needsOnboarding = workspaceRoot === null || projectId === null;
   const nodeDoc =
     activeSlug && tree ? (nodeDocs[nodeDocumentKey(tree.courseId, activeSlug)] ?? null) : null;
+  const activePracticeLessonKey =
+    nodeDoc === null
+      ? ""
+      : `${nodeDoc.courseId}:${nodeDoc.lessonId ?? nodeDoc.slug}:${nodeDoc.resultsKey ?? ""}`;
+  const activePracticeContextRef = useRef<{
+    readonly mounted: boolean;
+    readonly environmentId: EnvironmentId | null;
+    readonly workspaceRoot: string | null;
+    readonly courseId: string | null;
+    readonly resultsKey: string | undefined;
+    readonly lessonKey: string;
+  }>({
+    mounted: true,
+    environmentId,
+    workspaceRoot,
+    courseId: tree?.courseId ?? null,
+    resultsKey: tree?.resultsKey,
+    lessonKey: activePracticeLessonKey,
+  });
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- tracks mounted workspace/course/results/lesson identity so late practice-snapshot reviews never publish stale state
+  useEffect(() => {
+    activePracticeContextRef.current = {
+      mounted: true,
+      environmentId,
+      workspaceRoot,
+      courseId: tree?.courseId ?? null,
+      resultsKey: tree?.resultsKey,
+      lessonKey: activePracticeLessonKey,
+    };
+  }, [environmentId, workspaceRoot, tree?.courseId, tree?.resultsKey, activePracticeLessonKey]);
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- invalidates late practice-snapshot callbacks when the Learn workspace unmounts
+  useEffect(
+    () => () => {
+      activePracticeContextRef.current = {
+        mounted: false,
+        environmentId: null,
+        workspaceRoot: null,
+        courseId: null,
+        resultsKey: undefined,
+        lessonKey: "",
+      };
+    },
+    [],
+  );
   const selectedHandsOnEligible = isLearnNodeHandsOnEligible(
     tree,
     selected,
@@ -2621,6 +2697,7 @@ export function LearnWorkspaceView({
                   ) : null}
                   {canOpenPracticeTab &&
                   environmentId &&
+                  workspaceRoot &&
                   nodeDoc &&
                   practiceTab !== null &&
                   practiceTab.courseId === nodeDoc.courseId ? (
@@ -2631,6 +2708,82 @@ export function LearnWorkspaceView({
                         courseId={nodeDoc.courseId}
                         url={practiceTab.url}
                         visible={!background}
+                        lessonSlug={nodeDoc.slug}
+                        lessonKey={activePracticeLessonKey}
+                        targetModelSelection={practiceTutorModelSelection}
+                        targetModelLabel={practiceTutorModelLabel}
+                        canShowTutor={canShowPracticeTutor && nodeDoc.status !== "locked"}
+                        canCheckWithPicture={nodeDoc.status !== "locked" && nodeDoc.hasCheck}
+                        onReviewSnapshot={async (request) => {
+                          const targetEnvironmentId = environmentId;
+                          const targetWorkspaceRoot = workspaceRoot;
+                          const targetCourseId = nodeDoc.courseId;
+                          const targetResultsKey = nodeDoc.resultsKey ?? tree?.resultsKey;
+                          const targetLessonKey = activePracticeLessonKey;
+                          const targetLessonRef = learnLessonRef(nodeDoc);
+                          const targetSelection =
+                            request.modelSelection ?? practiceTutorModelSelection;
+                          const isSameMountedCourse = (
+                            ctx: typeof activePracticeContextRef.current,
+                          ) =>
+                            ctx.mounted &&
+                            ctx.environmentId === targetEnvironmentId &&
+                            isSameLearnWorkspaceRoot(ctx.workspaceRoot, targetWorkspaceRoot) &&
+                            ctx.courseId === targetCourseId &&
+                            (targetResultsKey === undefined ||
+                              ctx.resultsKey === undefined ||
+                              ctx.resultsKey === targetResultsKey);
+                          const runSnapshotReview = () =>
+                            client.reviewPracticeSnapshot({
+                              workspaceRoot: targetWorkspaceRoot,
+                              ...targetLessonRef,
+                              imageBase64: request.imageBase64,
+                              mimeType: request.mimeType,
+                              ...(request.learnerQuestion === undefined
+                                ? {}
+                                : { learnerQuestion: request.learnerQuestion }),
+                              recordAsCheck: request.recordAsCheck,
+                              ...(targetSelection === undefined
+                                ? {}
+                                : { modelSelection: targetSelection }),
+                            });
+                          const result = request.recordAsCheck
+                            ? await unsaved.checkInOrder(
+                                targetLessonRef.nodeSlug,
+                                runSnapshotReview,
+                              )
+                            : await runSnapshotReview();
+                          if (result.ok && result.data.node) {
+                            const current = activePracticeContextRef.current;
+                            if (!isSameMountedCourse(current)) {
+                              return result;
+                            }
+                            const checked = result.data.node;
+                            const sameLesson = current.lessonKey === targetLessonKey;
+                            if (sameLesson) {
+                              celebrateLearnCheck(
+                                nodeDoc.slug === checked.slug
+                                  ? nodeDoc.status
+                                  : tree?.nodes.find((candidate) => candidate.slug === checked.slug)
+                                      ?.status,
+                                checked.status,
+                              );
+                              cacheNodeDoc(checked);
+                              reflectVerdict(checked);
+                            }
+                            const refreshResult = await client.getTree({
+                              workspaceRoot: targetWorkspaceRoot,
+                              courseId: checked.courseId,
+                            });
+                            if (
+                              refreshResult.ok &&
+                              isSameMountedCourse(activePracticeContextRef.current)
+                            ) {
+                              applyTree(refreshResult.data, sameLesson ? checked.slug : undefined);
+                            }
+                          }
+                          return result;
+                        }}
                         onClose={() => setPracticeTab(null)}
                       />
                     </Suspense>

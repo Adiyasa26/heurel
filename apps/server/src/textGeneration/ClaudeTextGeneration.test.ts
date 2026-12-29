@@ -103,7 +103,7 @@ function withFakeClaudeEnv<A, E, R>(
       PATH: `${binDir}${pathDelimiter}${hostEnv.PATH ?? ""}`,
     };
 
-    const config = decodeClaudeSettings(input.claudeConfig ?? {});
+    const config = decodeClaudeSettings({ homePath: tempDir, ...input.claudeConfig });
     const textGeneration = yield* makeClaudeTextGeneration(
       config,
       environment,
@@ -406,4 +406,233 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
         }),
     );
   });
+
+  it.effect(
+    "sends inlineImage in memory for reviewLearnPracticeSnapshot and never silently retries without images on rejection",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const logDir = yield* fs.makeTempDirectoryScoped({
+          prefix: "heurel-claude-inline-image-log-",
+        });
+        const attemptLog = path.join(logDir, "attempts.log");
+        const tinyPng = new Uint8Array(
+          Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+            "base64",
+          ),
+        );
+
+        const settingsLog = path.join(logDir, "forwarded.json");
+        yield* fs.writeFileString(
+          path.join(logDir, "settings.json"),
+          JSON.stringify({
+            env: { ANTHROPIC_BASE_URL: "https://example.test", ANTHROPIC_AUTH_TOKEN: "test-token" },
+            permissions: { allow: ["Bash"] },
+            enabledPlugins: { example: true },
+            availableModels: [SYNTHETIC_CLAUDE_STANDARD_MODEL],
+            modelOverrides: { [SYNTHETIC_CLAUDE_STANDARD_MODEL]: "custom-profile" },
+          }),
+        );
+        yield* withFakeClaudeEnv(
+          {
+            output: JSON.stringify({
+              type: "result",
+              subtype: "success",
+              structured_output: { hint: "Adjust width to 390.", verdict: "not_yet" },
+            }),
+            stdinMustContain: '"type":"image"',
+            settingsLog,
+            claudeConfig: {
+              homePath: logDir,
+              launchArgs: `--settings '{"env":{"ANTHROPIC_AUTH_TOKEN":"override-token"}}'`,
+            },
+            argsMustNotContain: "override-token",
+          },
+          (textGeneration) =>
+            Effect.gen(function* () {
+              const result = yield* textGeneration.reviewLearnPracticeSnapshot({
+                cwd: process.cwd(),
+                lessonTitle: "Make your first frame",
+                recordAsCheck: true,
+                inlineImage: { bytes: tinyPng, mimeType: "image/png" },
+                modelSelection: {
+                  instanceId: ProviderInstanceId.make("claudeAgent"),
+                  model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+                },
+              });
+              expect(result).toEqual({
+                hint: "Adjust width to 390.",
+                verdict: "not_yet",
+              });
+            }),
+        );
+
+        expect(JSON.parse(yield* fs.readFileString(settingsLog))).toEqual({
+          env: {
+            ANTHROPIC_BASE_URL: "https://example.test",
+            ANTHROPIC_AUTH_TOKEN: "override-token",
+          },
+          availableModels: [SYNTHETIC_CLAUDE_STANDARD_MODEL],
+          modelOverrides: { [SYNTHETIC_CLAUDE_STANDARD_MODEL]: "custom-profile" },
+          disableAllHooks: true,
+        });
+
+        // 1b. Excluded selection in availableModels MUST fail closed before spawning Claude.
+        const excludedHome = path.join(logDir, "excluded-claude-home");
+        const excludedSettingsLog = path.join(logDir, "excluded-settings.json");
+        yield* fs.makeDirectory(excludedHome, { recursive: true });
+        yield* fs.writeFileString(
+          path.join(excludedHome, "settings.json"),
+          JSON.stringify({
+            availableModels: ["claude-other-allowed-model"],
+          }),
+        );
+        yield* withFakeClaudeEnv(
+          {
+            output: JSON.stringify({
+              type: "result",
+              subtype: "success",
+              structured_output: { hint: "should not spawn", verdict: "pass" },
+            }),
+            settingsLog: excludedSettingsLog,
+            claudeConfig: { homePath: excludedHome },
+          },
+          (textGeneration) =>
+            Effect.gen(function* () {
+              const error = yield* Effect.flip(
+                textGeneration.reviewLearnPracticeSnapshot({
+                  cwd: process.cwd(),
+                  lessonTitle: "Make your first frame",
+                  recordAsCheck: false,
+                  inlineImage: { bytes: tinyPng, mimeType: "image/png" },
+                  modelSelection: {
+                    instanceId: ProviderInstanceId.make("claudeAgent"),
+                    model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+                  },
+                }),
+              );
+              expect(error.detail).toContain("availableModels");
+              expect(yield* fs.exists(excludedSettingsLog)).toBe(false);
+            }),
+        );
+        // 2. Image rejection MUST NOT silently retry without images and MUST fail with vision_unsupported.
+        yield* withFakeClaudeEnv(
+          {
+            output: JSON.stringify({
+              type: "result",
+              subtype: "success",
+              structured_output: { hint: "blind hallucination", verdict: "pass" },
+            }),
+            imageRejection: "This model does not support image input",
+            imageAttemptLog: attemptLog,
+          },
+          (textGeneration) =>
+            Effect.gen(function* () {
+              const error = yield* Effect.flip(
+                textGeneration.reviewLearnPracticeSnapshot({
+                  cwd: process.cwd(),
+                  lessonTitle: "Make your first frame",
+                  recordAsCheck: true,
+                  inlineImage: { bytes: tinyPng, mimeType: "image/png" },
+                  modelSelection: {
+                    instanceId: ProviderInstanceId.make("claudeAgent"),
+                    model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+                  },
+                }),
+              );
+              expect(error.reason).toBe("vision_unsupported");
+              const logged = (yield* fs.readFileString(attemptLog))
+                .trim()
+                .split("\n")
+                .filter(Boolean);
+              expect(logged).toEqual(["image"]);
+            }),
+        );
+
+        // 3. Rejecting --no-session-persistence MUST fail closed without retrying with persistence enabled.
+        yield* withFakeClaudeEnv(
+          {
+            output: "",
+            stderr: "error: unknown option '--no-session-persistence'",
+            exitCode: 1,
+          },
+          (textGeneration) =>
+            Effect.gen(function* () {
+              const error = yield* Effect.flip(
+                textGeneration.reviewLearnPracticeSnapshot({
+                  cwd: process.cwd(),
+                  lessonTitle: "Make your first frame",
+                  recordAsCheck: false,
+                  inlineImage: { bytes: tinyPng, mimeType: "image/png" },
+                  modelSelection: {
+                    instanceId: ProviderInstanceId.make("claudeAgent"),
+                    model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+                  },
+                }),
+              );
+              expect(error.detail).toContain("--no-session-persistence");
+            }),
+        );
+
+        // 4. Runtime CLI rate limit maps to reason: "rate_limited".
+        yield* withFakeClaudeEnv(
+          {
+            output: "",
+            stderr: "rate_limit_error",
+            exitCode: 1,
+          },
+          (textGeneration) =>
+            Effect.gen(function* () {
+              const error = yield* Effect.flip(
+                textGeneration.reviewLearnPracticeSnapshot({
+                  cwd: process.cwd(),
+                  lessonTitle: "Make your first frame",
+                  recordAsCheck: false,
+                  inlineImage: { bytes: tinyPng, mimeType: "image/png" },
+                  modelSelection: {
+                    instanceId: ProviderInstanceId.make("claudeAgent"),
+                    model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+                  },
+                }),
+              );
+              expect(error.reason).toBe("rate_limited");
+            }),
+        );
+
+        // 5. Managed MCP config prevents --strict-mcp-config, so snapshot review MUST fail closed before spawning.
+        const realFs = yield* FileSystem.FileSystem;
+        const managedFs = FileSystem.makeNoop({
+          ...realFs,
+          exists: (filePath) =>
+            filePath.endsWith("managed-mcp.json") ? Effect.succeed(true) : realFs.exists(filePath),
+        });
+        yield* withFakeClaudeEnv(
+          {
+            output: JSON.stringify({
+              type: "result",
+              subtype: "success",
+              structured_output: { hint: "should not run", verdict: "pass" },
+            }),
+          },
+          (textGeneration) =>
+            Effect.gen(function* () {
+              const error = yield* Effect.flip(
+                textGeneration.reviewLearnPracticeSnapshot({
+                  cwd: process.cwd(),
+                  lessonTitle: "Make your first frame",
+                  recordAsCheck: false,
+                  inlineImage: { bytes: tinyPng, mimeType: "image/png" },
+                  modelSelection: {
+                    instanceId: ProviderInstanceId.make("claudeAgent"),
+                    model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+                  },
+                }),
+              );
+              expect(error.detail).toContain("managed MCP");
+            }),
+        ).pipe(Effect.provideService(FileSystem.FileSystem, managedFs));
+      }),
+  );
 });

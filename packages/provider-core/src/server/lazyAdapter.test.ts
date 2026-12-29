@@ -298,6 +298,7 @@ it.effect(
             generateLearnIntake: () => unsupported("generateLearnIntake"),
             generateLearnWarmup: () => unsupported("generateLearnWarmup"),
             generateLearnWizard: () => unsupported("generateLearnWizard"),
+            reviewLearnPracticeSnapshot: () => unsupported("reviewLearnPracticeSnapshot"),
           } satisfies ProviderTextGeneration;
         }),
       }).pipe(

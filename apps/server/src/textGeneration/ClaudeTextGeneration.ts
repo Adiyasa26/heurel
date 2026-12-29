@@ -18,6 +18,8 @@ import { deepMerge } from "@heurel/shared/Struct";
 import * as TextGenerationOperations from "@heurel/provider-core/server/textGenerationOperations";
 import {
   normalizeCliError,
+  TEXT_GENERATION_IMAGES_UNSUPPORTED_RE,
+  TEXT_GENERATION_RATE_LIMITED_RE,
   toJsonSchemaObject,
 } from "@heurel/provider-core/server/textGenerationUtils";
 import {
@@ -34,6 +36,7 @@ import {
   resolveClaudeCatalogEffort,
   resolveClaudeModelSlug,
   scopeClaudeModelCatalog,
+  stripClaudeContextWindowSuffix,
 } from "../provider/ClaudeModelCatalog.ts";
 import {
   hasClaudeManagedMcpConfig,
@@ -41,6 +44,7 @@ import {
 } from "../provider/Drivers/ClaudeHome.ts";
 import {
   readClaudeLaunchArgSettings,
+  readClaudeManagedSettings,
   readClaudeUserSettings,
 } from "../provider/Drivers/ClaudeSkills.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
@@ -84,9 +88,6 @@ function investigationSettings(
 const NO_SESSION_PERSISTENCE = "--no-session-persistence";
 // Claude Code before 2.0.63 exits with this on stderr; those runs retry without the flag.
 const NO_SESSION_PERSISTENCE_REJECTED = `error: unknown option '${NO_SESSION_PERSISTENCE}'`;
-// Only a rejection of images as such marks a model text-only, not a size or count limit.
-const IMAGES_UNSUPPORTED =
-  /image[^\n]*(?:not support|unsupported)|(?:not support|unsupported)[^\n]*image/i;
 
 const ClaudeOutputEnvelope = Schema.Struct({
   structured_output: Schema.Unknown,
@@ -218,6 +219,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     modelSelection,
     investigate,
     attachments,
+    inlineImage,
   }: TextGenerationOperations.Request<S>): Effect.fn.Return<
     S["Type"],
     TextGenerationError,
@@ -282,16 +284,106 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         (cause) => new TextGenerationError({ operation, detail: cause.message, cause }),
       ),
     );
-    const settings = {
-      ...(investigate
-        ? investigationSettings(
-            yield* readClaudeUserSettings(claudeSettings, workingDirectory, claudeEnvironment).pipe(
-              Effect.provideService(FileSystem.FileSystem, fileSystem),
-              Effect.provideService(Path.Path, path),
+    const isolated = investigate !== undefined || inlineImage !== undefined;
+    const userSettings = isolated
+      ? yield* readClaudeUserSettings(claudeSettings, workingDirectory, claudeEnvironment).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          Effect.catch((cause) =>
+            inlineImage === undefined
+              ? Effect.undefined
+              : Effect.fail(
+                  new TextGenerationError({
+                    operation,
+                    detail: "Claude settings are not available for screenshot review.",
+                    cause,
+                  }),
+                ),
+          ),
+        )
+      : undefined;
+    const merged = deepMerge(userSettings ?? {}, launchArgSettings ?? {});
+    const managedSettings =
+      inlineImage !== undefined
+        ? yield* readClaudeManagedSettings(claudeEnvironment).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+            Effect.mapError(
+              (cause) =>
+                new TextGenerationError({
+                  operation,
+                  detail: "Claude managed settings are not available for screenshot review.",
+                  cause,
+                }),
             ),
-            launchArgSettings,
           )
-        : launchArgSettings),
+        : undefined;
+    if (
+      inlineImage !== undefined &&
+      (merged.apiKeyHelper ||
+        merged.awsAuthRefresh ||
+        merged.awsCredentialExport ||
+        merged.gcpAuthRefresh ||
+        merged.forceLoginMethod ||
+        merged.forceLoginOrgUUID)
+    ) {
+      return yield* new TextGenerationError({
+        operation,
+        detail: "Claude authentication settings are not available for isolated review.",
+      });
+    }
+    // `claude -p` accepts images only as content blocks of a stream-json user message.
+    const apiModelId = resolveClaudeCatalogApiModelId(catalog, resolvedModelSelection);
+    if (
+      inlineImage !== undefined &&
+      (caps?.imageInput === false || textOnlyModels.has(apiModelId))
+    ) {
+      return yield* TextGenerationOperations.visionUnsupported(operation);
+    }
+    if (inlineImage !== undefined) {
+      // Claude Code can silently fall back to its default model when `availableModels`
+      // excludes `--model`. Fail closed before sending the screenshot.
+      const effectiveAvailableModels =
+        managedSettings && Object.prototype.hasOwnProperty.call(managedSettings, "availableModels")
+          ? managedSettings.availableModels
+          : merged.availableModels;
+      if (effectiveAvailableModels !== undefined) {
+        const requestedId = apiModelId.trim().toLowerCase();
+        const requestedBaseId = stripClaudeContextWindowSuffix(apiModelId).toLowerCase();
+        const allowed =
+          Array.isArray(effectiveAvailableModels) &&
+          effectiveAvailableModels.every((entry): entry is string => typeof entry === "string") &&
+          effectiveAvailableModels.some((entry) => {
+            const candidate = entry.trim().toLowerCase();
+            return candidate === requestedId || candidate === requestedBaseId;
+          });
+        if (!allowed) {
+          return yield* new TextGenerationError({
+            operation,
+            detail:
+              "The selected Claude model is not allowed by Claude's availableModels setting for isolated screenshot review.",
+          });
+        }
+      }
+    }
+    const settings = {
+      ...(inlineImage !== undefined
+        ? {
+            availableModels: merged.availableModels,
+            modelOverrides: merged.modelOverrides,
+            env: Predicate.isObject(merged.env)
+              ? Object.fromEntries(
+                  Object.entries(merged.env).filter(([name]) =>
+                    /^(?:ANTHROPIC_|AWS_|GOOGLE_|CLOUD_ML_|VERTEX_|AZURE_|CLAUDE_CODE_(?:USE_|SKIP_|OAUTH_|ENABLE_GATEWAY_))/.test(
+                      name,
+                    ),
+                  ),
+                )
+              : undefined,
+          }
+        : investigate
+          ? investigationSettings(userSettings, launchArgSettings)
+          : launchArgSettings),
       disableAllHooks: true,
       ...(typeof thinking === "boolean" ? { alwaysThinkingEnabled: thinking } : {}),
       ...(fastMode ? { fastMode: true } : {}),
@@ -303,7 +395,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       "Failed to encode Claude CLI settings.",
     );
     // The user's settings can hold credentials; a file keeps them out of the process list.
-    const settingsArgument = investigate
+    const settingsArgument = isolated
       ? yield* fileSystem
           .makeTempFileScoped({ prefix: "heurel-claude-settings-", suffix: ".json" })
           .pipe(
@@ -313,10 +405,23 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
             ),
           )
       : settingsJson;
-
-    // `claude -p` accepts images only as content blocks of a stream-json user message.
-    const apiModelId = resolveClaudeCatalogApiModelId(catalog, resolvedModelSelection);
-    const imageBlocks = textOnlyModels.has(apiModelId) ? [] : yield* readImageBlocks(attachments);
+    const inlineImageBlocks =
+      inlineImage === undefined
+        ? []
+        : [
+            {
+              type: "image" as const,
+              source: {
+                type: "base64" as const,
+                media_type: imageMimeTypeFromBytes(inlineImage.bytes) ?? inlineImage.mimeType,
+                data: Buffer.from(inlineImage.bytes).toString("base64"),
+              },
+            },
+          ];
+    const attachmentImageBlocks = textOnlyModels.has(apiModelId)
+      ? []
+      : yield* readImageBlocks(attachments);
+    const imageBlocks = [...inlineImageBlocks, ...attachmentImageBlocks];
     const imageStdin =
       imageBlocks.length > 0
         ? `${yield* encodeJsonForOperation(
@@ -336,6 +441,13 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       const streamJson = withImages && imageStdin !== undefined;
       const stdin = streamJson ? imageStdin : prompt;
       const managedMcpConfig = yield* hasClaudeManagedMcpConfig();
+      if (inlineImage !== undefined && managedMcpConfig) {
+        return yield* new TextGenerationError({
+          operation,
+          detail:
+            "Claude managed MCP configuration prevents tool-free screenshot review. Use a provider without managed MCP tools.",
+        });
+      }
       const spawnCommand = yield* resolveSpawnCommand(
         claudeSettings.binaryPath || "claude",
         [
@@ -360,7 +472,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
                 CLAUDE_INVESTIGATION_DENIED,
               ]
             : ["--tools", ""]),
-          ...(investigate ? ["--setting-sources", ""] : []),
+          ...(isolated ? ["--setting-sources", ""] : []),
           "--disable-slash-commands",
           ...(noSessionPersistence ? [NO_SESSION_PERSISTENCE] : []),
           // managed-mcp.json already isolates servers and makes Claude reject this flag.
@@ -413,21 +525,27 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       runClaudeCommand(true, withImages).pipe(
         Effect.filterOrElse(
           (result) =>
-            result.exitCode === 0 || !result.stderr.includes(NO_SESSION_PERSISTENCE_REJECTED),
+            result.exitCode === 0 ||
+            inlineImage !== undefined ||
+            !result.stderr.includes(NO_SESSION_PERSISTENCE_REJECTED),
           () => runClaudeCommand(false, withImages),
         ),
       );
 
     const rawStdout = yield* runClaudeAttempt(true).pipe(
       // Text-only models (custom models behind Anthropic-compatible endpoints) reject image blocks.
+      // Never silently retry without images when an explicit `inlineImage` was required.
       Effect.filterOrElse(
-        (result) => result.exitCode === 0 || imageStdin === undefined,
+        (result) => result.exitCode === 0 || imageStdin === undefined || inlineImage !== undefined,
         (imageResult) =>
           runClaudeAttempt(false).pipe(
             Effect.tap((result) =>
               Effect.sync(() => {
                 const imageFailure = `${imageResult.stdout}\n${imageResult.stderr}`;
-                if (result.exitCode === 0 && IMAGES_UNSUPPORTED.test(imageFailure)) {
+                if (
+                  result.exitCode === 0 &&
+                  TEXT_GENERATION_IMAGES_UNSUPPORTED_RE.test(imageFailure)
+                ) {
                   textOnlyModels.add(apiModelId);
                 }
               }),
@@ -438,14 +556,33 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         if (exitCode === 0) return Effect.succeed(stdout);
         const stderrDetail = stderr.trim();
         const stdoutDetail = stdout.trim();
+        const combinedOutput = `${stdoutDetail}\n${stderrDetail}`;
+        if (inlineImage !== undefined && stderrDetail.includes(NO_SESSION_PERSISTENCE_REJECTED)) {
+          return Effect.fail(
+            new TextGenerationError({
+              operation,
+              detail:
+                "Claude CLI does not support --no-session-persistence, which is required to keep practice screenshots off disk.",
+            }),
+          );
+        }
+        if (
+          inlineImage !== undefined &&
+          TEXT_GENERATION_IMAGES_UNSUPPORTED_RE.test(combinedOutput)
+        ) {
+          textOnlyModels.add(apiModelId);
+          return Effect.fail(TextGenerationOperations.visionUnsupported(operation));
+        }
         const detail =
           claudeErrorResult(stdoutDetail) ??
           (stderrDetail.length > 0 ? stderrDetail : stdoutDetail);
+        const rateLimited = TEXT_GENERATION_RATE_LIMITED_RE.test(combinedOutput);
         return Effect.fail(
           new TextGenerationError({
             operation,
+            ...(rateLimited ? { reason: "rate_limited" as const } : {}),
             detail:
-              detail.length > 0
+              inlineImage === undefined && detail.length > 0
                 ? `Claude CLI command failed: ${detail}`
                 : `Claude CLI command failed with code ${exitCode}.`,
           }),
@@ -499,6 +636,6 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     "ClaudeTextGeneration",
     <S extends Schema.Top>(request: TextGenerationOperations.Request<S>) =>
       Effect.scoped(runClaudeJson(request)),
-    { enforcesOutputSchema: true },
+    { enforcesOutputSchema: true, supportsInlineImage: true },
   );
 });
