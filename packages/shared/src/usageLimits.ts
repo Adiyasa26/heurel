@@ -117,6 +117,31 @@ export function usageWindowAppliesToModel(
   }
 }
 
+const isUsageWindowExhausted = (window: ServerProviderUsageWindow, now: number): boolean =>
+  window.overageAllowed !== true &&
+  (window.usedPercent ?? 0) >= 100 &&
+  (!window.resetsAt ||
+    !Number.isFinite(Date.parse(window.resetsAt)) ||
+    Date.parse(window.resetsAt) > now);
+
+/**
+ * True when `provider` positively confirms non-exhausted capacity for `model` at `now`
+ * (an exhausted single pool without another available pool cannot clear a chat-derived hold).
+ */
+export function usageReportConfirmsModelCapacity(
+  provider: ServerProvider | undefined,
+  now: number,
+  model: string,
+): boolean {
+  if (exhaustedUsageWindow(provider, now, model) !== undefined) return false;
+  const windows = planUsageWindows(provider?.driver, provider?.usageLimits?.windows ?? []);
+  if (windows.length === 0) return false;
+  return windows.some(
+    (window) =>
+      usageWindowAppliesToModel(provider, window, model) && !isUsageWindowExhausted(window, now),
+  );
+}
+
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,
@@ -130,15 +155,11 @@ export function exhaustedUsageWindow(
   const exhausted = windows.filter(
     (window) =>
       !(hasClaudePlanWindows && window.id === "monthly_spend") &&
-      window.overageAllowed !== true &&
-      (window.usedPercent ?? 0) >= 100 &&
+      isUsageWindowExhausted(window, now) &&
       (model == null || window.modelIds === undefined || window.modelIds.includes(model)) &&
       (model == null ||
         window.providerIds === undefined ||
-        window.providerIds.includes(model.split("/")[0] ?? "")) &&
-      (!window.resetsAt ||
-        !Number.isFinite(Date.parse(window.resetsAt)) ||
-        Date.parse(window.resetsAt) > now),
+        window.providerIds.includes(model.split("/")[0] ?? "")),
   );
   if (model === undefined) return exhausted[0];
   // A null model asks when the first usable pool reopens for the account.

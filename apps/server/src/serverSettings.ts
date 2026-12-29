@@ -1240,12 +1240,14 @@ const make = Effect.gen(function* () {
     generation: 0,
   };
   const nextAutoWriteGeneration = (current: ServerSettings, next: ServerSettings): number => {
+    const prevEffective = toEffective(current).autoWriteNextChapter;
+    const nextEffective = toEffective(next).autoWriteNextChapter;
     const base = Math.max(
       current.autoWriteNextChapterGeneration,
       next.autoWriteNextChapterGeneration,
       autoWriteState.generation,
     );
-    return current.autoWriteNextChapter && !next.autoWriteNextChapter ? base + 1 : base;
+    return prevEffective && !nextEffective ? base + 1 : base;
   };
   // Called ONLY under `writeSemaphore` (startup, persisted commits, and watcher reloads) so
   // overlapping unlocked reads can never overwrite `autoWriteState` with a stale snapshot.
@@ -1941,14 +1943,15 @@ const make = Effect.gen(function* () {
     Effect.gen(function* () {
       settingsLoadRevision += 1;
       const { settings, parseFailure, skippedProviderInstances } = yield* reloadSettings;
+      const nextEffective = toEffective(settings);
       const prevEnabled = autoWriteInitialized ? autoWriteState.enabled : false;
       const nextGen =
-        autoWriteInitialized && prevEnabled && !settings.autoWriteNextChapter
+        autoWriteInitialized && prevEnabled && !nextEffective.autoWriteNextChapter
           ? Math.max(autoWriteState.generation, settings.autoWriteNextChapterGeneration) + 1
           : Math.max(autoWriteState.generation, settings.autoWriteNextChapterGeneration);
       let effectiveSource = settings;
-      // Persist watcher-observed disablement generations so revocations survive restarts without
-      // causing feedback loops (the follow-up watch sees `nextGen === stored`).
+      // Persist watcher-observed disablement generations against the stored settings (never
+      // persisting policy-locked values) so revocations survive restarts without feedback loops.
       if (Option.isNone(parseFailure) && nextGen > settings.autoWriteNextChapterGeneration) {
         const bumped = yield* normalizeServerSettings({
           ...settings,

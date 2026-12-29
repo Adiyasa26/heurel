@@ -7112,23 +7112,40 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           commandId: CommandId.make(`${threadId}:unarchive`),
           threadId,
         });
-        // Re-set requestId to match the stored archive-refusal receipt so replay triggers rotate-archive.
-        yield* orchestrator.dispatch({
-          type: "thread.metadata.update",
-          commandId: afterSnooze!.requestId!,
-          threadId,
-          limitRecovery: {
-            runId: source.id,
-            resetAt,
-            autoResume: true,
-            snooze: false,
-            learnAutoArm: { generation: armedGen },
-          },
+        // Seed prior projection state via EventSink so requestId matches the stored archive-refusal
+        // receipt immediately before replay, genuinely exercising the `rotate-archive` branch (R7 L1).
+        const preReplayProjection = yield* orchestrator.getThreadProjection(threadId);
+        yield* events.write({
+          events: [
+            {
+              id: EventId.make(`${threadId}:seed-pre-rotate`),
+              type: "thread.metadata-updated",
+              threadId,
+              occurredAt: yield* DateTime.now,
+              payload: {
+                ...preReplayProjection.thread,
+                limitRecovery: {
+                  runId: source.id,
+                  resetAt,
+                  autoResume: true,
+                  snooze: false,
+                  requestId: firstContCmd.usageLimitRecoveryRequestId,
+                  learnAutoArm: { generation: armedGen },
+                },
+              },
+            },
+          ],
         });
-        // Replay receipt with missing message -> rotate-archive must preserve learnAutoArm!
+        const beforeReplay = (yield* orchestrator.getThreadProjection(threadId)).thread
+          .limitRecovery;
+        assert.strictEqual(beforeReplay?.requestId, firstContCmd.usageLimitRecoveryRequestId);
+        assert.deepStrictEqual(beforeReplay?.learnAutoArm, { generation: armedGen });
+
+        // Replay receipt with missing message -> rotate-archive must rotate requestId AND preserve learnAutoArm!
         yield* orchestrator.dispatch(firstContCmd);
         const afterRotate = (yield* orchestrator.getThreadProjection(threadId)).thread
           .limitRecovery;
+        assert.notStrictEqual(afterRotate?.requestId, firstContCmd.usageLimitRecoveryRequestId);
         assert.strictEqual(afterRotate?.autoResume, true);
         assert.deepStrictEqual(afterRotate?.learnAutoArm, { generation: armedGen });
 

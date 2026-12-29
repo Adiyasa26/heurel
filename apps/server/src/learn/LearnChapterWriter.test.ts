@@ -3702,8 +3702,10 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             expect(boot2Harness.launches).toHaveLength(0);
           }).pipe(Effect.provide(boot2Harness.layer));
 
-          // R6 H2: Stopping Course A while its tutor ignores Stop retains automatic occupancy so
-          // Course B cannot start while Course A's chat is still running (Case #30).
+          // R6 H2 + R7 M2/L2: Stopping Course A while its tutor ignores Stop retains occupancy
+          // across the 40s timeout (even with explicit scheduler invalidation), then releases
+          // occupancy once A's authoring family ends — even if an unrelated manual tutor is active
+          // in Course A's project (Case #30).
           const stopOccBase = `${baseDir}/stop-occ`;
           const rootOccA = `${stopOccBase}/courses/occ-a`;
           const rootOccB = `${stopOccBase}/courses/occ-b`;
@@ -3731,14 +3733,386 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             yield* writer.sweepAutoWrite;
             expect(stopOccHarness.launches).toHaveLength(1);
             const threadA = stopOccHarness.launches[0]!.threadId;
+            const projA = stopOccHarness.launches[0]!.projectId;
             // Make Course A's tutor ignore both graceful and forced stop.
             stopOccHarness.chats.chat(threadA).stopsWith = "never";
             yield* writer.stop({ workspaceRoot: rootOccA, courseUid: "uid-occ-a" });
             yield* Effect.yieldNow;
-            // Another sweep while A is still stopping must NOT start Course B!
+            // Explicitly invalidate the sweep so `isIdle` cannot short-circuit (R7 L2).
+            yield* writer.notifyAutoWriteChanged;
             yield* writer.sweepAutoWrite;
             expect(stopOccHarness.launches).toHaveLength(1);
+
+            // Advance past the 40s stop+force-stop timeout: A is still running so B stays blocked.
+            yield* TestClock.adjust("45 seconds");
+            yield* Effect.yieldNow;
+            yield* writer.notifyAutoWriteChanged;
+            yield* writer.sweepAutoWrite;
+            expect(stopOccHarness.launches).toHaveLength(1);
+
+            // Once A's authoring thread actually ends, an unrelated manual tutor in A's project
+            // must NOT keep B blocked, and `follow(threadA)` releases occupancy for B (R7 M2)!
+            stopOccHarness.chats.add(ThreadId.make("unrelated-manual-in-a"), {
+              projectId: projA,
+              initialStatus: "running",
+            });
+            stopOccHarness.chats.endRun(threadA, "interrupted");
+            yield* writer.follow(threadA);
+            yield* writer.sweepAutoWrite;
+            expect(stopOccHarness.launches).toHaveLength(2);
+            expect(stopOccHarness.launches[1]!.message).toContain("Course occ-b");
           }).pipe(Effect.provide(stopOccHarness.layer));
+
+          // R7 H3: A completed or ready automatic parent retains occupancy while its helper child
+          // thread still writes, without hiding the ready chapter; B launches once the helper ends.
+          const helperOccBase = `${baseDir}/helper-occ`;
+          const rootHelpA = `${helperOccBase}/courses/help-a`;
+          const rootHelpB = `${helperOccBase}/courses/help-b`;
+          writeThreeChapterCourse(rootHelpA, { courseUid: "uid-help-a", courseId: "help-a" });
+          writeThreeChapterCourse(rootHelpB, { courseUid: "uid-help-b", courseId: "help-b" });
+          const helperOccHarness = makeHarness(helperOccBase, { autoWriteNextChapter: true });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+
+            for (const root of [rootHelpA, rootHelpB]) {
+              yield* learn.markRead({ workspaceRoot: root, nodeSlug: "v1" });
+              yield* learn.recordExternalCheck({
+                workspaceRoot: root,
+                nodeSlug: "v3",
+                passed: true,
+                summary: "Passed",
+                verifier: "quiz",
+                score: 1,
+              });
+            }
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(helperOccHarness.launches).toHaveLength(1);
+            const threadA = helperOccHarness.launches[0]!.threadId;
+            const projA = helperOccHarness.launches[0]!.projectId;
+            const helperA = ThreadId.make("helper-of-auto-a");
+            helperOccHarness.chats.add(helperA, {
+              helperOf: threadA,
+              projectId: projA,
+              initialStatus: "running",
+            });
+            // End A's parent as completed (unfinished -> `ended` set without `closedAt`).
+            helperOccHarness.chats.endRun(threadA, "completed");
+            yield* writer.follow(threadA);
+            yield* writer.notifyAutoWriteChanged;
+            yield* writer.sweepAutoWrite;
+            // B MUST stay blocked while A's helper is still running!
+            expect(helperOccHarness.launches).toHaveLength(1);
+
+            // End A's helper -> notify -> B launches!
+            helperOccHarness.chats.endRun(helperA, "completed");
+            yield* writer.notifyAutoWriteChanged;
+            yield* writer.sweepAutoWrite;
+            expect(helperOccHarness.launches).toHaveLength(2);
+            expect(helperOccHarness.launches[1]!.message).toContain("Course help-b");
+          }).pipe(Effect.provide(helperOccHarness.layer));
+
+          // R7 H2: Folder swap at Step B lookup #5 is caught by final disk identity verification
+          // before reservation and never launches into the replacement course folder.
+          const swap5Base = `${baseDir}/swap-stepb`;
+          const rootSwapA = `${swap5Base}/courses/swap-a`;
+          const rootSwapB = `${swap5Base}/courses/swap-b-tmp`;
+          const rootSwapArchived = `${swap5Base}/courses/swap-a-moved`;
+          writeThreeChapterCourse(rootSwapA, { courseUid: "uid-swap-a", courseId: "swap-a" });
+          writeThreeChapterCourse(rootSwapB, { courseUid: "uid-swap-b", courseId: "swap-b" });
+          const swap5Entered = yield* Deferred.make<void>();
+          const swap5Release = yield* Deferred.make<void>();
+          let swap5Picks = 0;
+          const swap5Harness = makeHarness(swap5Base, {
+            autoWriteNextChapter: true,
+            beforeGetInstance: () =>
+              Effect.gen(function* () {
+                swap5Picks += 1;
+                if (swap5Picks === 5) {
+                  yield* Deferred.succeed(swap5Entered, undefined);
+                  yield* Deferred.await(swap5Release);
+                }
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+            yield* learn.markRead({ workspaceRoot: rootSwapA, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootSwapA,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            const sweepFiber = yield* writer.sweepAutoWrite.pipe(Effect.forkChild);
+            yield* Deferred.await(swap5Entered);
+            // Swap Course A's folder for Course B while lookup #5 is blocked.
+            NodeFS.renameSync(rootSwapA, rootSwapArchived);
+            NodeFS.renameSync(rootSwapB, rootSwapA);
+            yield* Deferred.succeed(swap5Release, undefined);
+            yield* Fiber.join(sweepFiber);
+            expect(swap5Harness.launches).toHaveLength(0);
+          }).pipe(Effect.provide(swap5Harness.layer));
+
+          // R7 M1: An unrelated `notifyAutoWriteChanged` during Step B rolls back AND requeues
+          // the consumed course so the next sweep launches it cleanly.
+          const changedRequeueBase = `${baseDir}/changed-requeue`;
+          const rootChanged = `${changedRequeueBase}/courses/changed-course`;
+          writeThreeChapterCourse(rootChanged, {
+            courseUid: "uid-changed-course",
+            courseId: "changed-course",
+          });
+          const changedEntered = yield* Deferred.make<void>();
+          const changedRelease = yield* Deferred.make<void>();
+          let changedPicks = 0;
+          const changedHarness = makeHarness(changedRequeueBase, {
+            autoWriteNextChapter: true,
+            beforeGetInstance: () =>
+              Effect.gen(function* () {
+                changedPicks += 1;
+                if (changedPicks === 5) {
+                  yield* Deferred.succeed(changedEntered, undefined);
+                  yield* Deferred.await(changedRelease);
+                }
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+            yield* learn.markRead({ workspaceRoot: rootChanged, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootChanged,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            const sweepFiber = yield* writer.sweepAutoWrite.pipe(Effect.forkChild);
+            yield* Deferred.await(changedEntered);
+            // Simulate an unrelated chat event bumping `sweepChangeVersion` during Step B.
+            // Also verify a fresh subscriber during Step B never sees a provisional writer (R7 M3).
+            const midSnapshot = Option.getOrThrow(
+              yield* writer.stream({ includeAutoWrite: true }).pipe(Stream.runHead),
+            );
+            expect(midSnapshot._tag).toBe("Snapshot");
+            if (midSnapshot._tag === "Snapshot") {
+              expect(midSnapshot.courses).toHaveLength(0);
+            }
+            yield* writer.notifyAutoWriteChanged;
+            yield* Deferred.succeed(changedRelease, undefined);
+            yield* Fiber.join(sweepFiber);
+            expect(changedHarness.launches).toHaveLength(0);
+            // Next sweep must still have the requeued course and launch it!
+            yield* writer.sweepAutoWrite;
+            expect(changedHarness.launches).toHaveLength(1);
+          }).pipe(Effect.provide(changedHarness.layer));
+
+          // R7 M4: A failing quiz retry saved during Step B rejects the stale revision even after
+          // 6 seconds have passed (debounce deadline expired).
+          const failRetryBase = `${baseDir}/fail-retry-stepb`;
+          const rootFailRetry = `${failRetryBase}/courses/fail-retry`;
+          writeThreeChapterCourse(rootFailRetry, {
+            courseUid: "uid-fail-retry",
+            courseId: "fail-retry",
+          });
+          const failRetryEntered = yield* Deferred.make<void>();
+          const failRetryRelease = yield* Deferred.make<void>();
+          let failRetryPicks = 0;
+          const failRetryHarness = makeHarness(failRetryBase, {
+            autoWriteNextChapter: true,
+            beforeGetInstance: () =>
+              Effect.gen(function* () {
+                failRetryPicks += 1;
+                if (failRetryPicks === 5) {
+                  yield* Deferred.succeed(failRetryEntered, undefined);
+                  yield* Deferred.await(failRetryRelease);
+                }
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+            yield* learn.markRead({ workspaceRoot: rootFailRetry, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootFailRetry,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            const sweepFiber = yield* writer.sweepAutoWrite.pipe(Effect.forkChild);
+            yield* Deferred.await(failRetryEntered);
+            // Failing quiz retry arrives AND 6 seconds pass (past the newer debounce deadline).
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootFailRetry,
+              nodeSlug: "v3",
+              passed: false,
+              summary: "Failed retry",
+              verifier: "quiz",
+              score: 0,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* Deferred.succeed(failRetryRelease, undefined);
+            yield* Fiber.join(sweepFiber);
+            expect(failRetryHarness.launches).toHaveLength(0);
+            // Re-sweeping with the failing quiz also must not launch.
+            yield* writer.sweepAutoWrite;
+            expect(failRetryHarness.launches).toHaveLength(0);
+          }).pipe(Effect.provide(failRetryHarness.layer));
+
+          // R7 M5: Moving a failed automatic course preserves `suppressedAutoStage` across
+          // `finishMovedCourse` so saving another qualifying result does not retry without a click.
+          const movedFailBase = `${baseDir}/moved-fail`;
+          const rootMovedOld = `${movedFailBase}/courses/moved-old`;
+          const rootMovedNew = `${movedFailBase}/courses/moved-new`;
+          writeThreeChapterCourse(rootMovedOld, {
+            courseUid: "uid-moved-fail",
+            courseId: "moved-fail",
+          });
+          const movedFailHarness = makeHarness(movedFailBase, { autoWriteNextChapter: true });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+            yield* learn.markRead({ workspaceRoot: rootMovedOld, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootMovedOld,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(movedFailHarness.launches).toHaveLength(1);
+            const failedThread = movedFailHarness.launches[0]!.threadId;
+            movedFailHarness.chats.endRun(failedThread, "failed", {
+              class: "unknown",
+              message: "Failed before writing",
+            });
+            yield* writer.follow(failedThread);
+            // Move folder and simulate library rebind setting `moved: true`.
+            NodeFS.renameSync(rootMovedOld, rootMovedNew);
+            yield* registry.modify((entries) =>
+              Effect.succeed({
+                next: entries.map((item) =>
+                  item.courseUid === "uid-moved-fail" && item.writing !== undefined
+                    ? {
+                        ...item,
+                        workspaceRoot: rootMovedNew,
+                        writing: {
+                          ...item.writing,
+                          closedAt: "2026-12-28T10:01:00.000Z",
+                          moved: true as const,
+                        },
+                      }
+                    : item,
+                ),
+                result: undefined,
+              }),
+            );
+            yield* writer.finishMovedCourse({
+              courseUid: "uid-moved-fail",
+              oldWorkspaceRoot: rootMovedOld,
+              threadId: failedThread,
+            });
+            yield* TestClock.adjust("1 second");
+            yield* Effect.yieldNow;
+            // Save another qualifying result at the moved path: suppression must prevent retry!
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootMovedNew,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed after move",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(movedFailHarness.launches).toHaveLength(1);
+          }).pipe(Effect.provide(movedFailHarness.layer));
+
+          // R7 M6: A newer Cursor report containing ONLY an exhausted `autoPercentUsed: 100`
+          // window (no API or total window) must NOT clear a chat-derived usage-limit hold for Composer.
+          const cursorLimitBase = `${baseDir}/cursor-single-exhausted`;
+          const rootCursor = `${cursorLimitBase}/courses/cursor-single`;
+          writeThreeChapterCourse(rootCursor, {
+            courseUid: "uid-cursor-single",
+            courseId: "cursor-single",
+          });
+          const cursorModel: ModelSelection = {
+            instanceId: ProviderInstanceId.make("cursor"),
+            model: "composer-1",
+          };
+          const cursorHarness = makeHarness(cursorLimitBase, {
+            autoWriteNextChapter: true,
+            defaultModelSelection: cursorModel,
+            agents: [
+              {
+                instanceId: "cursor",
+                driver: "cursor",
+                models: ["composer-1"],
+                usageLimits: {
+                  checkedAt: "2026-12-28T10:05:00.000Z",
+                  windows: [
+                    {
+                      id: "autoPercentUsed",
+                      kind: "monthly",
+                      label: "Auto",
+                      usedPercent: 100,
+                      resetsAt: "2026-12-28T15:00:00.000Z",
+                    },
+                  ],
+                },
+              },
+            ],
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+            cursorHarness.chats.add(ThreadId.make("cursor-composer-limited"), {
+              projectId: ProjectId.make("proj-cursor"),
+              modelSelection: cursorModel,
+            });
+            cursorHarness.chats.endRun(ThreadId.make("cursor-composer-limited"), "failed", {
+              class: "usage_limit",
+              message: "Auto pool exhausted",
+              resetAt: "2026-12-28T15:00:00.000Z",
+            });
+            yield* learn.markRead({ workspaceRoot: rootCursor, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootCursor,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(cursorHarness.launches).toHaveLength(0);
+          }).pipe(Effect.provide(cursorHarness.layer));
 
           // R6 M3: Deleting the chat of an unfinished failed/stopped automatic writer persists
           // `suppressedAutoStage` so saving another result does NOT automatically retry (Case #31).

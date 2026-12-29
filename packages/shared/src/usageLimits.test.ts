@@ -20,6 +20,7 @@ import {
   paceOf,
   paceRemainingPercent,
   usageLimitDisplayPercent,
+  usageReportConfirmsModelCapacity,
   usageWindowAppliesToModel,
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
@@ -1368,7 +1369,10 @@ describe("external usage links", () => {
 });
 
 describe("usageWindowAppliesToModel", () => {
-  const mkWindow = (id: string, extra: Partial<typeof window> = {}) => ({
+  const mkWindow = (
+    id: string,
+    extra: { readonly usedPercent?: number; readonly resetsAt?: string } = {},
+  ) => ({
     ...window,
     id,
     usedPercent: 10,
@@ -1442,6 +1446,88 @@ describe("usageWindowAppliesToModel", () => {
       const windows = windowIds.map((id) => mkWindow(id));
       const target = windows.find((w) => w.id === targetId)!;
       expect(usageWindowAppliesToModel(mkProvider(driver, windows), target, model)).toBe(expected);
+    },
+  );
+
+  it.each([
+    // Cursor Composer with ONLY exhausted autoPercentUsed (future reset) must NOT confirm capacity (R7 M6)
+    [
+      "cursor",
+      [{ id: "autoPercentUsed", usedPercent: 100, resetsAt: "2026-09-03T15:00:00.000Z" }],
+      "composer-1",
+      false,
+    ],
+    // Cursor Composer with exhausted autoPercentUsed + available apiPercentUsed DOES confirm capacity
+    [
+      "cursor",
+      [
+        { id: "autoPercentUsed", usedPercent: 100, resetsAt: "2026-09-03T15:00:00.000Z" },
+        { id: "apiPercentUsed", usedPercent: 40, resetsAt: "2026-09-03T15:00:00.000Z" },
+      ],
+      "composer-1",
+      true,
+    ],
+    // Cursor Composer with BOTH pools exhausted does NOT confirm capacity
+    [
+      "cursor",
+      [
+        { id: "autoPercentUsed", usedPercent: 100, resetsAt: "2026-09-03T15:00:00.000Z" },
+        { id: "apiPercentUsed", usedPercent: 100, resetsAt: "2026-09-03T15:00:00.000Z" },
+      ],
+      "composer-1",
+      false,
+    ],
+    // Cursor Composer with available autoPercentUsed confirms capacity; non-auto model does not
+    [
+      "cursor",
+      [{ id: "autoPercentUsed", usedPercent: 20, resetsAt: "2026-09-03T15:00:00.000Z" }],
+      "composer-1",
+      true,
+    ],
+    [
+      "cursor",
+      [{ id: "autoPercentUsed", usedPercent: 20, resetsAt: "2026-09-03T15:00:00.000Z" }],
+      "claude-sonnet-4-6",
+      false,
+    ],
+    // Cursor single totalPercentUsed: available or expired reset confirms capacity; active 100% does not
+    [
+      "cursor",
+      [{ id: "totalPercentUsed", usedPercent: 50, resetsAt: "2026-09-03T15:00:00.000Z" }],
+      "composer-1",
+      true,
+    ],
+    [
+      "cursor",
+      [{ id: "totalPercentUsed", usedPercent: 100, resetsAt: "2026-09-03T11:00:00.000Z" }],
+      "composer-1",
+      true,
+    ],
+    [
+      "cursor",
+      [{ id: "totalPercentUsed", usedPercent: 100, resetsAt: "2026-09-03T15:00:00.000Z" }],
+      "composer-1",
+      false,
+    ],
+    // Claude with exhausted 5-hour window and available weekly window must NOT confirm capacity
+    [
+      "claudeAgent",
+      [
+        { id: "five_hour", usedPercent: 100, resetsAt: "2026-09-03T15:00:00.000Z" },
+        { id: "seven_day", usedPercent: 20, resetsAt: "2026-09-09T15:00:00.000Z" },
+      ],
+      "claude-sonnet-4-6",
+      false,
+    ],
+  ] as const)(
+    "usageReportConfirmsModelCapacity(%s, %j, %s) -> %s",
+    (driver, windowSpecs, model, expected) => {
+      const windows = windowSpecs.map((spec) =>
+        mkWindow(spec.id, { usedPercent: spec.usedPercent, resetsAt: spec.resetsAt }),
+      );
+      expect(usageReportConfirmsModelCapacity(mkProvider(driver, windows), now, model)).toBe(
+        expected,
+      );
     },
   );
 });
