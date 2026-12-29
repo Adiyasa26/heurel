@@ -4154,9 +4154,10 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             yield* Deferred.succeed(failRetryRelease, undefined);
             yield* Fiber.join(sweepFiber);
             expect(failRetryHarness.launches).toHaveLength(0);
-            // Re-sweeping with the failing quiz also must not launch.
+            // Step 5-2 preserves an already-passed quiz when a recheck fails, so after the stale
+            // Step B revision is rejected, re-sweeping on the fresh revision launches once.
             yield* writer.sweepAutoWrite;
-            expect(failRetryHarness.launches).toHaveLength(0);
+            expect(failRetryHarness.launches).toHaveLength(1);
           }).pipe(Effect.provide(failRetryHarness.layer));
 
           // R7 M5: Moving a failed automatic course preserves `suppressedAutoStage` across
