@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { AuthFilesystemReadScope } from "@heurel/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type {
   LearnAppendJournalInput,
@@ -74,6 +75,9 @@ import type {
   LearnConnectedCourses,
   LearnConnectedCoursesInput,
   LearnUpdateConnectedCourseInput,
+  LearnLearnerProfile,
+  LearnProfileProblem,
+  LearnUpdateProfileInput,
 } from "@heurel/contracts/learn";
 import type {
   LearnObservationRequestEvent,
@@ -106,6 +110,7 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import type { MessageResolver } from "../i18n/messages";
 import { useLearnStudioStore } from "../learnStudioStore";
 import { useServerConfigs } from "~/state/entities";
+import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "../state/use-atom-command";
 import { appAtomRegistry } from "./atomRegistry";
 import { msg, useMessages } from "gt-react";
@@ -379,11 +384,21 @@ const learnEnvironment = {
     label: "environment-data:learn:regenerateTitle",
     tag: WS_METHODS.learnRegenerateTitle,
   }),
+  getProfileQuery: createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+    label: "environment-data:learn:getProfile",
+    tag: WS_METHODS.learnGetProfile,
+    staleTimeMs: 30_000,
+  }),
+  updateProfile: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:updateProfile",
+    tag: WS_METHODS.learnUpdateProfile,
+  }),
 };
 
 /** Library Home's snapshot query atom, keyed `{ environmentId, input: {} }`. */
 export const learnLibraryQuery = learnEnvironment.listLibraryQuery;
 export const learnTreeQuery = learnEnvironment.getTreeQuery;
+export const learnProfileQuery = learnEnvironment.getProfileQuery;
 
 /**
  * Follows every draft on an environment's server, calling `onChange` with the whole set after
@@ -718,6 +733,8 @@ export type LearnCallResult<A> =
       readonly draftProblem?: LearnDraftProblem | undefined;
       /** Why a chapter write could not be started. */
       readonly chapterProblem?: LearnChapterProblem | undefined;
+      /** Why the learner profile could not be saved. */
+      readonly profileProblem?: LearnProfileProblem | undefined;
     };
 
 const isLearnRpcError = Schema.is(LearnRpcError);
@@ -744,6 +761,7 @@ function toLearnCallResult<A>(
         : { materialProblem: failure.materialProblem }),
       ...(failure.draftProblem === undefined ? {} : { draftProblem: failure.draftProblem }),
       ...(failure.chapterProblem === undefined ? {} : { chapterProblem: failure.chapterProblem }),
+      ...(failure.profileProblem === undefined ? {} : { profileProblem: failure.profileProblem }),
     };
   }
   return {
@@ -1024,6 +1042,53 @@ export function useLearnChapterWriter(
     writeNextChapter: (input) =>
       call((envId) => runWriteNextChapter({ environmentId: envId, input })),
     stopChapter: (input) => call((envId) => runStopChapter({ environmentId: envId, input })),
+  };
+}
+
+export interface LearnProfileClient {
+  /** True only when the environment server advertises `learnProfile`. */
+  readonly supported: boolean;
+  readonly canRead: boolean;
+  readonly canUpdate: boolean;
+  readonly updateProfile: (
+    input: LearnUpdateProfileInput,
+  ) => Promise<LearnCallResult<LearnLearnerProfile>>;
+}
+
+/** Server-private "About you" learner profile capability, permissions, and mutation RPC. */
+export function useLearnProfileClient(environmentId: EnvironmentId | null): LearnProfileClient {
+  const m = useMessages();
+  const configs = useServerConfigs();
+  const supported =
+    environmentId !== null &&
+    configs.get(environmentId)?.environment.capabilities.learnProfile === true;
+  const canRead = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
+  const canUpdate = useAtomValue(learnEnvironment.updateProfile.permissionAtom(environmentId));
+  const runUpdateProfile = useAtomCommand(learnEnvironment.updateProfile, {
+    reportFailure: false,
+  });
+  return {
+    supported,
+    canRead,
+    canUpdate,
+    updateProfile: async (input) => {
+      if (environmentId === null) {
+        return {
+          ok: false,
+          code: "unavailable",
+          message: m(msg("No connected environment is available.")),
+        };
+      }
+      const result = toLearnCallResult(
+        m,
+        await runUpdateProfile({ environmentId, input }),
+        m(msg("Failed to save your About you profile.")),
+      );
+      if (result.ok) {
+        appAtomRegistry.refresh(learnProfileQuery({ environmentId, input: {} }));
+      }
+      return result;
+    },
   };
 }
 

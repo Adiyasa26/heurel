@@ -289,6 +289,7 @@ export const LEARN_CONTEXT_LIMITS = {
   rubric: 2_000,
   deltaPack: 1_500,
   holdBackPolicy: 500,
+  learnerProfile: 600,
   misconceptionTag: 64,
   activeMisconceptions: 8,
 } as const;
@@ -332,6 +333,8 @@ export const LearnContextRecord = Schema.Struct({
   holdBackPolicy: Schema.optionalKey(BoundedString(LEARN_CONTEXT_LIMITS.holdBackPolicy)),
   /** The learner attached their own files or courses to this one. */
   hasMaterial: Schema.optionalKey(Schema.Literal(true)),
+  /** Private learner profile summary, trimmed first under the 3 KB budget. */
+  learnerProfile: Schema.optionalKey(BoundedString(LEARN_CONTEXT_LIMITS.learnerProfile)),
 });
 /** A decoded `learn` context record. */
 export type LearnContextRecord = typeof LearnContextRecord.Type;

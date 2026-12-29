@@ -86,6 +86,7 @@ import * as LearnIntakeService from "./learn/LearnIntakeService.ts";
 import * as LearnLibraryService from "./learn/LearnLibraryService.ts";
 import * as LearnMapIds from "./learn/LearnMapIds.ts";
 import * as LearnMaterialService from "./learn/LearnMaterialService.ts";
+import * as LearnProfileService from "./learn/LearnProfileService.ts";
 import * as LearnSourceReader from "./learn/LearnSourceReader.ts";
 import * as LearnService from "./learn/LearnService.ts";
 import * as LearnObservationBroker from "./mcp/LearnObservationBroker.ts";
@@ -1152,6 +1153,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provideMerge(LearnGitHistory.layer),
       Layer.provideMerge(LearnMapIds.layer),
       Layer.provideMerge(LearnDraftService.layer.pipe(Layer.provide(LearnIntakeService.layer))),
+      Layer.provideMerge(LearnProfileService.layer),
       Layer.provideMerge(LearnMaterialService.layer),
       Layer.provideMerge(LearnService.layer),
       Layer.provide(PublicPage.layer),

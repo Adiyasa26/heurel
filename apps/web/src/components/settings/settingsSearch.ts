@@ -82,6 +82,7 @@ export interface SettingsSearchItem {
   readonly deleteOldToolCallsOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
   readonly learnAutoWriteNextChapterOnly?: boolean;
+  readonly learnProfileOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
   readonly secondary?: boolean;
   readonly requiresThreadAutoSettlement?: boolean;
@@ -101,6 +102,7 @@ export interface SettingsSearchAvailability {
   readonly hasDeleteOldToolCallsEnvironment?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
   readonly hasLearnAutoWriteNextChapterEnvironment?: boolean;
+  readonly hasLearnProfileEnvironment?: boolean;
   /** An environment without a provider allow-list, which hides text generators. */
   readonly hasTextGeneratorsEnvironment?: boolean;
   readonly hasPrimaryEnvironment?: boolean;
@@ -399,6 +401,15 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Glass opacity"),
     to: "/settings/appearance",
     searchTerms: [msg("transparent transparency solid menus dialogs composer")],
+  },
+  {
+    id: "learn-about-you",
+    title: msg("About you"),
+    to: "/settings/learn",
+    learnProfileOnly: true,
+    searchTerms: [
+      msg("learn profile about you background learning style goals share with ai tutors"),
+    ],
   },
   {
     id: "learn-auto-write-next-chapter",
@@ -2059,6 +2070,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
       (!item.learnAutoWriteNextChapterOnly ||
         availability.hasLearnAutoWriteNextChapterEnvironment === true) &&
+      (!item.learnProfileOnly || availability.hasLearnProfileEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true),
   );

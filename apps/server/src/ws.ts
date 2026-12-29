@@ -356,6 +356,7 @@ import * as FirecrawlLocal from "./webReader/FirecrawlLocal.ts";
 import * as LearnIntakeService from "./learn/LearnIntakeService.ts";
 import * as LearnLibraryService from "./learn/LearnLibraryService.ts";
 import * as LearnMapIds from "./learn/LearnMapIds.ts";
+import * as LearnProfileService from "./learn/LearnProfileService.ts";
 import * as LearnService from "./learn/LearnService.ts";
 import * as LearnObservationBroker from "./mcp/LearnObservationBroker.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
@@ -3521,6 +3522,7 @@ const layerWsRpc = (
         const learnConnected = yield* LearnConnectedCourses.LearnConnectedCourses;
         const firecrawlLocal = yield* FirecrawlLocal.FirecrawlLocal;
         const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
+        const learnProfile = yield* LearnProfileService.LearnProfileService;
         const learnObservationBroker = yield* LearnObservationBroker.LearnObservationBroker;
         const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
         const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
@@ -3903,6 +3905,9 @@ const layerWsRpc = (
             learnLibrary.deleteCourse(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnRegenerateTitle]: (input) =>
             learnLibrary.regenerateTitle(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnGetProfile]: () => learnProfile.getProfile,
+          [WS_METHODS.learnUpdateProfile]: (input) =>
+            learnProfile.updateProfile(input).pipe(Effect.mapError(toLearnRpcError)),
           [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: (input) =>
             threadManagement.stopWorkflow(input),
           [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: (input) =>
@@ -5504,6 +5509,7 @@ export const layer = Layer.unwrap(
     const learnConnected = yield* LearnConnectedCourses.LearnConnectedCourses;
     const firecrawlLocal = yield* FirecrawlLocal.FirecrawlLocal;
     const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
+    const learnProfile = yield* LearnProfileService.LearnProfileService;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
@@ -5565,7 +5571,12 @@ export const layer = Layer.unwrap(
                   Layer.succeed(LearnConnectedCourses.LearnConnectedCourses, learnConnected),
                   Layer.succeed(FirecrawlLocal.FirecrawlLocal, firecrawlLocal),
                   Layer.succeed(LearnLibraryService.LearnLibraryService, learnLibrary),
-                  LearnIntakeService.layer,
+                  Layer.succeed(LearnProfileService.LearnProfileService, learnProfile),
+                  LearnIntakeService.layer.pipe(
+                    Layer.provide(
+                      Layer.succeed(LearnProfileService.LearnProfileService, learnProfile),
+                    ),
+                  ),
                 ),
               ),
               Layer.provide(OtlpEndpointCheck.layer),

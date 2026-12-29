@@ -4,6 +4,7 @@ import {
 } from "@heurel/client-runtime/connection";
 import { AuthOrchestrationReadScope } from "@heurel/contracts/auth";
 import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { LearnRpcError, type LearnLearnerProfile } from "@heurel/contracts/learn";
 import { WS_METHODS } from "@heurel/contracts/rpc";
 import { DEFAULT_SERVER_SETTINGS } from "@heurel/contracts/settings";
 import type * as Context from "effect/Context";
@@ -443,5 +444,131 @@ describe("LearnSettingsPanel", () => {
     await userEvent.click(toggle);
     await expect.element(toggle).toBeChecked();
     expect(writes).toEqual([ENVIRONMENT_ID]);
+  });
+
+  it("saves, pauses, rejects likely secrets, and clears the About you learner profile", async () => {
+    using _env = await setup("Windows");
+
+    // Older server (no learnProfile capability): section is hidden.
+    {
+      using _fake = installFakeEnvironment([], {
+        capabilities: { learnChapterWriter: true },
+      });
+      appAtomRegistry.refresh(environmentSession.sessionStateAtom(ENVIRONMENT_ID));
+      await using app = await render(<ConnectedLearnSettings />, { router: "/settings/learn" });
+      await expect.element(page.getByRole("switch", { name: "Lesson sounds" })).toBeVisible();
+      expect(app.container.textContent).not.toContain("Share with AI tutors");
+    }
+
+    // Supporting server: full save, pause switch, secret guard error, and Clear all confirmation.
+    {
+      let savedProfile: LearnLearnerProfile = {
+        version: 1,
+        updatedAt: "2026-12-29T00:00:00.000Z",
+        background: "",
+        learningStyle: "",
+        goals: "",
+        includeInAi: true,
+      };
+      const updates: Array<Record<string, unknown>> = [];
+      let failNextToggle = false;
+      using _fake = installFakeEnvironment([], {
+        capabilities: { learnProfile: true },
+      });
+      appAtomRegistry.refresh(environmentSession.sessionStateAtom(ENVIRONMENT_ID));
+      using _getRpc = answerRpc(WS_METHODS.learnGetProfile, () => Effect.succeed(savedProfile));
+      using _updateRpc = answerRpc(WS_METHODS.learnUpdateProfile, (raw) => {
+        const input = raw as Omit<LearnLearnerProfile, "version" | "updatedAt">;
+        if (failNextToggle) {
+          failNextToggle = false;
+          return Effect.fail(
+            new LearnRpcError({
+              code: "unavailable",
+              message: "Could not save right now.",
+            }),
+          );
+        }
+        if (input.background.includes("sk-")) {
+          return Effect.fail(
+            new LearnRpcError({
+              code: "invalid_request",
+              message: "Likely secret",
+              profileProblem: "likely-secret",
+            }),
+          );
+        }
+        updates.push(input);
+        savedProfile = {
+          version: 1,
+          updatedAt: new Date(Date.parse(savedProfile.updatedAt) + 1_000).toISOString(),
+          ...input,
+        };
+        return Effect.succeed(savedProfile);
+      });
+
+      await using _app = await render(<ConnectedLearnSettings />, { router: "/settings/learn" });
+
+      await expect
+        .element(
+          page.getByText(
+            "Sent to your chosen AI provider when creating or tutoring courses. Leave blank if you prefer. Never saved in course folders or Git.",
+          ),
+        )
+        .toBeVisible();
+
+      const backgroundBox = page.getByLabelText("What you already know");
+      const styleBox = page.getByLabelText("How you like to learn");
+      const shareSwitch = page.getByRole("switch", { name: "Share with AI tutors" });
+      await expect.element(shareSwitch).toBeChecked();
+
+      await userEvent.fill(backgroundBox, "TypeScript and SQL");
+      await userEvent.fill(styleBox, "Examples first");
+      await userEvent.click(page.getByRole("button", { name: "Save" }));
+      await expect.element(page.getByText("Saved")).toBeVisible();
+      expect(updates).toEqual([
+        {
+          background: "TypeScript and SQL",
+          learningStyle: "Examples first",
+          goals: "",
+          includeInAi: true,
+        },
+      ]);
+
+      // Toggle Share with AI tutors: failed RPC keeps switch bound to real server state,
+      // and a successful toggle preserves unsaved text edits without submitting them.
+      await userEvent.fill(backgroundBox, "Unsaved draft text");
+      failNextToggle = true;
+      await userEvent.click(shareSwitch);
+      await expect.element(page.getByRole("alert")).toHaveTextContent("Could not save right now.");
+      await expect.element(shareSwitch).toBeChecked();
+      expect(savedProfile.includeInAi).toBe(true);
+
+      await userEvent.click(shareSwitch);
+      await expect.element(shareSwitch).not.toBeChecked();
+      await expect.element(backgroundBox).toHaveValue("Unsaved draft text");
+      expect(savedProfile.background).toBe("TypeScript and SQL");
+      expect(savedProfile.includeInAi).toBe(false);
+
+      // Secret rejection surfaces clear error without wiping form.
+      await userEvent.fill(backgroundBox, "sk-1234567890abcdef12345678");
+      await userEvent.click(page.getByRole("button", { name: "Save" }));
+      await expect
+        .element(page.getByRole("alert"))
+        .toHaveTextContent(
+          "This looks like it contains a password, token, or API key, so it was not saved. Remove any secrets and try again.",
+        );
+
+      // Clear all requires confirmation, then empties all fields.
+      await userEvent.click(page.getByRole("button", { name: "Clear all" }));
+      await expect.element(page.getByText("Clear your “About you” profile?")).toBeVisible();
+      await userEvent.click(
+        page.getByRole("alertdialog").getByRole("button", { name: "Clear all" }),
+      );
+      await expect.element(backgroundBox).toHaveValue("");
+      await expect.element(styleBox).toHaveValue("");
+      expect(savedProfile.background).toBe("");
+      expect(savedProfile.learningStyle).toBe("");
+      expect(savedProfile.goals).toBe("");
+    }
   });
 });

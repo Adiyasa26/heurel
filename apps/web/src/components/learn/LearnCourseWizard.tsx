@@ -13,6 +13,7 @@ import type {
   LearnUpdateDraftInput,
 } from "@heurel/contracts/learn";
 import type { ModelSelection } from "@heurel/contracts/modelSelection";
+import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
@@ -22,6 +23,7 @@ import {
   resolveProjectDefaultProviderModelSelection,
 } from "~/providerInstances";
 import type { LearnLibraryPermissions, LearnLibraryRpcClient } from "~/rpc/learn";
+import { useServerConfigs } from "~/state/entities";
 import { useEnvironmentProvidersIgnoringCheckedAt } from "~/state/environments";
 import { EMPTY_SERVER_PROVIDERS } from "~/state/server";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
@@ -147,6 +149,10 @@ export function LearnCourseWizard({
 }: Props) {
   const gt = useGT();
   const messages = useMessages();
+  const navigate = useNavigate();
+  const serverConfigs = useServerConfigs();
+  const supportsProfile =
+    serverConfigs.get(environmentId)?.environment.capabilities.learnProfile === true;
   const supportsMaterial = materialUpload && permissions.canChangeMaterial;
   const [editing, setEditing] = useState(false);
   const settings = useEnvironmentSettings(environmentId);
@@ -493,6 +499,16 @@ export function LearnCourseWizard({
       onSave={save}
       onGenerate={canGenerate ? () => void generate(draft, modelSelection) : null}
       onStatus={recovery ? () => setReturned(null) : null}
+      onEditAboutYou={
+        supportsProfile
+          ? () =>
+              void navigate({
+                to: "/settings/learn",
+                search: { machine: environmentId },
+                hash: "learn-about-you",
+              })
+          : undefined
+      }
     />
   );
 }

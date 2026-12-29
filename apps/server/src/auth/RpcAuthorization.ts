@@ -188,6 +188,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.learnConnectedCourses]: AuthFilesystemReadScope,
   [WS_METHODS.learnReadNode]: AuthFilesystemReadScope,
   [WS_METHODS.learnListResults]: AuthFilesystemReadScope,
+  [WS_METHODS.learnGetProfile]: AuthFilesystemReadScope,
   [WS_METHODS.learnListLibrary]: AuthOrchestrationReadScope,
   [WS_METHODS.learnGetDraft]: AuthOrchestrationReadScope,
   [WS_METHODS.learnSubscribeDrafts]: AuthOrchestrationReadScope,

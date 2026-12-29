@@ -141,6 +141,7 @@ import {
   buildGuideExercisePrompt,
   LEARN_SNAP_PROMPTS,
 } from "./learnTutor.logic";
+import { useLearnProfilePrompt } from "./useLearnProfilePrompt";
 import { useLearnTutor } from "./useLearnTutor";
 import { useLearnVersionDriftDeltaPack } from "./useLearnVersionDriftDeltaPack";
 import { captureLearnWindowSnapForCheck } from "./learnWindowSnap";
@@ -970,12 +971,14 @@ export function LearnPaneView({
     steps: nodeDoc?.steps,
   });
   const materials = useLearnCourseMaterials(environmentId, tree);
+  const learnerProfile = useLearnProfilePrompt(environmentId);
   const readLearnContext = nodeDoc
     ? () =>
         buildLearnContextRecord(nodeDoc, {
           quickHelp: quickHelp.active,
           deltaPack,
           hasMaterial: materials.hasMaterial,
+          learnerProfile,
         })
     : undefined;
   const askTutor = (request: {

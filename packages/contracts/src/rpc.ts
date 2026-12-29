@@ -614,6 +614,8 @@ import {
   LearnUpdateConnectedCourseInput,
   LearnRecordCourseOpenedInput,
   LearnDeleteCourseInput,
+  LearnLearnerProfile,
+  LearnUpdateProfileInput,
   LearnRegenerateTitleInput,
   LearnRegenerateTitleResult,
   LearnRenameCourseInput,
@@ -950,6 +952,8 @@ export const WS_METHODS = {
   learnRenameCourse: "learn.renameCourse",
   learnDeleteCourse: "learn.deleteCourse",
   learnRegenerateTitle: "learn.regenerateTitle",
+  learnGetProfile: "learn.getProfile",
+  learnUpdateProfile: "learn.updateProfile",
 
   sourceControlLookupRepository: "sourceControl.lookupRepository",
   sourceControlCloneRepository: "sourceControl.cloneRepository",
@@ -2250,6 +2254,18 @@ const WsLearnRegenerateTitleRpc = Rpc.make(WS_METHODS.learnRegenerateTitle, {
   error: LearnRpcFailure,
 });
 
+const WsLearnGetProfileRpc = Rpc.make(WS_METHODS.learnGetProfile, {
+  payload: Schema.Struct({}),
+  success: LearnLearnerProfile,
+  error: LearnRpcFailure,
+});
+
+const WsLearnUpdateProfileRpc = Rpc.make(WS_METHODS.learnUpdateProfile, {
+  payload: LearnUpdateProfileInput,
+  success: LearnLearnerProfile,
+  error: LearnRpcFailure,
+});
+
 const IssueTrackerRpcError = Schema.Union([
   IssueTrackerConnectionError,
   EnvironmentAuthorizationError,
@@ -3409,6 +3425,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnRenameCourseRpc,
   WsLearnDeleteCourseRpc,
   WsLearnRegenerateTitleRpc,
+  WsLearnGetProfileRpc,
+  WsLearnUpdateProfileRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,

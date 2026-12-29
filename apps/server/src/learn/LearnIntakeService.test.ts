@@ -18,6 +18,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { toLearnRpcError } from "./LearnErrors.ts";
 import * as LearnIntakeService from "./LearnIntakeService.ts";
+import * as LearnProfileService from "./LearnProfileService.ts";
 
 const VALID_HTML = `<!doctype html>
 <html>
@@ -38,8 +39,21 @@ const makeLayer = (
     instanceId: ProviderInstanceId.make("claudeAgent"),
     model: "claude-haiku-4-5",
   },
+  profile: LearnProfileService.LearnProfileService["Service"] = {
+    getProfile: Effect.succeed({
+      version: 1,
+      updatedAt: "1970-01-01T00:00:00.000Z",
+      background: "",
+      learningStyle: "",
+      goals: "",
+      includeInAi: true,
+    }),
+    updateProfile: () => Effect.die("unused"),
+    formatForPrompt: () => Effect.undefined,
+  },
 ) =>
   LearnIntakeService.layer.pipe(
+    Layer.provideMerge(Layer.succeed(LearnProfileService.LearnProfileService, profile)),
     Layer.provideMerge(Layer.succeed(TextGeneration.TextGeneration, textGeneration)),
     Layer.provideMerge(
       ServerSettings.layerTest({
@@ -365,5 +379,64 @@ describe("LearnIntakeService", () => {
       const crashed = yield* planWith(fromRunner("Test", () => Effect.die(new Error("bug"))));
       expect(crashed.wizard.source).toBe("fallback");
     }),
+  );
+
+  it.effect(
+    "injects learnerProfile into planWizard and planIntake when enabled and omits it when off",
+    () =>
+      Effect.gen(function* () {
+        const prompts: string[] = [];
+        const textGen = fromRunner("Test", (request) => {
+          prompts.push(request.prompt);
+          if (request.operation === "generateLearnWizard") {
+            return Effect.succeed({
+              extractedBrief: { title: "Rust CLI" },
+              steps: [],
+              tool: null,
+            } as never);
+          }
+          return Effect.succeed({
+            title: "Rust CLI",
+            questions: [],
+            activity: { title: "Parse flags", description: "Parse one CLI flag." },
+          } as never);
+        });
+
+        const formatted = "<learner_profile>\nBackground: Senior Go dev\n</learner_profile>";
+        const enabledProfile: LearnProfileService.LearnProfileService["Service"] = {
+          getProfile: Effect.die("unused"),
+          updateProfile: () => Effect.die("unused"),
+          formatForPrompt: () => Effect.succeed(formatted),
+        };
+
+        yield* LearnIntakeService.LearnIntakeService.pipe(
+          Effect.flatMap((service) =>
+            Effect.all([
+              service.planWizard({ topic: "Rust CLI" }),
+              service.planIntake({ goal: "Rust CLI" }),
+            ]),
+          ),
+          Effect.provide(makeLayer(textGen, undefined, enabledProfile)),
+        );
+        expect(prompts).toHaveLength(2);
+        expect(prompts[0]).toContain("<learner_profile>");
+        expect(prompts[0]).toContain("Background: Senior Go dev");
+        expect(prompts[1]).toContain("<learner_profile>");
+        expect(prompts[1]).toContain("Background: Senior Go dev");
+
+        prompts.length = 0;
+        yield* LearnIntakeService.LearnIntakeService.pipe(
+          Effect.flatMap((service) =>
+            Effect.all([
+              service.planWizard({ topic: "Rust CLI" }),
+              service.planIntake({ goal: "Rust CLI" }),
+            ]),
+          ),
+          Effect.provide(makeLayer(textGen)),
+        );
+        expect(prompts).toHaveLength(2);
+        expect(prompts[0]).not.toContain("<learner_profile>");
+        expect(prompts[1]).not.toContain("<learner_profile>");
+      }),
   );
 });

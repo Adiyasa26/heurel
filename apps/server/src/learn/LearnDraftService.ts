@@ -43,6 +43,7 @@ import {
   learnDraftMaterials,
   learnMaterialKey,
 } from "@heurel/shared/learnMaterials";
+import { LEARN_PROFILE_GENERATION_MAX_CHARS } from "@heurel/shared/learnProfile";
 import { latestRootProviderFailure } from "@heurel/shared/orchestrationV2ThreadError";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -77,6 +78,7 @@ import * as LearnDraftRepository from "./LearnDraftRepository.ts";
 import * as LearnIntakeService from "./LearnIntakeService.ts";
 import * as LearnMaterialService from "./LearnMaterialService.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
+import * as LearnProfileService from "./LearnProfileService.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import * as LearnService from "./LearnService.ts";
 import * as LearnShelfRepository from "./LearnShelfRepository.ts";
@@ -170,6 +172,7 @@ const make = Effect.gen(function* () {
   const overlay = yield* LearnOverlayService.LearnOverlayService;
   const learn = yield* LearnService.LearnService;
   const intake = yield* LearnIntakeService.LearnIntakeService;
+  const learnProfile = yield* LearnProfileService.LearnProfileService;
   const materials = yield* LearnMaterialService.LearnMaterialService;
   const chats = yield* LearnChats.LearnChats;
   const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
@@ -862,12 +865,16 @@ const make = Effect.gen(function* () {
                   authoringThreadId: attempt.threadId,
                   at: startedAt,
                 });
+                const learnerProfile = yield* learnProfile.formatForPrompt(
+                  LEARN_PROFILE_GENERATION_MAX_CHARS,
+                );
                 const turn = buildGenerateCourseTurn({
                   ...spec,
                   workspaceRoot: destination.workspaceRoot,
                   briefId: attemptId,
                   isRetry: draft.destination !== undefined,
                   hasMaterial: learnMaterialKey(draft) !== undefined,
+                  ...(learnerProfile === undefined ? {} : { learnerProfile }),
                 });
                 yield* threadLaunch.launch({
                   commandId: attempt.commandId,

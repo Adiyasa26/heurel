@@ -156,6 +156,7 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
       "web-pages-limit",
       "web-address-too-long",
       "web-page-secret",
+      "likely-secret",
     ]),
     nodeSlug: Schema.optional(Schema.String),
     cause: Schema.optional(Schema.Defect()),
@@ -223,6 +224,8 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
         return "This address, or the one it leads to, is too long to be opened.";
       case "web-page-secret":
         return "This page may contain a password or key, so its text is not shown.";
+      case "likely-secret":
+        return "Your profile text looks like it contains a password, token, or API key, so it was not saved. Remove any secrets and try again.";
     }
   }
 }
@@ -636,5 +639,8 @@ export const toLearnRpcError = (error: LearnError) => {
       ? { draftProblem: error.reason }
       : {}),
     ...(error._tag === "LearnChapterWriteConflictError" ? { chapterProblem: error.reason } : {}),
+    ...(error._tag === "LearnInvalidRequestError" && error.reason === "likely-secret"
+      ? { profileProblem: "likely-secret" as const }
+      : {}),
   });
 };

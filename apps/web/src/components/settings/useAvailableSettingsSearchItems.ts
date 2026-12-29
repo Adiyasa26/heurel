@@ -63,6 +63,12 @@ export function useAvailableSettingsSearchItems() {
         environment.connection.phase === "connected" &&
         environment.serverConfig?.environment.capabilities.learnAutoWriteNextChapter === true,
     ) === true;
+  const hasLearnProfileEnvironment =
+    environments.some(
+      (environment) =>
+        environment.connection.phase === "connected" &&
+        environment.serverConfig?.environment.capabilities.learnProfile === true,
+    ) === true;
   const hasTextGeneratorsEnvironment =
     environments.some(
       (environment) =>
@@ -104,6 +110,7 @@ export function useAvailableSettingsSearchItems() {
     hasDeleteOldToolCallsEnvironment,
     hasAgentFeedbackEnvironment,
     hasLearnAutoWriteNextChapterEnvironment,
+    hasLearnProfileEnvironment,
     hasTextGeneratorsEnvironment,
     hasPrimaryEnvironment: primaryEnvironmentId !== null,
     hasSecretProvidersEnvironment,

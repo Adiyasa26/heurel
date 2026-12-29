@@ -225,6 +225,7 @@
     "./turnFoldReplies": "./src/turnFoldReplies.ts",
     "./learnAuthoring": "./src/learnAuthoring.ts",
     "./learnContext": "./src/learnContext.ts",
+    "./learnProfile": "./src/learnProfile.ts",
     "./learnMaterials": "./src/learnMaterials.ts",
     "./pageAddress": "./src/pageAddress.ts",
     "./learnPlanning": "./src/learnPlanning.ts",

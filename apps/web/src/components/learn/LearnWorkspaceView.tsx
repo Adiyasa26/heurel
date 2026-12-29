@@ -195,6 +195,7 @@ import {
 import { LearnHandsOnPreview } from "./notch/LearnHandsOnPreview";
 import { captureLearnWindowSnapForCheck } from "./learnWindowSnap";
 import { useLearnTerminal } from "./useLearnTerminal";
+import { useLearnProfilePrompt } from "./useLearnProfilePrompt";
 import { useLearnTutor } from "./useLearnTutor";
 import { useLearnVersionDriftDeltaPack } from "./useLearnVersionDriftDeltaPack";
 
@@ -1187,12 +1188,14 @@ export function LearnWorkspaceView({
   });
   const files = liveLearnFiles(openFiles, environmentId, materials.courseUid, materials.list);
   const activeFile = files.find((file) => file.key === shownFile) ?? null;
+  const learnerProfile = useLearnProfilePrompt(environmentId);
   const readLearnContext = nodeDoc
     ? () =>
         buildLearnContextRecord(nodeDoc, {
           quickHelp: quickHelp.active,
           deltaPack,
           hasMaterial: materials.hasMaterial,
+          learnerProfile,
         })
     : undefined;
   const askTutor = (request: { readonly prompt: string; readonly titleSeed: string }) => {

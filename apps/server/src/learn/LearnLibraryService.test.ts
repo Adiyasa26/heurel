@@ -34,6 +34,7 @@ import * as FirecrawlLocal from "../webReader/FirecrawlLocal.ts";
 import * as LearnDraftService from "./LearnDraftService.ts";
 import * as LearnIntakeService from "./LearnIntakeService.ts";
 import * as LearnLibraryService from "./LearnLibraryService.ts";
+import * as LearnProfileService from "./LearnProfileService.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import * as LearnMapIds from "./LearnMapIds.ts";
 import * as LearnService from "./LearnService.ts";
@@ -184,6 +185,7 @@ const makeHarness = (baseDir: string, options: HarnessOptions = {}) => {
     LearnRegistryRepository.layer,
     LearnMapIds.layer,
   ).pipe(
+    Layer.provideMerge(LearnProfileService.layer),
     Layer.provideMerge(LearnService.layer),
     Layer.provide(PublicPage.layer),
     Layer.provide(FirecrawlLocal.layer.pipe(Layer.provide(FetchHttpClient.layer))),

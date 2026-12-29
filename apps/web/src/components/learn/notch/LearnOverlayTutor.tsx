@@ -8,6 +8,7 @@ import { Spinner } from "~/components/ui/spinner";
 
 import { LearnLookBeaconActions } from "../LearnLookBeaconActions";
 import { LearnQuickHelpContext } from "../learnQuickHelpStore";
+import { useLearnProfilePrompt } from "../useLearnProfilePrompt";
 import { useLearnTutor } from "../useLearnTutor";
 import { useLearnVersionDriftDeltaPack } from "../useLearnVersionDriftDeltaPack";
 import type { LearnHandsOnSessionView } from "./LearnHandsOnParts";
@@ -41,6 +42,7 @@ export function LearnOverlayTutor({
     target: node?.target ?? tree?.target,
     steps: node?.steps,
   });
+  const learnerProfile = useLearnProfilePrompt(environmentId);
 
   if (environmentId === null || projectId === null) {
     return (
@@ -71,6 +73,7 @@ export function LearnOverlayTutor({
                     buildLearnContextRecord(node, {
                       quickHelp: quickHelp?.active === true,
                       deltaPack,
+                      learnerProfile,
                     })
                 : undefined
             }

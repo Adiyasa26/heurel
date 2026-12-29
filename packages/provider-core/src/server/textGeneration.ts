@@ -133,6 +133,7 @@ export interface LearnIntakeGenerationInput {
   cwd: string;
   goal: string;
   background?: string | undefined;
+  learnerProfile?: string | undefined;
   history?: ReadonlyArray<LearnIntakeHistoryTurn> | undefined;
   intent?: LearnIntakeIntent | undefined;
   modelSelection: ModelSelection;
@@ -159,6 +160,8 @@ export interface LearnWizardGenerationInput {
   topic: string;
   /** Text of the learner's own files and courses. */
   references?: string | undefined;
+  /** Private learner profile block (`<learner_profile>`), omitted when empty or off. */
+  learnerProfile?: string | undefined;
   /** What the learner answered before they changed that material. */
   answered?: ReadonlyArray<LearnWizardGivenAnswer> | undefined;
   modelSelection: ModelSelection;

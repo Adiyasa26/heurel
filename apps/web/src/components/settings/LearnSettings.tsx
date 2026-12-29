@@ -17,6 +17,7 @@ import {
   setLearnShortcutOverride,
 } from "../learn/learnShortcuts";
 import { setLearnSoundsEnabled } from "../learn/learnRewards";
+import { LearnAboutYouSettings } from "./LearnAboutYouSettings";
 import { WebPageReaderSettings } from "./WebPageReaderSettings";
 import { LearnOverlaySettingsControls } from "../learn/notch/LearnOverlaySettingsControls";
 import { Button } from "../ui/button";
@@ -392,6 +393,7 @@ export function LearnSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      <LearnAboutYouSettings />
       <SettingsSection id="learn-lessons-section" title={gt`Lessons`}>
         <AutoWriteNextChapterRow />
         <SettingsRow

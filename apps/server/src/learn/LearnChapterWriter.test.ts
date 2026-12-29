@@ -57,6 +57,7 @@ import * as LearnLibraryService from "./LearnLibraryService.ts";
 import * as LearnMapIds from "./LearnMapIds.ts";
 import * as LearnMaterialService from "./LearnMaterialService.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
+import * as LearnProfileService from "./LearnProfileService.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import * as LearnService from "./LearnService.ts";
 
@@ -180,6 +181,7 @@ interface LaunchRecord {
   readonly runtimeMode: string;
   readonly title: string;
   readonly message: string;
+  readonly contextBrief: string;
 }
 
 const makeHarness = (
@@ -269,7 +271,12 @@ const makeHarness = (
       readonly title: string;
       readonly modelSelection: ModelSelection;
       readonly runtimeMode: string;
-      readonly initialMessage?: { readonly text: string };
+      readonly initialMessage?: {
+        readonly text: string;
+        readonly context?: {
+          readonly records?: ReadonlyArray<{ readonly brief?: string }>;
+        };
+      };
       readonly beforeClaim?: () => Effect.Effect<boolean>;
     }) =>
       Effect.gen(function* () {
@@ -305,6 +312,7 @@ const makeHarness = (
           runtimeMode: input.runtimeMode,
           title: input.title,
           message: input.initialMessage?.text ?? "",
+          contextBrief: input.initialMessage?.context?.records?.[0]?.brief ?? "",
         };
         launches.push(record);
         if (options.onLaunchRecorded !== undefined) {
@@ -412,6 +420,7 @@ const makeHarness = (
     LearnOverlayService.layer,
   ).pipe(
     Layer.provideMerge(options.historyLayer ?? LearnGitHistory.layer),
+    Layer.provideMerge(LearnProfileService.layer),
     Layer.provideMerge(LearnMaterialService.layer),
     Layer.provideMerge(LearnService.layer),
     Layer.provideMerge(LearnRegistryRepository.layer),
@@ -579,6 +588,69 @@ describe("LearnChapterWriter", () => {
             expect(stopResult.writing).toBeUndefined();
             const after = (yield* registry.list).find((item) => item.courseUid === "uid-partial");
             expect(after?.writing).toBeUndefined();
+          }).pipe(Effect.provide(harness.layer));
+        }),
+      ),
+  );
+
+  it.effect(
+    "includes the learner profile in the staged chapter brief when sharing is on, and omits it when off",
+    () =>
+      withBaseDir((baseDir) =>
+        Effect.gen(function* () {
+          const harness = makeHarness(baseDir);
+          const firstCourseRoot = `${baseDir}/learn/ts-profile-on`;
+          writeStagedCourse(firstCourseRoot, {
+            courseUid: "uid-profile-on",
+            courseId: "ts-profile-on",
+          });
+          harness.projects.set(ProjectId.make("proj-profile-on"), firstCourseRoot);
+
+          const secondCourseRoot = `${baseDir}/learn/ts-profile-off`;
+          writeStagedCourse(secondCourseRoot, {
+            courseUid: "uid-profile-off",
+            courseId: "ts-profile-off",
+          });
+          harness.projects.set(ProjectId.make("proj-profile-off"), secondCourseRoot);
+
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const profiles = yield* LearnProfileService.LearnProfileService;
+            const stage = "continue:fn-intro,fn-types";
+
+            yield* profiles.updateProfile({
+              background: "Experienced Python developer",
+              learningStyle: "Hands-on exercises first",
+              goals: "Master TypeScript generics",
+              includeInAi: true,
+            });
+            const first = yield* writer.start({
+              workspaceRoot: firstCourseRoot,
+              courseUid: "uid-profile-on",
+              stage,
+            });
+            expect(first._tag).toBe("Started");
+            expect(harness.launches).toHaveLength(1);
+            expect(harness.launches[0]!.contextBrief).toContain("<learner_profile>");
+            expect(harness.launches[0]!.contextBrief).toContain(
+              "Background: Experienced Python developer",
+            );
+
+            yield* profiles.updateProfile({
+              background: "Experienced Python developer",
+              learningStyle: "Hands-on exercises first",
+              goals: "Master TypeScript generics",
+              includeInAi: false,
+            });
+            const second = yield* writer.start({
+              workspaceRoot: secondCourseRoot,
+              courseUid: "uid-profile-off",
+              stage,
+            });
+            expect(second._tag).toBe("Started");
+            expect(harness.launches).toHaveLength(2);
+            expect(harness.launches[1]!.contextBrief).not.toContain("<learner_profile>");
+            expect(harness.launches[1]!.contextBrief).not.toContain("Experienced Python developer");
           }).pipe(Effect.provide(harness.layer));
         }),
       ),
