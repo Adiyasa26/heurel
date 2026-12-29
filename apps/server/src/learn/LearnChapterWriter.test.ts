@@ -12,6 +12,7 @@ import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import type { ServerProvider } from "@heurel/contracts/server";
 import { DEFAULT_SERVER_SETTINGS, type ProjectSettingsOverrides } from "@heurel/contracts/settings";
 import type { ProviderInstance } from "@heurel/provider-core/server/driver";
+import { applyUsageLimitsUpdate } from "@heurel/provider-core/server/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -2437,6 +2438,59 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             expect(saved?.writing).toBeUndefined();
           }).pipe(Effect.provide(pickHarness.layer));
 
+          // H4 (Round 3): folder swap DURING tutor selection aborts at final disk UID revalidation.
+          const rootMidSwap = `${baseDir}/courses/mid-swap`;
+          const rootMidSwapB = `${baseDir}/courses/mid-swap-b`;
+          const rootMidSwapOld = `${baseDir}/courses/mid-swap-old`;
+          writeThreeChapterCourse(rootMidSwap, {
+            courseUid: "uid-mid-swap-a",
+            courseId: "mid-swap-a",
+          });
+          writeThreeChapterCourse(rootMidSwapB, {
+            courseUid: "uid-mid-swap-b",
+            courseId: "mid-swap-b",
+          });
+          const midPickEntered = yield* Deferred.make<void>();
+          const midPickRelease = yield* Deferred.make<void>();
+          let midPickCount = 0;
+          const midSwapHarness = makeHarness(baseDir, {
+            autoWriteNextChapter: true,
+            beforeGetInstance: () =>
+              Effect.gen(function* () {
+                midPickCount += 1;
+                if (midPickCount === 3) {
+                  yield* Deferred.succeed(midPickEntered, undefined);
+                  yield* Deferred.await(midPickRelease);
+                }
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+
+            yield* learn.markRead({ workspaceRoot: rootMidSwap, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootMidSwap,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            const sweepFiber = yield* writer.sweepAutoWrite.pipe(Effect.forkChild);
+            yield* Deferred.await(midPickEntered);
+
+            // Swap the folder to Course B while `startInternal` is mid-flight in tutor selection!
+            NodeFS.renameSync(rootMidSwap, rootMidSwapOld);
+            NodeFS.renameSync(rootMidSwapB, rootMidSwap);
+            yield* Deferred.succeed(midPickRelease, undefined);
+            yield* Fiber.join(sweepFiber);
+            expect(midSwapHarness.launches).toHaveLength(0);
+          }).pipe(Effect.provide(midSwapHarness.layer));
+
           // H3 (Round 2): saved result in Course A at `/folder` cannot authorize Course B if B replaces `/folder`.
           const rootSwap = `${baseDir}/courses/swap-folder`;
           const rootSwapB = `${baseDir}/courses/swap-folder-b`;
@@ -2582,7 +2636,39 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             yield* writer.sweepAutoWrite;
             expect(harness2.launches).toHaveLength(0);
 
-            // Newer authoritative usage snapshot checked AFTER 09:30 confirms available capacity -> clears stale hold!
+            // A sparse token tick (`applyUsageLimitsUpdate`) bumps merged `checkedAt` past 09:30
+            // without a full probe -> must NOT clear the genuine chat-derived limit (R3 M2)!
+            claudeWithRefresh.usageLimits = applyUsageLimitsUpdate({
+              previous: {
+                checkedAt: "2026-12-28T09:00:00.000Z",
+                windows: [
+                  {
+                    id: "five_hour",
+                    kind: "session",
+                    label: "5-hour",
+                    usedPercent: 80,
+                    resetsAt: "2026-12-28T15:00:00.000Z",
+                  },
+                ],
+              },
+              update: {
+                windows: [
+                  {
+                    id: "five_hour",
+                    kind: "session",
+                    label: "5-hour",
+                    usedPercent: 85,
+                    resetsAt: "2026-12-28T15:00:00.000Z",
+                  },
+                ],
+              },
+              checkedAt: "2026-12-28T10:00:02.000Z",
+            });
+            yield* writer.notifyProviderUsageChanged;
+            yield* writer.sweepAutoWrite;
+            expect(harness2.launches).toHaveLength(0);
+
+            // Newer full authoritative probe checked AFTER 09:30 confirms available capacity -> clears stale hold!
             claudeWithRefresh.usageLimits = {
               checkedAt: "2026-12-28T10:00:05.000Z",
               windows: [
@@ -2632,6 +2718,257 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             yield* writer.follow(threadId);
             expect(harness2.chats.chat(threadId).limitRecovery?.autoResume).toBe(false);
           }).pipe(Effect.provide(harness2.layer));
+        }),
+      ),
+  );
+
+  it.effect(
+    "drops stale sweep epochs across off/on cycles, isolates epoch-scoped Git-save waiters, and propagates first-save courseUid (R3 H2, M1, M3)",
+    () =>
+      withBaseDir((baseDir) =>
+        Effect.gen(function* () {
+          // R3 H2: Course A and Course B both enter `toCheck` in one sweep; block Course A inside
+          // tutor selection, toggle OFF then ON, release A -> NEITHER A nor B launches!
+          const rootEpochA = `${baseDir}/courses/epoch-a`;
+          const rootEpochB = `${baseDir}/courses/epoch-b`;
+          writeThreeChapterCourse(rootEpochA, { courseUid: "uid-epoch-a", courseId: "epoch-a" });
+          writeThreeChapterCourse(rootEpochB, { courseUid: "uid-epoch-b", courseId: "epoch-b" });
+          const epochPickEntered = yield* Deferred.make<void>();
+          const epochPickRelease = yield* Deferred.make<void>();
+          let epochPickCount = 0;
+          const epochHarness = makeHarness(baseDir, {
+            autoWriteNextChapter: true,
+            beforeGetInstance: () =>
+              Effect.gen(function* () {
+                epochPickCount += 1;
+                if (epochPickCount === 3) {
+                  yield* Deferred.succeed(epochPickEntered, undefined);
+                  yield* Deferred.await(epochPickRelease);
+                }
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            const settings = yield* ServerSettings.ServerSettingsService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+
+            for (const root of [rootEpochA, rootEpochB]) {
+              yield* learn.markRead({ workspaceRoot: root, nodeSlug: "v1" });
+              yield* learn.recordExternalCheck({
+                workspaceRoot: root,
+                nodeSlug: "v3",
+                passed: true,
+                summary: "Passed",
+                verifier: "quiz",
+                score: 1,
+              });
+            }
+            yield* TestClock.adjust("6 seconds");
+            const sweepFiber = yield* writer.sweepAutoWrite.pipe(Effect.forkChild);
+            yield* Deferred.await(epochPickEntered);
+
+            // Toggle OFF then immediately back ON while A is blocked and B is still waiting in `toCheck`.
+            yield* settings.updateSettings({ autoWriteNextChapter: false });
+            yield* Effect.yieldNow;
+            yield* settings.updateSettings({ autoWriteNextChapter: true });
+            yield* Effect.yieldNow;
+
+            yield* Deferred.succeed(epochPickRelease, undefined);
+            yield* Fiber.join(sweepFiber);
+            expect(epochHarness.launches).toHaveLength(0);
+          }).pipe(Effect.provide(epochHarness.layer));
+
+          // R3 M1: Old Git-save waiter from epoch 0 must NOT swallow a new qualifying save after off/on.
+          const rootWaiter = `${baseDir}/courses/waiter-epoch`;
+          writeThreeChapterCourse(rootWaiter, { courseUid: "uid-waiter", courseId: "waiter" });
+          const firstWaitEntered = yield* Deferred.make<void>();
+          const secondWaitEntered = yield* Deferred.make<void>();
+          const releaseWait = yield* Deferred.make<void>();
+          let savePending = true;
+          let waitCalls = 0;
+          const waiterHistory = Layer.succeed(LearnGitHistory.LearnGitHistory, {
+            coursesRoot: `${baseDir}/courses`,
+            initCourse: () => Effect.void,
+            commitChanges: () => Effect.succeed({ _tag: "Clean" as const }),
+            commitInBackground: () => Effect.void,
+            whenSaved: () =>
+              savePending
+                ? Effect.gen(function* () {
+                    waitCalls += 1;
+                    if (waitCalls === 1) yield* Deferred.succeed(firstWaitEntered, undefined);
+                    if (waitCalls === 2) yield* Deferred.succeed(secondWaitEntered, undefined);
+                    yield* Deferred.await(releaseWait);
+                  })
+                : Effect.void,
+            hasPendingSave: () => Effect.succeed(savePending),
+            finishSaves: Effect.void,
+          });
+          const waiterHarness = makeHarness(baseDir, {
+            autoWriteNextChapter: true,
+            historyLayer: waiterHistory,
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            const settings = yield* ServerSettings.ServerSettingsService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+
+            // Epoch 0 qualifying save registers waiter 1 on the blocked Git save.
+            yield* learn.markRead({ workspaceRoot: rootWaiter, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootWaiter,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            yield* Deferred.await(firstWaitEntered);
+
+            // Switch OFF then ON while Git save is STILL blocked, and save a new qualifying result.
+            yield* settings.updateSettings({ autoWriteNextChapter: false });
+            yield* Effect.yieldNow;
+            yield* settings.updateSettings({ autoWriteNextChapter: true });
+            yield* Effect.yieldNow;
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootWaiter,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed again",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            yield* Deferred.await(secondWaitEntered);
+
+            // Release the Git save -> waiter 1 ignores expired epoch 0, waiter 2 re-queues epoch 1 and launches!
+            savePending = false;
+            yield* Deferred.succeed(releaseWait, undefined);
+            yield* Effect.yieldNow;
+            yield* writer.sweepAutoWrite;
+            expect(waiterHarness.launches).toHaveLength(1);
+            expect(waiterHarness.launches[0]!.title).toBe("Write chapter: Functions");
+          }).pipe(Effect.provide(waiterHarness.layer));
+
+          // R3 M3: Directly opened unregistered course with no pre-existing identity.json gets its
+          // UID allocated on the very first qualifying save and still triggers automatic writing.
+          const firstUidBaseDir = `${baseDir}/first-uid-env`;
+          const rootFirstUid = `${firstUidBaseDir}/courses/first-uid`;
+          NodeFS.mkdirSync(`${rootFirstUid}/course/nodes/q1`, { recursive: true });
+          NodeFS.mkdirSync(`${rootFirstUid}/course/nodes/a2`, { recursive: true });
+          NodeFS.writeFileSync(
+            `${rootFirstUid}/course/tree.json`,
+            JSON.stringify({
+              version: 1,
+              title: "Course first-uid",
+              goal: "First save allocates UID",
+              clusters: [
+                { id: "c1", title: "Basics", color: "blue" },
+                { id: "c2", title: "Next", color: "amber" },
+              ],
+              nodes: [
+                {
+                  slug: "q1",
+                  title: "Basics Quiz",
+                  kind: "quiz",
+                  cognitiveType: "concept",
+                  cluster: "c1",
+                  prerequisites: [],
+                },
+                {
+                  slug: "a2",
+                  title: "Basics Note",
+                  kind: "article",
+                  cognitiveType: "concept",
+                  cluster: "c1",
+                  prerequisites: ["q1"],
+                },
+                {
+                  slug: "n1",
+                  title: "Next Intro",
+                  kind: "article",
+                  cluster: "c2",
+                  prerequisites: ["q1"],
+                },
+              ],
+            }),
+          );
+          NodeFS.writeFileSync(
+            `${rootFirstUid}/course/nodes/q1/material.md`,
+            `---\n${JSON.stringify(
+              {
+                title: "Basics Quiz",
+                kind: "quiz",
+                quiz: {
+                  passThreshold: 0.7,
+                  questions: [
+                    {
+                      id: "q1",
+                      kind: "single-choice",
+                      prompt: "1+1?",
+                      options: ["2", "3"],
+                      correctIndices: [0],
+                      explanation: "2",
+                    },
+                    {
+                      id: "q2",
+                      kind: "single-choice",
+                      prompt: "2+2?",
+                      options: ["4", "5"],
+                      correctIndices: [0],
+                      explanation: "4",
+                    },
+                    {
+                      id: "q3",
+                      kind: "single-choice",
+                      prompt: "3+3?",
+                      options: ["6", "7"],
+                      correctIndices: [0],
+                      explanation: "6",
+                    },
+                  ],
+                },
+              },
+              null,
+              2,
+            )}\n---\n\n# Basics Quiz\n`,
+          );
+          NodeFS.writeFileSync(
+            `${rootFirstUid}/course/nodes/a2/material.md`,
+            `---\n{"title":"Basics Note","kind":"article"}\n---\n\n# Basics Note\n\nLesson body for Basics Note.\n`,
+          );
+          expect(NodeFS.existsSync(`${rootFirstUid}/.heurel-learn/identity.json`)).toBe(false);
+          const firstUidHarness = makeHarness(firstUidBaseDir, { autoWriteNextChapter: true });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+
+            // Very first save on this unregistered course allocates `courseUid` inside `LearnCourseResults.save`
+            // and qualifies Chapter 1 (1/2 = 50% + quiz) in one step.
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootFirstUid,
+              nodeSlug: "q1",
+              passed: true,
+              summary: "Passed first quiz",
+              verifier: "quiz",
+              score: 1,
+            });
+            expect(NodeFS.existsSync(`${rootFirstUid}/.heurel-learn/identity.json`)).toBe(true);
+            const firstTree = yield* learn.getTree({ workspaceRoot: rootFirstUid });
+            expect(firstTree.courseUid).toBeDefined();
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(firstUidHarness.launches).toHaveLength(1);
+            expect(firstUidHarness.launches[0]!.title).toBe("Write chapter: Next");
+          }).pipe(Effect.provide(firstUidHarness.layer));
         }),
       ),
   );

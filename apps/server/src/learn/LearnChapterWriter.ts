@@ -15,6 +15,7 @@ import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import type { OrchestrationV2Run } from "@heurel/contracts/orchestrationV2";
 import { DEFAULT_RUNTIME_MODE } from "@heurel/contracts/providerPolicy";
 import type { ServerSettings as ServerSettingsValue } from "@heurel/contracts/settings";
+import { usageProbeTime, usageReports } from "@heurel/provider-core/server/usageLimits";
 import { formatComposerContextReference } from "@heurel/shared/composerContextReferences";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
 import {
@@ -88,6 +89,7 @@ interface PendingAutoCheck {
   readonly courseUid: string;
   readonly workspaceRoot: string;
   readonly dueAtMs: number;
+  readonly epoch: number;
 }
 
 interface WaitingAutoWriteRecord {
@@ -95,6 +97,7 @@ interface WaitingAutoWriteRecord {
   readonly workspaceRoot: string;
   readonly autoWrite: LearnAutoWriteWaiting;
   readonly retryAtMs: number | null;
+  readonly epoch: number;
 }
 
 /** True while a chapter write is still open (working or paused) and has not ended or moved. */
@@ -233,6 +236,7 @@ const make = Effect.gen(function* () {
   const setWaitingAutoWrite = Effect.fn("LearnChapterWriter.setWaitingAutoWrite")(function* (
     entry: WaitingAutoWriteRecord,
   ) {
+    if (entry.epoch !== autoWriteEpoch) return;
     const previous = waitingAutoWrite.get(entry.courseUid);
     waitingAutoWrite.set(entry.courseUid, entry);
     if (
@@ -1164,6 +1168,7 @@ const make = Effect.gen(function* () {
                 workspaceRoot: workspace.root,
                 autoWrite: { limitUntil: knownLimit.limitUntil },
                 retryAtMs: knownLimit.retryAtMs,
+                epoch: options.autoWriteEpoch ?? autoWriteEpoch,
               });
               return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
             }
@@ -1192,6 +1197,29 @@ const make = Effect.gen(function* () {
             return { _tag: "Done", result: { _tag: "Stale" } } as const;
           }
 
+          // Revalidate disk identity immediately before reserving an automatic writer so a folder
+          // swap during tutor selection or project creation can never launch on a replacement course.
+          if (options?.startedBy === "heurel") {
+            const latestWorkspace = yield* overlay
+              .resolveWorkspace(input.workspaceRoot)
+              .pipe(Effect.option);
+            if (
+              Option.isNone(latestWorkspace) ||
+              LearnRegistryRepository.learnRegistryPathKey(latestWorkspace.value.root) !==
+                LearnRegistryRepository.learnRegistryPathKey(workspace.root)
+            ) {
+              yield* clearWaitingAutoWrite(entry.courseUid);
+              return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
+            }
+            const latestUid = yield* learn
+              .findCourseUid({ workspaceRoot: latestWorkspace.value.root })
+              .pipe(Effect.orElseSucceed(() => ({ isUnreadable: true, courseUid: undefined })));
+            if (latestUid.isUnreadable || latestUid.courseUid !== entry.courseUid) {
+              yield* clearWaitingAutoWrite(entry.courseUid);
+              return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
+            }
+          }
+
           const threadId = ThreadId.make(yield* uuid);
           const commandId = CommandId.make(`learn-chapter:${yield* uuid}`);
           const startedAt = yield* nowIso;
@@ -1204,15 +1232,13 @@ const make = Effect.gen(function* () {
             startedAt,
           };
 
-          const reserveWriter = Effect.gen(function* () {
+          const targetPathKey = LearnRegistryRepository.learnRegistryPathKey(workspace.root);
+          const reserveWriter = Effect.fnUntraced(function* (finalSettings?: ServerSettingsValue) {
             if (options?.startedBy === "heurel") {
-              // Serialize final automatic eligibility check + writer reservation against switch-off.
-              const finalSettings = Option.getOrUndefined(
-                yield* serverSettings.getSettings.pipe(Effect.option),
-              );
+              const expectedEpoch = options.autoWriteEpoch ?? autoWriteEpoch;
               if (
                 finalSettings?.autoWriteNextChapter !== true ||
-                (options.autoWriteEpoch !== undefined && options.autoWriteEpoch !== autoWriteEpoch)
+                expectedEpoch !== autoWriteEpoch
               ) {
                 yield* clearWaitingAutoWrite(entry.courseUid);
                 return { _tag: "Stale" as const };
@@ -1229,6 +1255,7 @@ const make = Effect.gen(function* () {
                   workspaceRoot: workspace.root,
                   autoWrite: "other-course",
                   retryAtMs: null,
+                  epoch: expectedEpoch,
                 });
                 return { _tag: "Stale" as const };
               }
@@ -1236,7 +1263,10 @@ const make = Effect.gen(function* () {
 
             const savedEntry = yield* registry.modify((entries) => {
               const found = entries.find((item) => item.courseUid === entry.courseUid);
-              if (found === undefined) {
+              if (
+                found === undefined ||
+                LearnRegistryRepository.learnRegistryPathKey(found.workspaceRoot) !== targetPathKey
+              ) {
                 return Effect.fail(new LearnOtherCourseError({ workspaceRoot: workspace.root }));
               }
               const nextEntry: LearnRegistryRepository.LearnRegistryEntry = {
@@ -1263,8 +1293,19 @@ const make = Effect.gen(function* () {
 
           const reservation =
             options?.startedBy === "heurel"
-              ? yield* autoWriteSettingsLock.withPermits(1)(reserveWriter)
-              : yield* reserveWriter;
+              ? yield* serverSettings
+                  .withSettingsSnapshot((finalSettings) =>
+                    autoWriteSettingsLock.withPermits(1)(reserveWriter(finalSettings)),
+                  )
+                  .pipe(
+                    Effect.catchTags({
+                      ServerSettingsError: () =>
+                        clearWaitingAutoWrite(entry.courseUid).pipe(
+                          Effect.as({ _tag: "Stale" as const }),
+                        ),
+                    }),
+                  )
+              : yield* reserveWriter();
           if (reservation._tag === "Stale") {
             return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
           }
@@ -1602,26 +1643,37 @@ const make = Effect.gen(function* () {
       instance === undefined
         ? undefined
         : yield* instance.snapshot.getSnapshot.pipe(Effect.orElseSucceed(() => undefined));
+    const reports = snapshot === undefined ? [] : usageReports(snapshot);
     const exhausted = exhaustedUsageWindow(snapshot, nowMs, selection.model);
     if (exhausted !== undefined) {
       recordReset(exhausted.resetsAt ?? null);
     }
 
-    const usageLimits = snapshot?.usageLimits;
-    const checkedAtMs = usageLimits ? Date.parse(usageLimits.checkedAt) : Number.NaN;
-    const apiKeyUnsupported =
-      snapshot?.auth.type === "apiKey" &&
-      snapshot.auth.status === "authenticated" &&
-      usageLimits?.unavailable?.reason === "unsupported";
-    // Mirror DelegateLaunches.reconcileQuota: a non-partial report checked after a chat failure
-    // with available capacity (or an authenticated API key) clears stale chat-derived holds.
-    const snapshotConfirmedAvailable =
-      snapshot !== undefined &&
-      usageLimits !== undefined &&
-      Number.isFinite(checkedAtMs) &&
-      exhausted === undefined &&
-      ((usageLimits.unavailable === undefined && usageLimits.windows.length > 0) ||
-        apiKeyUnsupported);
+    // Mirror DelegateLaunches.reconcileQuota: only a full non-partial probe checked after a chat
+    // failure (not a sparse token update that bumped merged `checkedAt`) can clear chat-derived holds.
+    let confirmedProbeAtMs = Number.NEGATIVE_INFINITY;
+    let confirmedProbeReport: (typeof reports)[number] | undefined;
+    for (const report of reports) {
+      if (report.partial) continue;
+      const reportLimits = report.usageLimits;
+      if (reportLimits === undefined) continue;
+      const probeAtMs = Date.parse(usageProbeTime(report) ?? reportLimits.checkedAt);
+      if (!Number.isFinite(probeAtMs)) continue;
+      if (exhaustedUsageWindow(report, nowMs, selection.model) !== undefined) continue;
+      const apiKeyUnsupported =
+        report.auth.type === "apiKey" &&
+        report.auth.status === "authenticated" &&
+        reportLimits.unavailable?.reason === "unsupported";
+      if (
+        (reportLimits.unavailable === undefined && reportLimits.windows.length > 0) ||
+        apiKeyUnsupported
+      ) {
+        if (probeAtMs > confirmedProbeAtMs) {
+          confirmedProbeAtMs = probeAtMs;
+          confirmedProbeReport = report;
+        }
+      }
+    }
 
     if (typeof projections.getLimitRecoveryCandidates === "function") {
       const candidates = yield* projections
@@ -1642,19 +1694,18 @@ const make = Effect.gen(function* () {
           candidate.latestRunCompletedAt ?? candidate.latestRunRequestedAt ?? candidate.updatedAt;
         const failureAtMs =
           failureAt !== undefined ? DateTime.toEpochMillis(failureAt) : Number.NEGATIVE_INFINITY;
-        if (snapshotConfirmedAvailable && checkedAtMs > failureAtMs) continue;
+        if (confirmedProbeReport !== undefined && confirmedProbeAtMs > failureAtMs) continue;
         // If a different model failed on a model-scoped window that does not cover `selection.model`
-        // and the provider snapshot shows `selection.model` has capacity, do not block `selection.model`.
+        // and a full probe confirms `selection.model` has capacity, do not block `selection.model`.
         if (
-          snapshot !== undefined &&
-          usageLimits !== undefined &&
-          usageLimits.unavailable === undefined &&
-          usageLimits.windows.length > 0 &&
+          confirmedProbeReport !== undefined &&
+          confirmedProbeReport.usageLimits?.unavailable === undefined &&
+          (confirmedProbeReport.usageLimits?.windows.length ?? 0) > 0 &&
           exhausted === undefined &&
           candidate.latestRunModel !== selection.model
         ) {
           const candidateExhausted = exhaustedUsageWindow(
-            snapshot,
+            confirmedProbeReport,
             nowMs,
             candidate.latestRunModel,
           );
@@ -1681,34 +1732,38 @@ const make = Effect.gen(function* () {
 
   /**
    * Defers a course whose Git save is in flight without holding `autoWriteGate` so unrelated
-   * courses can evaluate and launch immediately. Re-queues once the save settles if the same
-   * enabled epoch is still active.
+   * courses can evaluate and launch immediately. Keyed by `(epoch, courseUid)` so an expired
+   * waiter from an earlier enabled period never suppresses a newer eligible result.
    */
   const deferPendingSave = Effect.fnUntraced(function* (
     courseUid: string,
     workspaceRoot: string,
     epoch: number,
   ) {
-    if (pendingSaveWaiters.has(courseUid)) return;
-    pendingSaveWaiters.add(courseUid);
+    if (epoch !== autoWriteEpoch) return;
+    const waiterKey = `${epoch}\u0000${courseUid}`;
+    if (pendingSaveWaiters.has(waiterKey)) return;
+    pendingSaveWaiters.add(waiterKey);
     yield* FiberSet.run(background)(
       history.whenSaved(workspaceRoot).pipe(
         Effect.andThen(
-          autoWriteSettingsLock.withPermits(1)(
-            Effect.gen(function* () {
-              if (epoch !== autoWriteEpoch) return;
-              const settings = Option.getOrUndefined(
-                yield* serverSettings.getSettings.pipe(Effect.option),
-              );
-              if (settings?.autoWriteNextChapter !== true) return;
-              pendingAutoChecks.set(courseUid, {
-                courseUid,
-                workspaceRoot,
-                dueAtMs: 0,
-              });
-              yield* autoWriteDue.invalidate;
-            }),
-          ),
+          serverSettings
+            .withSettingsSnapshot((settings) =>
+              autoWriteSettingsLock.withPermits(1)(
+                Effect.gen(function* () {
+                  if (epoch !== autoWriteEpoch) return;
+                  if (!settings.autoWriteNextChapter) return;
+                  pendingAutoChecks.set(courseUid, {
+                    courseUid,
+                    workspaceRoot,
+                    dueAtMs: 0,
+                    epoch,
+                  });
+                  yield* autoWriteDue.invalidate;
+                }),
+              ),
+            )
+            .pipe(Effect.ignore),
         ),
         Effect.catchCause((cause) =>
           Effect.logWarning("learn automatic chapter writer pending-save waiter failed", {
@@ -1719,7 +1774,7 @@ const make = Effect.gen(function* () {
         ),
         Effect.ensuring(
           Effect.sync(() => {
-            pendingSaveWaiters.delete(courseUid);
+            pendingSaveWaiters.delete(waiterKey);
           }),
         ),
       ),
@@ -1735,7 +1790,12 @@ const make = Effect.gen(function* () {
   const evaluateAutoWriteForWorkspace = Effect.fnUntraced(function* (
     workspaceRoot: string,
     expectedCourseUid: string,
+    epoch: number,
   ) {
+    if (epoch !== autoWriteEpoch) {
+      yield* clearWaitingAutoWrite(expectedCourseUid);
+      return;
+    }
     const resolved = yield* overlay.resolveWorkspace(workspaceRoot).pipe(Effect.option);
     if (Option.isNone(resolved)) {
       yield* clearWaitingAutoWrite(expectedCourseUid);
@@ -1752,11 +1812,10 @@ const make = Effect.gen(function* () {
       return;
     }
 
-    const epoch = autoWriteEpoch;
     const initialSettings = Option.getOrUndefined(
       yield* serverSettings.getSettings.pipe(Effect.option),
     );
-    if (initialSettings?.autoWriteNextChapter !== true) {
+    if (initialSettings?.autoWriteNextChapter !== true || epoch !== autoWriteEpoch) {
       yield* clearWaitingAutoWrite(courseUid);
       return;
     }
@@ -1779,6 +1838,10 @@ const make = Effect.gen(function* () {
         }
         const decision = yield* withCourseLock(courseUid)(
           Effect.gen(function* () {
+            if (epoch !== autoWriteEpoch) {
+              yield* clearWaitingAutoWrite(courseUid);
+              return null;
+            }
             if (yield* history.hasPendingSave(root)) {
               return { _tag: "WaitSave" } as const;
             }
@@ -1855,6 +1918,7 @@ const make = Effect.gen(function* () {
                 workspaceRoot: root,
                 autoWrite: "tutor-busy",
                 retryAtMs: null,
+                epoch,
               });
               return null;
             }
@@ -1872,6 +1936,7 @@ const make = Effect.gen(function* () {
                 workspaceRoot: root,
                 autoWrite: "other-course",
                 retryAtMs: null,
+                epoch,
               });
               return null;
             }
@@ -1890,6 +1955,7 @@ const make = Effect.gen(function* () {
                 workspaceRoot: root,
                 autoWrite: { limitUntil: knownLimit.limitUntil },
                 retryAtMs: knownLimit.retryAtMs,
+                epoch,
               });
               return null;
             }
@@ -1918,6 +1984,7 @@ const make = Effect.gen(function* () {
                     workspaceRoot: root,
                     autoWrite: "tutor-busy",
                     retryAtMs: null,
+                    epoch,
                   }).pipe(Effect.as(undefined))
                 : clearWaitingAutoWrite(courseUid).pipe(Effect.as(undefined)),
           }),
@@ -1943,20 +2010,22 @@ const make = Effect.gen(function* () {
   const recordResultSaved = Effect.fnUntraced(function* (
     event: LearnService.LearnResultSavedEvent,
   ) {
-    yield* autoWriteSettingsLock.withPermits(1)(
-      Effect.gen(function* () {
-        const settings = Option.getOrUndefined(
-          yield* serverSettings.getSettings.pipe(Effect.option),
-        );
-        if (settings?.autoWriteNextChapter !== true) return;
-        pendingAutoChecks.set(event.courseUid, {
-          courseUid: event.courseUid,
-          workspaceRoot: event.workspaceRoot,
-          dueAtMs: event.savedAtMs + AUTO_WRITE_DEBOUNCE_MS,
-        });
-        yield* autoWriteDue.invalidate;
-      }),
-    );
+    yield* serverSettings
+      .withSettingsSnapshot((settings) =>
+        autoWriteSettingsLock.withPermits(1)(
+          Effect.gen(function* () {
+            if (!settings.autoWriteNextChapter) return;
+            pendingAutoChecks.set(event.courseUid, {
+              courseUid: event.courseUid,
+              workspaceRoot: event.workspaceRoot,
+              dueAtMs: event.savedAtMs + AUTO_WRITE_DEBOUNCE_MS,
+              epoch: autoWriteEpoch,
+            });
+            yield* autoWriteDue.invalidate;
+          }),
+        ),
+      )
+      .pipe(Effect.ignore);
   });
 
   const disarmPausedAutoChapters = Effect.fnUntraced(function* () {
@@ -2063,7 +2132,11 @@ const make = Effect.gen(function* () {
     const usageChanged = providerUsageVersion !== checkedProviderUsageVersion;
     checkedProviderUsageVersion = providerUsageVersion;
 
-    const toCheck: Array<{ readonly workspaceRoot: string; readonly courseUid: string }> = [];
+    const toCheck: Array<{
+      readonly workspaceRoot: string;
+      readonly courseUid: string;
+      readonly epoch: number;
+    }> = [];
     const seenUids = new Set<string>();
 
     for (const [courseUid, item] of pendingAutoChecks) {
@@ -2071,7 +2144,11 @@ const make = Effect.gen(function* () {
         pendingAutoChecks.delete(courseUid);
         if (!seenUids.has(courseUid)) {
           seenUids.add(courseUid);
-          toCheck.push({ workspaceRoot: item.workspaceRoot, courseUid: item.courseUid });
+          toCheck.push({
+            workspaceRoot: item.workspaceRoot,
+            courseUid: item.courseUid,
+            epoch: item.epoch,
+          });
         }
       }
     }
@@ -2083,11 +2160,15 @@ const make = Effect.gen(function* () {
         continue;
       }
       seenUids.add(waiting.courseUid);
-      toCheck.push({ workspaceRoot: waiting.workspaceRoot, courseUid: waiting.courseUid });
+      toCheck.push({
+        workspaceRoot: waiting.workspaceRoot,
+        courseUid: waiting.courseUid,
+        epoch: waiting.epoch,
+      });
     }
 
     for (const item of toCheck) {
-      yield* evaluateAutoWriteForWorkspace(item.workspaceRoot, item.courseUid);
+      yield* evaluateAutoWriteForWorkspace(item.workspaceRoot, item.courseUid, item.epoch);
     }
 
     let nextDueAtMs = Infinity;
