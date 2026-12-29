@@ -640,8 +640,55 @@ export function hasSubstantiveLearnBody(material: string): boolean {
   return lines.some((line) => isMeaningfulLearnText(line.replace(/^#{1,6}\s+/, "")));
 }
 
+const hasMismatchedDataFigureShape = (raw: unknown): boolean => {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return false;
+  const spec = raw as Record<string, unknown>;
+  if (spec.kind !== "data-figure") return false;
+  if (!Array.isArray(spec.items)) return true;
+  const chartType = spec.chartType;
+  if (chartType !== "bars" && chartType !== "points" && chartType !== "paired") return true;
+  if (chartType !== "paired" && (spec.beforeLabel !== undefined || spec.afterLabel !== undefined)) {
+    return true;
+  }
+  const seenPairedIds = new Set<string>();
+  for (const item of spec.items) {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) return true;
+    const record = item as Record<string, unknown>;
+    if (
+      chartType === "bars" &&
+      (record.id !== undefined || record.before !== undefined || record.after !== undefined)
+    ) {
+      return true;
+    }
+    if (
+      chartType === "points" &&
+      (record.id !== undefined ||
+        record.denominator !== undefined ||
+        record.before !== undefined ||
+        record.after !== undefined)
+    ) {
+      return true;
+    }
+    if (chartType === "paired") {
+      if (
+        record.value !== undefined ||
+        record.denominator !== undefined ||
+        record.note !== undefined
+      ) {
+        return true;
+      }
+      if (typeof record.id === "string") {
+        const trimmedId = record.id.trim();
+        if (seenPairedIds.has(trimmedId)) return true;
+        seenPairedIds.add(trimmedId);
+      }
+    }
+  }
+  return false;
+};
+
 /** Invalid primitives are skipped, not fatal, so one typo hides one visual rather than the node. */
-const readVisualPrimitives = (
+export const readVisualPrimitives = (
   value: unknown,
 ): {
   readonly primitives?: ReadonlyArray<LearnVisualPrimitiveSpec> | undefined;
@@ -654,6 +701,10 @@ const readVisualPrimitives = (
   const primitives: LearnVisualPrimitiveSpec[] = [];
   let skippedCount = 0;
   for (const raw of value) {
+    if (hasMismatchedDataFigureShape(raw)) {
+      skippedCount += 1;
+      continue;
+    }
     const primitive = Option.getOrUndefined(decodeVisualPrimitive(raw));
     if (primitive === undefined || seen.has(primitive.id)) {
       skippedCount += 1;

@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
+import { LearnDataFigureView } from "./LearnDataFigure";
 
 type Visual<K extends Spec["kind"]> = Extract<Spec, { kind: K }>;
 
@@ -295,6 +296,8 @@ export function LearnVisualPrimitives({
         <StateMemoryDiffView spec={spec} />
       ) : spec.kind === "execution-timeline" ? (
         <ExecutionTimelineScrubber spec={spec} />
+      ) : spec.kind === "data-figure" ? (
+        <LearnDataFigureView spec={spec} />
       ) : (
         <CausalParameterExplorer spec={spec} />
       )}

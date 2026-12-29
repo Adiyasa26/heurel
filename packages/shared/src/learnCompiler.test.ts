@@ -690,4 +690,92 @@ describe("compileLearnCourseBlueprint", () => {
       ["invalid_practice_url", "mixed-lesson"],
     ]);
   });
+
+  it("warns on mixed-sign bars without a note and paired figures with all missing endpoints", () => {
+    const report = compile(
+      [
+        { slug: "mixed-warn", title: "Mixed Warn", kind: "article" },
+        { slug: "mixed-noted", title: "Mixed Noted", kind: "article" },
+        { slug: "paired-empty", title: "Paired Empty", kind: "article" },
+        { slug: "paired-ok", title: "Paired OK", kind: "article" },
+      ],
+      {
+        "mixed-warn": {
+          visualPrimitives: [
+            {
+              kind: "data-figure",
+              id: "delta-no-note",
+              title: "Revenue delta",
+              question: "Which quarters grew or shrank?",
+              unit: "%",
+              altText: "Bars with positive and negative deltas.",
+              chartType: "bars",
+              items: [
+                { label: "Q1", value: 12 },
+                { label: "Q2", value: -5 },
+              ],
+            },
+          ],
+        },
+        "mixed-noted": {
+          visualPrimitives: [
+            {
+              kind: "data-figure",
+              id: "delta-with-note",
+              title: "Revenue delta",
+              question: "Which quarters grew or shrank?",
+              unit: "%",
+              altText: "Bars with positive and negative deltas.",
+              sourceNote: "Percent change relative to 0% baseline.",
+              chartType: "bars",
+              items: [
+                { label: "Q1", value: 12 },
+                { label: "Q2", value: -5 },
+              ],
+            },
+          ],
+        },
+        "paired-empty": {
+          visualPrimitives: [
+            {
+              kind: "data-figure",
+              id: "all-missing",
+              title: "Incomplete pairs",
+              question: "Did scores change?",
+              unit: "pts",
+              altText: "Paired chart where every item is missing an endpoint.",
+              chartType: "paired",
+              items: [
+                { id: "a", label: "A", before: 10, after: null },
+                { id: "b", label: "B", before: null, after: 15 },
+              ],
+            },
+          ],
+        },
+        "paired-ok": {
+          visualPrimitives: [
+            {
+              kind: "data-figure",
+              id: "has-complete",
+              title: "Mostly complete pairs",
+              question: "Did scores change?",
+              unit: "pts",
+              altText: "Paired chart with one complete pair and one missing after.",
+              chartType: "paired",
+              items: [
+                { id: "a", label: "A", before: 10, after: 18 },
+                { id: "b", label: "B", before: 12, after: null },
+              ],
+            },
+          ],
+        },
+      },
+    );
+
+    expect(report.valid).toBe(true);
+    expect(report.warnings.map((issue) => [issue.code, issue.nodeSlug])).toEqual([
+      ["data_figure_mixed_sign_bars", "mixed-warn"],
+      ["data_figure_all_missing_pairs", "paired-empty"],
+    ]);
+  });
 });

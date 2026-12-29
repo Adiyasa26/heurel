@@ -16,6 +16,8 @@ export interface LearnCourseGenCase {
   readonly expectedTargetAppPatterns: ReadonlyArray<string>;
   readonly expectedVerifierKinds: ReadonlyArray<LearnExpectedVerifierKind>;
   readonly requiresMath: boolean;
+  /** Data-driven courses should ship valid Iris-rule `data-figure` primitives. */
+  readonly requiresDataFigure?: boolean | undefined;
   readonly minExercises: number;
   /** Where the skill is practiced; GUI surfaces need `locate` on their app steps. */
   readonly surface: LearnCourseSurface;
@@ -276,6 +278,45 @@ export const LEARN_COURSE_GEN_CASES: ReadonlyArray<LearnCourseGenCase> = [
     minExercises: 3,
     surface: "code",
     analogyLens: "typescript",
+  },
+  {
+    id: "ab-testing-metrics",
+    source:
+      "Heurel 6-0: data-driven lessons use honest Iris-rule data figures instead of text walls",
+    topic: "Experiment Analysis & A/B Testing: Conversion Metrics, Distributions & Paired Results",
+    level: "intermediate",
+    background: "Reads product dashboards and basic SQL queries; new to experiment statistics",
+    size: "standard",
+    includeExercises: true,
+    domainKeywords: [
+      "experiment",
+      "conversion",
+      "control",
+      "treatment",
+      "sample",
+      "median",
+      "distribution",
+      "paired",
+      "metric",
+      "baseline",
+      "cohort",
+      "lift",
+    ],
+    expectedTargetAppPatterns: [
+      "python",
+      "jupyter",
+      "spreadsheet",
+      "excel",
+      "sheets",
+      "terminal",
+      "node",
+      "sql",
+    ],
+    expectedVerifierKinds: ["shell", "file", "hybrid"],
+    requiresMath: false,
+    requiresDataFigure: true,
+    minExercises: 3,
+    surface: "concept",
   },
 ];
 

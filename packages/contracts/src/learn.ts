@@ -833,10 +833,103 @@ const LearnCausalRule = Schema.Struct({
   ).check(Schema.isMaxLength(16)),
 });
 
+const LearnFiniteNumber = Schema.Number.check(
+  Schema.makeFilter((value) => Number.isFinite(value) || "Value must be a finite number."),
+);
+
+const LearnDataFigureHeader = {
+  ...LearnVisualPrimitiveHeader,
+  kind: Schema.Literal("data-figure"),
+  /** The single comparison question this figure answers. */
+  question: TrimmedNonEmptyString.check(Schema.isMaxLength(300)),
+  /** Unit or quantity measured (e.g. "ms", "%", "errors / 100 lines"). */
+  unit: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+  /** Required screen-reader description of what the figure shows. */
+  altText: TrimmedNonEmptyString.check(Schema.isMaxLength(1_000)),
+  /** True for illustrative/non-measured diagrams; renders a visible Schematic badge. */
+  schematic: Schema.optional(Schema.Boolean),
+  /** Optional data source or denominator note. */
+  sourceNote: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(300))),
+  /** Optional prompt asking the learner to read the marks before revealing `takeaway`. */
+  readFirstPrompt: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(300))),
+  readFirstChoices: Schema.optional(
+    Schema.Array(LearnSpecLabel).check(
+      Schema.isMinLength(2),
+      Schema.isMaxLength(6),
+      Schema.makeFilter(
+        (choices) =>
+          new Set(choices).size === choices.length ||
+          "readFirstChoices must not contain duplicate options.",
+      ),
+    ),
+  ),
+  /** Explanation revealed after `readFirstPrompt` (or shown directly when no prompt is set). */
+  takeaway: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(600))),
+};
+
+const LearnDataFigureBarItem = Schema.Struct({
+  label: LearnSpecLabel,
+  value: LearnFiniteNumber,
+  group: Schema.optional(LearnSpecLabel),
+  denominator: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  note: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
+});
+
+const LearnDataFigurePointItem = Schema.Struct({
+  label: LearnSpecLabel,
+  value: LearnFiniteNumber,
+  group: Schema.optional(LearnSpecLabel),
+  note: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
+});
+
+const LearnDataFigurePairedItem = Schema.Struct({
+  id: LearnSpecId,
+  label: LearnSpecLabel,
+  before: Schema.NullOr(LearnFiniteNumber),
+  after: Schema.NullOr(LearnFiniteNumber),
+  group: Schema.optional(LearnSpecLabel),
+});
+
+export const LearnDataFigureSpec = Schema.Union([
+  Schema.Struct({
+    ...LearnDataFigureHeader,
+    chartType: Schema.Literal("bars"),
+    items: Schema.Array(LearnDataFigureBarItem).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(60),
+    ),
+  }),
+  Schema.Struct({
+    ...LearnDataFigureHeader,
+    chartType: Schema.Literal("points"),
+    items: Schema.Array(LearnDataFigurePointItem).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(60),
+    ),
+  }),
+  Schema.Struct({
+    ...LearnDataFigureHeader,
+    chartType: Schema.Literal("paired"),
+    beforeLabel: Schema.optional(LearnSpecLabel),
+    afterLabel: Schema.optional(LearnSpecLabel),
+    items: Schema.Array(LearnDataFigurePairedItem).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(60),
+      Schema.makeFilter(
+        (items) =>
+          new Set(items.map((item) => item.id)).size === items.length ||
+          "Paired items must have unique ids.",
+      ),
+    ),
+  }),
+]);
+export type LearnDataFigureSpec = typeof LearnDataFigureSpec.Type;
+
 /**
  * A bounded, declarative visual a node can show: plain data the client renders, never code.
- * `state-memory-diff` compares memory frames, `execution-timeline` steps through code, and
- * `causal-parameter-explorer` lets the learner predict an outcome before moving parameters.
+ * `state-memory-diff` compares memory frames, `execution-timeline` steps through code,
+ * `causal-parameter-explorer` lets the learner predict an outcome before moving parameters, and
+ * `data-figure` renders honest `bars`, `points`, and `paired` charts following Iris principles.
  */
 export const LearnVisualPrimitiveSpec = Schema.Union([
   Schema.Struct({
@@ -864,6 +957,7 @@ export const LearnVisualPrimitiveSpec = Schema.Union([
     presets: Schema.optional(Schema.Array(LearnCausalPreset).check(Schema.isMaxLength(16))),
     rules: Schema.optional(Schema.Array(LearnCausalRule).check(Schema.isMaxLength(32))),
   }),
+  ...LearnDataFigureSpec.members,
 ]);
 /** A bounded, declarative visual a node can show; see {@link LearnVisualPrimitiveSpec}. */
 export type LearnVisualPrimitiveSpec = typeof LearnVisualPrimitiveSpec.Type;
