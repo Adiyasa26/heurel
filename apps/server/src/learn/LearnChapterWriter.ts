@@ -43,6 +43,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
@@ -192,6 +193,8 @@ export class LearnChapterWriter extends Context.Service<
     readonly notifyAutoWriteChanged: Effect.Effect<void>;
     /** Wakes any course waiting on a provider usage limit after fresh usage numbers arrive. */
     readonly notifyProviderUsageChanged: Effect.Effect<void>;
+    /** True while `threadId` is an unlaunched provisional reservation hidden from snapshots and library reads. */
+    readonly isProvisionalThread: (threadId: ThreadId) => boolean;
   }
 >()("heurel/learn/LearnChapterWriter") {}
 
@@ -220,7 +223,7 @@ const make = Effect.gen(function* () {
   const changes = yield* PubSub.unbounded<LearnWritingChange>();
   const background = yield* FiberSet.make<void, never>();
   const pendingAutoChecks = new Map<string, PendingAutoCheck>();
-  const pendingSaveWaiters = new Set<string>();
+  const pendingSaveWaiters = new Map<string, { workspaceRoot: string; resultRev: number }>();
   const waitingAutoWrite = new Map<string, WaitingAutoWriteRecord>();
   const courseLifecycleEpoch = new Map<string, number>();
   const courseResultRev = new Map<string, number>();
@@ -365,7 +368,10 @@ const make = Effect.gen(function* () {
     courseUid: string,
     predicate: (entry: LearnRegistryRepository.LearnRegistryEntry) => boolean,
     removeThreadId?: ThreadId,
-    options?: { readonly suppressAutoStage?: string | undefined },
+    options?: {
+      readonly suppressAutoStage?: string | undefined;
+      readonly retainActiveAutoThreadId?: ThreadId | undefined;
+    },
   ) {
     const at = yield* nowIso;
     const cleared = yield* registry.modify((entries) => {
@@ -373,7 +379,7 @@ const make = Effect.gen(function* () {
       if (found === undefined || !predicate(found)) {
         return Effect.succeed({ next: entries, result: undefined });
       }
-      const { writing: removedWriting, ...rest } = found;
+      const { writing: removedWriting, activeAutoThreadId: _clearedActiveAuto, ...rest } = found;
       if (removedWriting !== undefined) {
         rememberThreadChapter(removedWriting.threadId, removedWriting.slugs);
       }
@@ -384,6 +390,9 @@ const make = Effect.gen(function* () {
           : {
               authoringThreadIds: found.authoringThreadIds.filter((id) => id !== removeThreadId),
             }),
+        ...(options?.retainActiveAutoThreadId === undefined
+          ? {}
+          : { activeAutoThreadId: options.retainActiveAutoThreadId }),
         ...(options?.suppressAutoStage === undefined
           ? {}
           : { suppressedAutoStage: options.suppressAutoStage }),
@@ -399,6 +408,38 @@ const make = Effect.gen(function* () {
       if (cleared.hadAutoWriter) yield* notifyAutoWriteChanged;
     }
     return cleared?.updated;
+  });
+
+  const clearActiveAutoThreadInRegistry = Effect.fnUntraced(function* (
+    courseUid: string,
+    threadId: ThreadId,
+  ) {
+    const at = yield* nowIso;
+    yield* registry
+      .modify((entries) => {
+        const found = entries.find((item) => item.courseUid === courseUid);
+        if (found === undefined || found.activeAutoThreadId !== threadId) {
+          return Effect.succeed({ next: entries, result: undefined });
+        }
+        const { activeAutoThreadId: _cleared, ...rest } = found;
+        const updated: LearnRegistryRepository.LearnRegistryEntry = {
+          ...rest,
+          updatedAt: at,
+        };
+        return Effect.succeed({
+          next: entries.map((item) => (item === found ? updated : item)),
+          result: updated,
+        });
+      })
+      .pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("learn chapter writer could not clear quiet activeAutoThreadId", {
+            courseUid,
+            threadId,
+            cause,
+          }),
+        ),
+      );
   });
 
   /**
@@ -460,23 +501,38 @@ const make = Effect.gen(function* () {
     for (const item of entries) {
       if (item.courseUid === excludeCourseUid) continue;
       const otherWriting = item.writing;
-      if (otherWriting?.startedBy !== "heurel") continue;
-      const otherThreadId = otherWriting.threadId;
-      checkedThreads.add(otherThreadId);
-      if (isLearnChapterWritingOpen(otherWriting)) {
-        trackedAutoThreads.set(otherThreadId, item.courseUid);
-        return true;
+      if (
+        otherWriting?.startedBy === "heurel" &&
+        !provisionalThreadIds.has(otherWriting.threadId)
+      ) {
+        const otherThreadId = otherWriting.threadId;
+        checkedThreads.add(otherThreadId);
+        if (isLearnChapterWritingOpen(otherWriting)) {
+          trackedAutoThreads.set(otherThreadId, item.courseUid);
+          return true;
+        }
+        if (yield* isAutoFamilyBusy(otherThreadId)) {
+          trackedAutoThreads.set(otherThreadId, item.courseUid);
+          return true;
+        }
+        trackedAutoThreads.delete(otherThreadId);
       }
-      if (yield* isAutoFamilyBusy(otherThreadId)) {
-        trackedAutoThreads.set(otherThreadId, item.courseUid);
-        return true;
+      const persistedAutoThreadId = item.activeAutoThreadId;
+      if (persistedAutoThreadId !== undefined && !checkedThreads.has(persistedAutoThreadId)) {
+        checkedThreads.add(persistedAutoThreadId);
+        if (yield* isAutoFamilyBusy(persistedAutoThreadId)) {
+          trackedAutoThreads.set(persistedAutoThreadId, item.courseUid);
+          return true;
+        }
+        trackedAutoThreads.delete(persistedAutoThreadId);
+        yield* clearActiveAutoThreadInRegistry(item.courseUid, persistedAutoThreadId);
       }
-      trackedAutoThreads.delete(otherThreadId);
     }
     for (const [otherThreadId, ownerUid] of trackedAutoThreads.entries()) {
       if (ownerUid === excludeCourseUid || checkedThreads.has(otherThreadId)) continue;
       if (yield* isAutoFamilyBusy(otherThreadId)) return true;
       trackedAutoThreads.delete(otherThreadId);
+      yield* clearActiveAutoThreadInRegistry(ownerUid, otherThreadId);
     }
     return false;
   });
@@ -588,11 +644,18 @@ const make = Effect.gen(function* () {
               !(yield* areStageSlugsReady(latest.workspaceRoot, latest.courseUid, writing.slugs))
                 ? writing.stage
                 : undefined;
+            const retainActiveAutoThreadId =
+              writing.startedBy === "heurel" && (yield* isAutoFamilyBusy(moved.threadId))
+                ? moved.threadId
+                : undefined;
             yield* clearWritingInRegistry(
               moved.courseUid,
               (entry) => entry.writing?.threadId === moved.threadId && entry.writing.moved === true,
               undefined,
-              suppressAutoStage === undefined ? undefined : { suppressAutoStage },
+              {
+                ...(suppressAutoStage === undefined ? {} : { suppressAutoStage }),
+                ...(retainActiveAutoThreadId === undefined ? {} : { retainActiveAutoThreadId }),
+              },
             );
           }),
         );
@@ -737,20 +800,32 @@ const make = Effect.gen(function* () {
       // A Stop that arrived a second too late must not hide a chapter that finished writing.
       if (yield* areStageSlugsReady(entry.workspaceRoot, entry.courseUid, writing.slugs)) {
         if (chat._tag !== "Gone") yield* chats.setInUse(threadId, false);
+        const retainActiveAutoThreadId =
+          writing.startedBy === "heurel" && (yield* isAutoFamilyBusy(threadId))
+            ? threadId
+            : undefined;
         yield* clearWritingInRegistry(
           entry.courseUid,
           (current) => current.writing?.threadId === threadId,
           chat._tag === "Gone" ? threadId : undefined,
+          retainActiveAutoThreadId === undefined ? undefined : { retainActiveAutoThreadId },
         );
         return;
       }
       if (chat._tag === "Gone") {
+        const retainActiveAutoThreadId =
+          writing.startedBy === "heurel" && (yield* isAutoFamilyBusy(threadId))
+            ? threadId
+            : undefined;
         yield* clearWritingInRegistry(
           entry.courseUid,
           (current) => current.writing?.threadId === threadId,
           threadId,
           // Stage is unfinished (checked right above); preserve suppression for automatic writers (Case #31, R6 M3).
-          writing.startedBy === "heurel" ? { suppressAutoStage: writing.stage } : undefined,
+          {
+            ...(writing.startedBy === "heurel" ? { suppressAutoStage: writing.stage } : {}),
+            ...(retainActiveAutoThreadId === undefined ? {} : { retainActiveAutoThreadId }),
+          },
         );
         return;
       }
@@ -792,22 +867,35 @@ const make = Effect.gen(function* () {
           entry.courseUid,
           writing.slugs,
         );
+        const retainActiveAutoThreadId =
+          writing.startedBy === "heurel" && (yield* isAutoFamilyBusy(threadId))
+            ? threadId
+            : undefined;
         yield* clearWritingInRegistry(
           entry.courseUid,
           (current) => current.writing?.threadId === threadId,
           threadId,
-          !ready && writing.startedBy === "heurel"
-            ? { suppressAutoStage: writing.stage }
-            : undefined,
+          {
+            ...(!ready && writing.startedBy === "heurel"
+              ? { suppressAutoStage: writing.stage }
+              : {}),
+            ...(retainActiveAutoThreadId === undefined ? {} : { retainActiveAutoThreadId }),
+          },
         );
         return;
       }
       case "Ended": {
         if (yield* areStageSlugsReady(entry.workspaceRoot, entry.courseUid, writing.slugs)) {
           yield* chats.setInUse(threadId, false);
+          const retainActiveAutoThreadId =
+            writing.startedBy === "heurel" && (yield* isAutoFamilyBusy(threadId))
+              ? threadId
+              : undefined;
           yield* clearWritingInRegistry(
             entry.courseUid,
             (current) => current.writing?.threadId === threadId,
+            undefined,
+            retainActiveAutoThreadId === undefined ? undefined : { retainActiveAutoThreadId },
           );
           return;
         }
@@ -890,6 +978,7 @@ const make = Effect.gen(function* () {
             after?.writing?.threadId === threadId && isLearnChapterWritingOpen(after.writing);
           if (!stillOpen && !(yield* isAutoFamilyBusy(threadId))) {
             trackedAutoThreads.delete(threadId);
+            yield* clearActiveAutoThreadInRegistry(owner.courseUid, threadId);
             yield* notifyAutoWriteChanged;
           }
         }
@@ -905,8 +994,12 @@ const make = Effect.gen(function* () {
           yield* chats.finishClosing(threadId);
         }
       }
-      if (trackedAutoThreads.has(threadId) && !(yield* isAutoFamilyBusy(threadId))) {
+      const trackedOwnerUid =
+        trackedAutoThreads.get(threadId) ??
+        entries.find((entry) => entry.activeAutoThreadId === threadId)?.courseUid;
+      if (trackedOwnerUid !== undefined && !(yield* isAutoFamilyBusy(threadId))) {
         trackedAutoThreads.delete(threadId);
+        yield* clearActiveAutoThreadInRegistry(trackedOwnerUid, threadId);
         yield* notifyAutoWriteChanged;
       }
     },
@@ -1625,43 +1718,71 @@ const make = Effect.gen(function* () {
             provisionalThreadIds.add(threadId);
           }
 
+          const tryRollbackReservationOnce = Effect.gen(function* () {
+            const at = yield* nowIso;
+            return yield* registry.modify((entries) => {
+              const found = entries.find((item) => item.courseUid === entry.courseUid);
+              if (found === undefined || found.writing?.threadId !== threadId) {
+                return Effect.succeed({ next: entries, result: null });
+              }
+              const { writing: _removedWriting, ...rest } = found;
+              const updated: LearnRegistryRepository.LearnRegistryEntry = {
+                ...rest,
+                authoringThreadIds: found.authoringThreadIds.filter((id) => id !== threadId),
+                updatedAt: at,
+              };
+              return Effect.succeed({
+                next: entries.map((item) => (item === found ? updated : item)),
+                result: updated,
+              });
+            });
+          });
+
           const rollbackUnusedReservation = Effect.uninterruptible(
             Effect.gen(function* () {
               recentThreadChapters.delete(threadId);
-              const at = yield* nowIso;
-              const rolledBack = yield* registry
-                .modify((entries) => {
-                  const found = entries.find((item) => item.courseUid === entry.courseUid);
-                  if (found === undefined || found.writing?.threadId !== threadId) {
-                    return Effect.succeed({ next: entries, result: undefined });
-                  }
-                  const { writing: _removedWriting, ...rest } = found;
-                  const updated: LearnRegistryRepository.LearnRegistryEntry = {
-                    ...rest,
-                    authoringThreadIds: found.authoringThreadIds.filter((id) => id !== threadId),
-                    updatedAt: at,
-                  };
-                  return Effect.succeed({
-                    next: entries.map((item) => (item === found ? updated : item)),
-                    result: updated,
-                  });
-                })
-                .pipe(
+              const rollbackExit = yield* Effect.exit(tryRollbackReservationOnce);
+              if (Exit.isSuccess(rollbackExit)) {
+                provisionalThreadIds.delete(threadId);
+                if (rollbackExit.value !== null) {
+                  yield* publishRemoved(
+                    rollbackExit.value.courseUid,
+                    rollbackExit.value.workspaceRoot,
+                  );
+                }
+                return;
+              }
+              // Keep `threadId` in `provisionalThreadIds` on rollback persistence failure so
+              // neither stream snapshots nor library reads expose the ghost record, and schedule
+              // background cleanup until the registry write succeeds (R8 M3).
+              yield* Effect.logWarning(
+                "learn chapter writer could not roll back provisional automatic reservation; retaining hidden marker for retry",
+                {
+                  courseUid: entry.courseUid,
+                  threadId,
+                  cause: rollbackExit.cause,
+                },
+              );
+              yield* FiberSet.run(
+                background,
+                withCourseLock(entry.courseUid)(tryRollbackReservationOnce).pipe(
+                  Effect.retry({ schedule: Schedule.spaced("1 second"), times: 30 }),
+                  Effect.tap((updated) => {
+                    provisionalThreadIds.delete(threadId);
+                    return updated === null
+                      ? Effect.void
+                      : publishRemoved(updated.courseUid, updated.workspaceRoot).pipe(
+                          Effect.andThen(notifyAutoWriteChanged),
+                        );
+                  }),
                   Effect.catchCause((cause) =>
                     Effect.logWarning(
-                      "learn chapter writer could not roll back provisional automatic reservation",
-                      {
-                        courseUid: entry.courseUid,
-                        threadId,
-                        cause,
-                      },
-                    ).pipe(Effect.as(undefined)),
+                      "learn chapter writer abandoned provisional reservation cleanup failed",
+                      { courseUid: entry.courseUid, threadId, cause },
+                    ),
                   ),
-                );
-              provisionalThreadIds.delete(threadId);
-              if (rolledBack !== undefined) {
-                yield* publishRemoved(rolledBack.courseUid, rolledBack.workspaceRoot);
-              }
+                ),
+              );
             }),
           );
 
@@ -1690,7 +1811,11 @@ const make = Effect.gen(function* () {
                 ) {
                   return Effect.succeed({ next: entries, result: undefined });
                 }
-                const { suppressedAutoStage: _clearedSuppression, ...withoutSuppression } = found;
+                const {
+                  suppressedAutoStage: _clearedSuppression,
+                  activeAutoThreadId: _clearedActiveAuto,
+                  ...withoutSuppression
+                } = found;
                 const nextEntry: LearnRegistryRepository.LearnRegistryEntry = {
                   ...withoutSuppression,
                   projectId,
@@ -1721,6 +1846,25 @@ const make = Effect.gen(function* () {
           }
 
           if (options?.startedBy === "heurel") {
+            // Post-reservation canonical path & UID verification AFTER registry persistence and
+            // immediately before O(1) authorization (R8 H1). Keep disk read outside
+            // `withSettingsSnapshot` and preserve `preFinalChangeVersion` across it.
+            const postReserveDiskOk = yield* verifyDiskCourseIdentity().pipe(
+              Effect.onError(() => rollbackUnusedReservation),
+            );
+            if (!postReserveDiskOk) {
+              yield* rollbackUnusedReservation;
+              yield* clearWaitingAutoWrite(entry.courseUid);
+              return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
+            }
+            const postReservePendingSave = yield* history
+              .hasPendingSave(workspace.root)
+              .pipe(Effect.onError(() => rollbackUnusedReservation));
+            if (postReservePendingSave) {
+              yield* rollbackUnusedReservation;
+              return { _tag: "DeferredSave" } as const;
+            }
+
             // Pure in-memory O(1) critical check serialized against settings writes (zero I/O inside semaphore).
             const finalDecision = yield* serverSettings
               .withSettingsSnapshot((finalSettings) =>
@@ -2087,6 +2231,14 @@ const make = Effect.gen(function* () {
 
   const reconcileEntry = Effect.fnUntraced(
     function* (entry: LearnRegistryRepository.LearnRegistryEntry) {
+      if (entry.activeAutoThreadId !== undefined) {
+        if (yield* isAutoFamilyBusy(entry.activeAutoThreadId)) {
+          trackedAutoThreads.set(entry.activeAutoThreadId, entry.courseUid);
+        } else {
+          trackedAutoThreads.delete(entry.activeAutoThreadId);
+          yield* clearActiveAutoThreadInRegistry(entry.courseUid, entry.activeAutoThreadId);
+        }
+      }
       const writing = entry.writing;
       if (writing === undefined) return;
       const threadId = writing.threadId;
@@ -2118,14 +2270,21 @@ const make = Effect.gen(function* () {
           entry.courseUid,
           writing.slugs,
         );
+        const retainActiveAutoThreadId =
+          writing.startedBy === "heurel" && (yield* isAutoFamilyBusy(threadId))
+            ? threadId
+            : undefined;
         yield* withCourseLock(entry.courseUid)(
           clearWritingInRegistry(
             entry.courseUid,
             (current) => current.writing?.threadId === threadId,
             threadId,
-            !ready && writing.startedBy === "heurel"
-              ? { suppressAutoStage: writing.stage }
-              : undefined,
+            {
+              ...(!ready && writing.startedBy === "heurel"
+                ? { suppressAutoStage: writing.stage }
+                : {}),
+              ...(retainActiveAutoThreadId === undefined ? {} : { retainActiveAutoThreadId }),
+            },
           ),
         );
         return;
@@ -2222,7 +2381,9 @@ const make = Effect.gen(function* () {
     function* () {
       const entries = yield* registry.list;
       yield* Effect.forEach(
-        entries.filter((entry) => entry.writing !== undefined),
+        entries.filter(
+          (entry) => entry.writing !== undefined || entry.activeAutoThreadId !== undefined,
+        ),
         reconcileEntry,
         { discard: true },
       );
@@ -2263,31 +2424,15 @@ const make = Effect.gen(function* () {
       recordReset(exhausted.resetsAt ?? null);
     }
 
-    // Mirror DelegateLaunches.reconcileQuota: only a full non-partial probe checked after a chat
-    // failure that affirmatively covers `selection.model`'s driver-specific usage pool (shared
-    // with `exhaustedUsageWindow` via `usageWindowAppliesToModel`) can clear chat-derived holds.
+    // Only a full non-partial probe checked after a chat failure that positively confirms
+    // non-exhausted capacity for `selection.model`'s driver-specific usage pool can clear a live
+    // chat-derived hold (an `unavailable: unsupported` API-key probe provides no capacity proof, R8 M4).
     const reportAffirmativelyCoversModel = (
       report: (typeof reports)[number],
       model: string,
     ): boolean => {
       const reportLimits = report.usageLimits;
-      if (reportLimits === undefined) return false;
-      const apiKeyUnsupported =
-        report.auth.type === "apiKey" &&
-        report.auth.status === "authenticated" &&
-        reportLimits.unavailable?.reason === "unsupported";
-      if (apiKeyUnsupported) return true;
-      const upstream = model.includes("/") ? model.slice(0, model.indexOf("/")) : undefined;
-      if (
-        report.driver === "opencode" &&
-        reportLimits.credentialFingerprint?.startsWith("workspace:") &&
-        (upstream === undefined || upstream === "opencode") &&
-        (reportLimits.unavailable === undefined ||
-          reportLimits.unavailable.reason === "unsupported")
-      ) {
-        return true;
-      }
-      if (reportLimits.unavailable !== undefined) return false;
+      if (reportLimits === undefined || reportLimits.unavailable !== undefined) return false;
       return usageReportConfirmsModelCapacity(report, nowMs, model);
     };
 
@@ -2384,8 +2529,16 @@ const make = Effect.gen(function* () {
       return;
     }
     const waiterKey = `${epoch}\u0000${lifecycleEpoch}\u0000${courseUid}`;
-    if (pendingSaveWaiters.has(waiterKey)) return;
-    pendingSaveWaiters.add(waiterKey);
+    const current = pendingSaveWaiters.get(waiterKey);
+    if (current !== undefined) {
+      if (resultRev >= current.resultRev) {
+        current.workspaceRoot = workspaceRoot;
+        current.resultRev = resultRev;
+      }
+      return;
+    }
+    const record = { workspaceRoot, resultRev };
+    pendingSaveWaiters.set(waiterKey, record);
     yield* FiberSet.run(background)(
       history.whenSaved(workspaceRoot).pipe(
         Effect.andThen(
@@ -2393,6 +2546,9 @@ const make = Effect.gen(function* () {
             .withSettingsSnapshot((settings) =>
               autoWriteSettingsLock.withPermits(1)(
                 Effect.gen(function* () {
+                  const latest = pendingSaveWaiters.get(waiterKey);
+                  if (latest !== record) return;
+                  pendingSaveWaiters.delete(waiterKey);
                   const latestState = serverSettings.readAutoWriteState();
                   if (
                     !settings.autoWriteNextChapter ||
@@ -2408,7 +2564,7 @@ const make = Effect.gen(function* () {
                     existing !== undefined &&
                     existing.epoch === epoch &&
                     existing.lifecycleEpoch === lifecycleEpoch &&
-                    existing.resultRev > resultRev
+                    existing.resultRev > record.resultRev
                   ) {
                     yield* autoWriteDue.invalidate;
                     return;
@@ -2421,11 +2577,11 @@ const make = Effect.gen(function* () {
                       : 0;
                   pendingAutoChecks.set(courseUid, {
                     courseUid,
-                    workspaceRoot,
+                    workspaceRoot: record.workspaceRoot,
                     dueAtMs,
                     epoch,
                     lifecycleEpoch,
-                    resultRev,
+                    resultRev: record.resultRev,
                   });
                   yield* autoWriteDue.invalidate;
                 }),
@@ -2442,7 +2598,9 @@ const make = Effect.gen(function* () {
         ),
         Effect.ensuring(
           Effect.sync(() => {
-            pendingSaveWaiters.delete(waiterKey);
+            if (pendingSaveWaiters.get(waiterKey) === record) {
+              pendingSaveWaiters.delete(waiterKey);
+            }
           }),
         ),
       ),
@@ -2726,6 +2884,14 @@ const make = Effect.gen(function* () {
   ) {
     yield* autoWriteSettingsLock.withPermits(1)(
       Effect.gen(function* () {
+        if (event.invalidateOnly === true) {
+          // Progress was removed (e.g. redoCluster): invalidate any in-flight eligibility and
+          // clear pending/waiting work without becoming a new automatic launch trigger (R8 H2).
+          nextCourseResultRev(event.courseUid);
+          pendingAutoChecks.delete(event.courseUid);
+          yield* clearWaitingAutoWrite(event.courseUid);
+          return;
+        }
         const state = serverSettings.readAutoWriteState();
         if (
           !event.autoWriteEligible ||
@@ -3059,6 +3225,7 @@ const make = Effect.gen(function* () {
     sweepAutoWrite,
     notifyAutoWriteChanged,
     notifyProviderUsageChanged,
+    isProvisionalThread: (threadId) => provisionalThreadIds.has(threadId),
   });
 });
 

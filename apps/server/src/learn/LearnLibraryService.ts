@@ -263,7 +263,10 @@ const reconcileLearnLibrary = (input: {
   return { next: changed ? next : input.entries, bindings: resolved, missing, movedWriters };
 };
 
-const courseRow = ({ scanned, entry, duplicate }: Binding): LearnLibraryCourse => {
+const courseRow = (
+  { scanned, entry, duplicate }: Binding,
+  isProvisionalThread: (threadId: ThreadId) => boolean = () => false,
+): LearnLibraryCourse => {
   const { overview } = scanned;
   const { finished = 0, nextLesson, resultsIssue, total = 0 } = overview ?? {};
   const activeLesson = overview?.activeLesson ?? nextLesson;
@@ -304,17 +307,25 @@ const courseRow = ({ scanned, entry, duplicate }: Binding): LearnLibraryCourse =
     ...(duplicate || entry.tutorThreadId === undefined
       ? {}
       : { tutorThreadId: entry.tutorThreadId }),
-    authoringThreadIds: duplicate ? [] : entry.authoringThreadIds,
+    authoringThreadIds: duplicate
+      ? []
+      : entry.authoringThreadIds.filter((id) => !isProvisionalThread(id)),
     ...(archivedAt === undefined ? {} : { archivedAt }),
     ...(issue === undefined ? {} : { issue }),
     ...(resultsIssue === undefined ? {} : { resultsIssue }),
-    ...(duplicate || LearnChapterWriter.visibleLearnChapterWriting(entry.writing) === undefined
+    ...(duplicate ||
+    entry.writing === undefined ||
+    isProvisionalThread(entry.writing.threadId) ||
+    LearnChapterWriter.visibleLearnChapterWriting(entry.writing) === undefined
       ? {}
       : { writing: LearnChapterWriter.visibleLearnChapterWriting(entry.writing)! }),
   };
 };
 
-const missingRow = (entry: LearnRegistryEntry): LearnLibraryCourse => ({
+const missingRow = (
+  entry: LearnRegistryEntry,
+  isProvisionalThread: (threadId: ThreadId) => boolean = () => false,
+): LearnLibraryCourse => ({
   courseUid: entry.courseUid,
   courseId: entry.courseId,
   courseIdSource: "pinned",
@@ -326,7 +337,7 @@ const missingRow = (entry: LearnRegistryEntry): LearnLibraryCourse => ({
   progress: { mastered: 0, total: 0 },
   ...(entry.planningThreadId === undefined ? {} : { planningThreadId: entry.planningThreadId }),
   ...(entry.tutorThreadId === undefined ? {} : { tutorThreadId: entry.tutorThreadId }),
-  authoringThreadIds: entry.authoringThreadIds,
+  authoringThreadIds: entry.authoringThreadIds.filter((id) => !isProvisionalThread(id)),
   ...(entry.archivedAt === undefined ? {} : { archivedAt: entry.archivedAt }),
   issue: "missing_folder",
 });
@@ -642,9 +653,15 @@ const make = Effect.gen(function* () {
     );
     const missing = reconciled.missing
       .filter((entry) => !pendingUids.has(entry.courseUid))
-      .map(missingRow);
+      .map((entry) => missingRow(entry, chapterWriter.isProvisionalThread));
     const resume = resumeTarget(bindings);
-    const courses = yield* withCanDelete([...bindings.map(courseRow), ...missing], draftList);
+    const courses = yield* withCanDelete(
+      [
+        ...bindings.map((binding) => courseRow(binding, chapterWriter.isProvisionalThread)),
+        ...missing,
+      ],
+      draftList,
+    );
     const snapshot: LearnLibrarySnapshot = {
       courses: courses.toSorted((a, b) =>
         (b.lastActiveAt ?? "").localeCompare(a.lastActiveAt ?? ""),
@@ -676,7 +693,10 @@ const make = Effect.gen(function* () {
     ) {
       return yield* rowAt(entry.courseUid, entry.workspaceRoot);
     }
-    const baseRow: LearnLibraryCourse = courseRow({ scanned, entry, duplicate: false });
+    const baseRow: LearnLibraryCourse = courseRow(
+      { scanned, entry, duplicate: false },
+      chapterWriter.isProvisionalThread,
+    );
     const [withFlag] = yield* withCanDelete([baseRow], yield* drafts.list);
     return withFlag!;
   });
@@ -927,7 +947,10 @@ const make = Effect.gen(function* () {
           yield* history.commitInBackground({ workspaceRoot: workspace.root, trigger: "rename" });
         }
         if (workspace === undefined) {
-          const [row] = yield* withCanDelete([missingRow(updated)], yield* drafts.list);
+          const [row] = yield* withCanDelete(
+            [missingRow(updated, chapterWriter.isProvisionalThread)],
+            yield* drafts.list,
+          );
           return row!;
         }
         return yield* rowOf(updated);

@@ -332,7 +332,10 @@ export class LearnService extends Context.Service<
   }
 >()("heurel/learn/LearnService") {}
 
-export type LearnResultSavedEvent = LearnCourseResults.LearnCommittedResult;
+export type LearnResultSavedEvent = LearnCourseResults.LearnCommittedResult & {
+  /** When true, progress was removed (e.g. redoCluster): invalidate automatic eligibility without triggering a launch. */
+  readonly invalidateOnly?: boolean | undefined;
+};
 
 interface LearnRunRef {
   readonly workspaceRoot: string;
@@ -3605,45 +3608,54 @@ const make = Effect.gen(function* () {
 
   const redoCluster: LearnService["Service"]["redoCluster"] = Effect.fn("LearnService.redoCluster")(
     function* (input) {
-      const state = yield* load(input);
-      const cluster = yield* requireCluster(state, input.clusterId);
-      const nowIso = yield* now;
-      const saved = yield* saveProgress(state, ({ progress }) => {
-        const testedOut = new Set(
-          cluster.members
-            .map((member) => member.slug)
-            .filter((slug) => nodeProgress(progress, slug).testedOut === true),
-        );
-        const [firstResetSlug] = testedOut;
-        return Result.succeed({
-          progress: {
-            ...progress,
-            nodes: Object.fromEntries(
-              Object.entries(progress.nodes).map(([slug, entry]) => [
-                slug,
-                testedOut.has(slug) ? withoutTestOut(entry) : entry,
-              ]),
-            ),
-            lastActiveAt: nowIso,
-            ...(firstResetSlug === undefined
-              ? {}
-              : {
-                  lastSessionHandoff: {
-                    nodeSlug: firstResetSlug,
-                    summary:
-                      `Reset tested-out nodes in cluster ${cluster.title} to practice again.`.slice(
-                        0,
-                        500,
-                      ),
-                    updatedAt: nowIso,
-                  },
-                }),
-          },
-        });
-      });
-      return yield* snapshot(saved);
+      const outcome = yield* locked(
+        Effect.gen(function* () {
+          const state = yield* load(input);
+          const cluster = yield* requireCluster(state, input.clusterId);
+          const nowIso = yield* now;
+          const saved = yield* save(state, ({ progress }) => {
+            const testedOut = new Set(
+              cluster.members
+                .map((member) => member.slug)
+                .filter((slug) => nodeProgress(progress, slug).testedOut === true),
+            );
+            const [firstResetSlug] = testedOut;
+            return Result.succeed({
+              progress: {
+                ...progress,
+                nodes: Object.fromEntries(
+                  Object.entries(progress.nodes).map(([slug, entry]) => [
+                    slug,
+                    testedOut.has(slug) ? withoutTestOut(entry) : entry,
+                  ]),
+                ),
+                lastActiveAt: nowIso,
+                ...(firstResetSlug === undefined
+                  ? {}
+                  : {
+                      lastSessionHandoff: {
+                        nodeSlug: firstResetSlug,
+                        summary:
+                          `Reset tested-out nodes in cluster ${cluster.title} to practice again.`.slice(
+                            0,
+                            500,
+                          ),
+                        updatedAt: nowIso,
+                      },
+                    }),
+              },
+              value: undefined,
+            });
+          });
+          return {
+            tree: yield* snapshot(saved.state),
+            committedResult: saved.committedResult,
+          };
+        }),
+      );
+      yield* notifyResultSaved({ ...outcome.committedResult, invalidateOnly: true });
+      return outcome.tree;
     },
-    locked,
   );
 
   const preflight: LearnService["Service"]["preflight"] = Effect.fn("LearnService.preflight")(

@@ -4,7 +4,7 @@ import * as DateTime from "effect/DateTime";
 import type * as ProjectionStore from "./ProjectionStore.ts";
 
 export const MAX_OVERDUE_ARM_MS = 24 * 60 * 60 * 1000;
-export const LEARN_AUTO_ARM_PREFIX = "learn-auto-arm:";
+const LEARN_AUTO_ARM_PREFIX = "learn-auto-arm:";
 
 export interface LearnAutoArmRef {
   readonly requestId?: string | undefined;

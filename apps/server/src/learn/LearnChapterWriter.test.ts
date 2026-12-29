@@ -76,6 +76,7 @@ interface AgentStub {
   readonly driver: string;
   readonly models: ReadonlyArray<string>;
   readonly ready?: boolean;
+  readonly auth?: ServerProvider["auth"];
   usageLimits?: ServerProvider["usageLimits"];
 }
 
@@ -91,7 +92,7 @@ const agentInstance = (agent: AgentStub) =>
         enabled: true,
         installed: true,
         status: "ready",
-        auth: { status: agent.ready === false ? "unauthenticated" : "authenticated" },
+        auth: agent.auth ?? { status: agent.ready === false ? "unauthenticated" : "authenticated" },
         models: agent.models.map((slug) => ({ slug })),
         ...(agent.usageLimits === undefined ? {} : { usageLimits: agent.usageLimits }),
       })),
@@ -197,6 +198,8 @@ const makeHarness = (
     }) => Effect.Effect<void, LearnStorageError>;
     readonly onLaunchRecorded?: (record: LaunchRecord) => Effect.Effect<void>;
     readonly beforeGetInstance?: (instanceId: string) => Effect.Effect<void>;
+    readonly beforeWithSettingsSnapshot?: () => Effect.Effect<void>;
+    readonly onRegistryFileWritten?: (path: string) => Effect.Effect<void>;
     readonly gitExecute?: (input: {
       readonly cwd: string;
       readonly args: ReadonlyArray<string>;
@@ -305,7 +308,7 @@ const makeHarness = (
             },
           ]),
         );
-  const settings = ServerSettings.layerTest({
+  const baseSettings = ServerSettings.layerTest({
     ...DEFAULT_SERVER_SETTINGS,
     defaultModelSelection: options.defaultModelSelection ?? defaultModel,
     autoWriteNextChapter: options.autoWriteNextChapter ?? false,
@@ -315,6 +318,22 @@ const makeHarness = (
       ...options.projectSettingsOverrides,
     },
   });
+  const settings =
+    options.beforeWithSettingsSnapshot === undefined
+      ? baseSettings
+      : Layer.effect(
+          ServerSettings.ServerSettingsService,
+          Effect.gen(function* () {
+            const inner = yield* ServerSettings.ServerSettingsService;
+            return {
+              ...inner,
+              withSettingsSnapshot: (use) =>
+                options.beforeWithSettingsSnapshot!().pipe(
+                  Effect.andThen(inner.withSettingsSnapshot(use)),
+                ),
+            };
+          }),
+        ).pipe(Layer.provide(baseSettings));
   const agents = (options.agents ?? defaultAgents).map(agentInstance);
   const providers = Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
     getInstance: (instanceId: string) =>
@@ -338,6 +357,29 @@ const makeHarness = (
   const textGeneration = Layer.succeed(TextGeneration.TextGeneration, {
     generateThreadTitle: () => Effect.succeed({ title: "Title" }),
   } as unknown as TextGeneration.TextGeneration["Service"]);
+
+  const fsLayer =
+    options.onRegistryFileWritten === undefined
+      ? platformLayer
+      : Layer.effect(
+          FileSystem.FileSystem,
+          Effect.gen(function* () {
+            const inner = yield* FileSystem.FileSystem;
+            return FileSystem.FileSystem.of({
+              ...inner,
+              rename: (from, to) =>
+                inner
+                  .rename(from, to)
+                  .pipe(
+                    Effect.tap(() =>
+                      to.endsWith("registry.json")
+                        ? options.onRegistryFileWritten!(to)
+                        : Effect.void,
+                    ),
+                  ),
+            });
+          }),
+        ).pipe(Layer.provideMerge(platformLayer));
 
   const layer = Layer.mergeAll(
     LearnChapterWriter.layer,
@@ -368,7 +410,7 @@ const makeHarness = (
       ),
     ),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), baseDir)),
-    Layer.provideMerge(platformLayer),
+    Layer.provideMerge(fsLayer),
   );
 
   return { layer, projects, launches, chats };
@@ -3763,17 +3805,24 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             expect(stopOccHarness.launches[1]!.message).toContain("Course occ-b");
           }).pipe(Effect.provide(stopOccHarness.layer));
 
-          // R7 H3: A completed or ready automatic parent retains occupancy while its helper child
-          // thread still writes, without hiding the ready chapter; B launches once the helper ends.
+          // R7 H3 + R8 M2/L2: A completed automatic parent writes all its lessons so `writing`
+          // clears immediately (chapter opens), while persisting `activeAutoThreadId` so occupancy
+          // survives BOTH helper activity AND a simulated server restart until the helper ends.
           const helperOccBase = `${baseDir}/helper-occ`;
           const rootHelpA = `${helperOccBase}/courses/help-a`;
           const rootHelpB = `${helperOccBase}/courses/help-b`;
-          writeThreeChapterCourse(rootHelpA, { courseUid: "uid-help-a", courseId: "help-a" });
+          const courseHelpA = writeThreeChapterCourse(rootHelpA, {
+            courseUid: "uid-help-a",
+            courseId: "help-a",
+          });
           writeThreeChapterCourse(rootHelpB, { courseUid: "uid-help-b", courseId: "help-b" });
           const helperOccHarness = makeHarness(helperOccBase, { autoWriteNextChapter: true });
+          let persistedThreadA = ThreadId.make("placeholder-a");
+          let persistedProjA = ProjectId.make("placeholder-proj-a");
           yield* Effect.gen(function* () {
             const writer = yield* LearnChapterWriter.LearnChapterWriter;
             const learn = yield* LearnService.LearnService;
+            const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
             yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
             yield* Effect.yieldNow;
 
@@ -3791,29 +3840,73 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             yield* TestClock.adjust("6 seconds");
             yield* writer.sweepAutoWrite;
             expect(helperOccHarness.launches).toHaveLength(1);
-            const threadA = helperOccHarness.launches[0]!.threadId;
-            const projA = helperOccHarness.launches[0]!.projectId;
+            persistedThreadA = helperOccHarness.launches[0]!.threadId;
+            persistedProjA = helperOccHarness.launches[0]!.projectId;
             const helperA = ThreadId.make("helper-of-auto-a");
             helperOccHarness.chats.add(helperA, {
-              helperOf: threadA,
-              projectId: projA,
+              helperOf: persistedThreadA,
+              projectId: persistedProjA,
               initialStatus: "running",
             });
-            // End A's parent as completed (unfinished -> `ended` set without `closedAt`).
-            helperOccHarness.chats.endRun(threadA, "completed");
-            yield* writer.follow(threadA);
+            // Write BOTH Functions lessons so the chapter is ready and `writing` clears immediately!
+            courseHelpA.writeLesson("f1");
+            courseHelpA.writeLesson("f2");
+            helperOccHarness.chats.endRun(persistedThreadA, "completed");
+            yield* writer.follow(persistedThreadA);
+            const entryAfterReady = (yield* registry.list).find(
+              (item) => item.courseUid === "uid-help-a",
+            );
+            expect(entryAfterReady?.writing).toBeUndefined();
+            expect(entryAfterReady?.activeAutoThreadId).toBe(persistedThreadA);
+
             yield* writer.notifyAutoWriteChanged;
             yield* writer.sweepAutoWrite;
             // B MUST stay blocked while A's helper is still running!
             expect(helperOccHarness.launches).toHaveLength(1);
+          }).pipe(Effect.provide(helperOccHarness.layer));
 
-            // End A's helper -> notify -> B launches!
-            helperOccHarness.chats.endRun(helperA, "completed");
+          // Simulate server restart with the same persisted registry and still-running helper!
+          const helperOccBoot2 = makeHarness(helperOccBase, { autoWriteNextChapter: true });
+          const helperABoot2 = ThreadId.make("helper-of-auto-a");
+          helperOccBoot2.chats.add(persistedThreadA, {
+            projectId: persistedProjA,
+            initialStatus: "completed",
+          });
+          helperOccBoot2.chats.add(helperABoot2, {
+            helperOf: persistedThreadA,
+            projectId: persistedProjA,
+            initialStatus: "running",
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:05:00.000Z"));
+            yield* writer.reconcileOnStart;
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootHelpB,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed after restart",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            // Across restart, persisted `activeAutoThreadId` still blocks B while helper runs!
+            expect(helperOccBoot2.launches).toHaveLength(0);
+
+            // End helper -> notify -> B launches and `activeAutoThreadId` is cleared!
+            helperOccBoot2.chats.endRun(helperABoot2, "completed");
             yield* writer.notifyAutoWriteChanged;
             yield* writer.sweepAutoWrite;
-            expect(helperOccHarness.launches).toHaveLength(2);
-            expect(helperOccHarness.launches[1]!.message).toContain("Course help-b");
-          }).pipe(Effect.provide(helperOccHarness.layer));
+            expect(helperOccBoot2.launches).toHaveLength(1);
+            expect(helperOccBoot2.launches[0]!.message).toContain("Course help-b");
+            const entryCleared = (yield* registry.list).find(
+              (item) => item.courseUid === "uid-help-a",
+            );
+            expect(entryCleared?.activeAutoThreadId).toBeUndefined();
+          }).pipe(Effect.provide(helperOccBoot2.layer));
 
           // R7 H2: Folder swap at Step B lookup #5 is caught by final disk identity verification
           // before reservation and never launches into the replacement course folder.
@@ -3902,14 +3995,6 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             const sweepFiber = yield* writer.sweepAutoWrite.pipe(Effect.forkChild);
             yield* Deferred.await(changedEntered);
             // Simulate an unrelated chat event bumping `sweepChangeVersion` during Step B.
-            // Also verify a fresh subscriber during Step B never sees a provisional writer (R7 M3).
-            const midSnapshot = Option.getOrThrow(
-              yield* writer.stream({ includeAutoWrite: true }).pipe(Stream.runHead),
-            );
-            expect(midSnapshot._tag).toBe("Snapshot");
-            if (midSnapshot._tag === "Snapshot") {
-              expect(midSnapshot.courses).toHaveLength(0);
-            }
             yield* writer.notifyAutoWriteChanged;
             yield* Deferred.succeed(changedRelease, undefined);
             yield* Fiber.join(sweepFiber);
@@ -4113,6 +4198,291 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             yield* writer.sweepAutoWrite;
             expect(cursorHarness.launches).toHaveLength(0);
           }).pipe(Effect.provide(cursorHarness.layer));
+
+          // R8 H2: Calling `redoCluster` during Step B invalidates in-flight automatic eligibility
+          // without becoming a new launch trigger.
+          const redoBase = `${baseDir}/redo-stepb`;
+          const rootRedo = `${redoBase}/courses/redo-course`;
+          writeThreeChapterCourse(rootRedo, {
+            courseUid: "uid-redo-course",
+            courseId: "redo-course",
+          });
+          const redoEntered = yield* Deferred.make<void>();
+          const redoRelease = yield* Deferred.make<void>();
+          let redoPicks = 0;
+          const redoHarness = makeHarness(redoBase, {
+            autoWriteNextChapter: true,
+            beforeGetInstance: () =>
+              Effect.gen(function* () {
+                redoPicks += 1;
+                if (redoPicks === 5) {
+                  yield* Deferred.succeed(redoEntered, undefined);
+                  yield* Deferred.await(redoRelease);
+                }
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+            yield* learn.testOutCluster({
+              workspaceRoot: rootRedo,
+              clusterId: "vars",
+              score: 0.95,
+              unassisted: true,
+            });
+            yield* TestClock.adjust("6 seconds");
+            const sweepFiber = yield* writer.sweepAutoWrite.pipe(Effect.forkChild);
+            yield* Deferred.await(redoEntered);
+            yield* learn.redoCluster({ workspaceRoot: rootRedo, clusterId: "vars" });
+            yield* Deferred.succeed(redoRelease, undefined);
+            yield* Fiber.join(sweepFiber);
+            expect(redoHarness.launches).toHaveLength(0);
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(redoHarness.launches).toHaveLength(0);
+          }).pipe(Effect.provide(redoHarness.layer));
+
+          // R8 M1: A second qualifying result R2 arriving while a Git save is still pending updates
+          // the deferred waiter instead of letting R1 overwrite it and get permanently rejected.
+          const multiSaveBase = `${baseDir}/multi-save-waiter`;
+          const rootMultiSave = `${multiSaveBase}/courses/multi-save`;
+          writeThreeChapterCourse(rootMultiSave, {
+            courseUid: "uid-multi-save",
+            courseId: "multi-save",
+          });
+          let multiSavePending = true;
+          const multiSaveRelease = yield* Deferred.make<void>();
+          const multiSaveHistory = Layer.succeed(LearnGitHistory.LearnGitHistory, {
+            coursesRoot: `${multiSaveBase}/courses`,
+            initCourse: () => Effect.void,
+            commitChanges: () => Effect.succeed({ _tag: "Clean" as const }),
+            commitInBackground: () => Effect.void,
+            hasPendingSave: () => Effect.sync(() => multiSavePending),
+            whenSaved: () => Deferred.await(multiSaveRelease),
+            finishSaves: Effect.void,
+          });
+          const multiSaveHarness = makeHarness(multiSaveBase, {
+            autoWriteNextChapter: true,
+            historyLayer: multiSaveHistory,
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+            yield* learn.markRead({ workspaceRoot: rootMultiSave, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootMultiSave,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "R1",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            // Save R2 while Git is still pending and sweep again after 6 seconds!
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootMultiSave,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "R2",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(multiSaveHarness.launches).toHaveLength(0);
+            // Release Git save -> waiter must restore R2 (NOT stale R1) and launch!
+            multiSavePending = false;
+            yield* Deferred.succeed(multiSaveRelease, undefined);
+            yield* Effect.yieldNow;
+            yield* writer.sweepAutoWrite;
+            expect(multiSaveHarness.launches).toHaveLength(1);
+          }).pipe(Effect.provide(multiSaveHarness.layer));
+
+          // R8 M4: An authenticated API-key probe reporting `unavailable: unsupported` with zero
+          // windows must NOT clear a live chat-derived usage-limit hold before reset.
+          const apiKeyLimitBase = `${baseDir}/apikey-unsupported`;
+          const rootApiKey = `${apiKeyLimitBase}/courses/apikey-course`;
+          writeThreeChapterCourse(rootApiKey, {
+            courseUid: "uid-apikey-course",
+            courseId: "apikey-course",
+          });
+          const apiKeyModel: ModelSelection = {
+            instanceId: ProviderInstanceId.make("codex"),
+            model: "gpt-5.4",
+          };
+          const apiKeyHarness = makeHarness(apiKeyLimitBase, {
+            autoWriteNextChapter: true,
+            defaultModelSelection: apiKeyModel,
+            agents: [
+              {
+                instanceId: "codex",
+                driver: "codex",
+                models: ["gpt-5.4"],
+                auth: { status: "authenticated", type: "apiKey" },
+                usageLimits: {
+                  checkedAt: "2026-12-28T10:05:00.000Z",
+                  windows: [],
+                  unavailable: {
+                    reason: "unsupported",
+                    message: "Usage limits are not reported for API keys.",
+                  },
+                },
+              },
+            ],
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+            apiKeyHarness.chats.add(ThreadId.make("apikey-limited-chat"), {
+              projectId: ProjectId.make("proj-apikey"),
+              modelSelection: apiKeyModel,
+            });
+            apiKeyHarness.chats.endRun(ThreadId.make("apikey-limited-chat"), "failed", {
+              class: "usage_limit",
+              message: "API key rate limit reached",
+              resetAt: "2026-12-28T15:00:00.000Z",
+            });
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:06:00.000Z"));
+            yield* learn.markRead({ workspaceRoot: rootApiKey, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootApiKey,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(apiKeyHarness.launches).toHaveLength(0);
+          }).pipe(Effect.provide(apiKeyHarness.layer));
+
+          // R8 M3/L1: While paused inside the true post-reservation provisional window (registry HAS
+          // the reservation, final authorization has NOT run), BOTH `writer.stream` AND
+          // `LearnLibraryService.listLibrary` hide the provisional `writing` and `authoringThreadIds`.
+          const provBase = `${baseDir}/provisional-window`;
+          const rootProvA = `${provBase}/courses/prov-a`;
+          writeThreeChapterCourse(rootProvA, { courseUid: "uid-prov-a", courseId: "prov-a" });
+          const provEntered = yield* Deferred.make<void>();
+          const provRelease = yield* Deferred.make<void>();
+          let provSnapshots = 0;
+          const provHarness = makeHarness(provBase, {
+            autoWriteNextChapter: true,
+            beforeWithSettingsSnapshot: () =>
+              Effect.gen(function* () {
+                provSnapshots += 1;
+                if (provSnapshots === 1) {
+                  yield* Deferred.succeed(provEntered, undefined);
+                  yield* Deferred.await(provRelease);
+                }
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            const library = yield* LearnLibraryService.LearnLibraryService;
+            const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+            const settings = yield* ServerSettings.ServerSettingsService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+            yield* learn.markRead({ workspaceRoot: rootProvA, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootProvA,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            const sweepFiber = yield* writer.sweepAutoWrite.pipe(Effect.forkChild);
+            yield* Deferred.await(provEntered);
+
+            // Registry genuinely holds the provisional reservation right now (R8 L1)!
+            const rawEntry = (yield* registry.list).find((item) => item.courseUid === "uid-prov-a");
+            expect(rawEntry?.writing).toBeDefined();
+            const provThreadId = rawEntry!.writing!.threadId;
+            expect(writer.isProvisionalThread(provThreadId)).toBe(true);
+            // Fresh stream snapshot MUST hide the provisional reservation (R8 M3/L1)!
+            const provSnap = Option.getOrThrow(
+              yield* writer.stream({ includeAutoWrite: true }).pipe(Stream.runHead),
+            );
+            expect(provSnap._tag).toBe("Snapshot");
+            if (provSnap._tag === "Snapshot") {
+              expect(provSnap.courses).toHaveLength(0);
+            }
+            // Library snapshot MUST ALSO hide both `writing` and provisional `authoringThreadIds` (R8 M3)!
+            const libSnap = yield* library.listLibrary({});
+            const libCourse = libSnap.courses.find((course) => course.courseUid === "uid-prov-a");
+            expect(libCourse).toBeDefined();
+            expect(libCourse?.writing).toBeUndefined();
+            expect(libCourse?.authoringThreadIds).not.toContain(provThreadId);
+
+            // Revoke via switch-off and release -> rolls back cleanly with 0 launches!
+            yield* settings.updateSettings({ autoWriteNextChapter: false });
+            yield* Deferred.succeed(provRelease, undefined);
+            yield* Fiber.join(sweepFiber);
+            expect(provHarness.launches).toHaveLength(0);
+            expect(writer.isProvisionalThread(provThreadId)).toBe(false);
+            const afterRollback = (yield* registry.list).find(
+              (item) => item.courseUid === "uid-prov-a",
+            );
+            expect(afterRollback?.writing).toBeUndefined();
+          }).pipe(Effect.provide(provHarness.layer));
+
+          // R8 H1: Folder swap occurring right as `registry.modify` commits the reservation to disk
+          // is caught by post-reservation `verifyDiskCourseIdentity` before final authorization!
+          const postResBase = `${baseDir}/post-reserve-swap`;
+          const rootPostA = `${postResBase}/courses/post-a`;
+          const rootPostB = `${postResBase}/courses/post-b-tmp`;
+          const rootPostMoved = `${postResBase}/courses/post-a-moved`;
+          writeThreeChapterCourse(rootPostA, { courseUid: "uid-post-a", courseId: "post-a" });
+          writeThreeChapterCourse(rootPostB, { courseUid: "uid-post-b", courseId: "post-b" });
+          let swappedAfterReserve = false;
+          const postResHarness = makeHarness(postResBase, {
+            autoWriteNextChapter: true,
+            onRegistryFileWritten: (filePath) =>
+              Effect.sync(() => {
+                if (swappedAfterReserve) return;
+                const raw = NodeFS.readFileSync(filePath, "utf8");
+                if (raw.includes('"uid-post-a"') && raw.includes('"writing"')) {
+                  swappedAfterReserve = true;
+                  NodeFS.renameSync(rootPostA, rootPostMoved);
+                  NodeFS.renameSync(rootPostB, rootPostA);
+                }
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+            yield* learn.markRead({ workspaceRoot: rootPostA, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootPostA,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(swappedAfterReserve).toBe(true);
+            expect(postResHarness.launches).toHaveLength(0);
+            const afterSwapRollback = (yield* registry.list).find(
+              (item) => item.courseUid === "uid-post-a",
+            );
+            expect(afterSwapRollback?.writing).toBeUndefined();
+          }).pipe(Effect.provide(postResHarness.layer));
 
           // R6 M3: Deleting the chat of an unfinished failed/stopped automatic writer persists
           // `suppressedAutoStage` so saving another result does NOT automatically retry (Case #31).
