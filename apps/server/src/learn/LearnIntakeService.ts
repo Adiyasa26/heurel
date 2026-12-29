@@ -12,6 +12,7 @@ import {
   type LearnWizardPlan,
   parseLearnWizardPlan,
 } from "@heurel/shared/learnPlanning";
+import { LEARN_PROFILE_GENERATION_MAX_CHARS } from "@heurel/shared/learnProfile";
 import type { LearnWizardGenerationInput } from "@heurel/provider-core/server/textGeneration";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -25,6 +26,7 @@ import * as Schema from "effect/Schema";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { LearnGenerationError } from "./LearnErrors.ts";
+import * as LearnProfileService from "./LearnProfileService.ts";
 
 const INTAKE_RESPONSE_TIMEOUT = "60 seconds" as const;
 const WARMUP_RESPONSE_TIMEOUT = "90 seconds" as const;
@@ -82,18 +84,23 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const textGeneration = yield* TextGeneration.TextGeneration;
   const fileSystem = yield* FileSystem.FileSystem;
+  const learnProfile = yield* LearnProfileService.LearnProfileService;
 
   const planIntake: LearnIntakeService["Service"]["planIntake"] = Effect.fn(
     "LearnIntakeService.planIntake",
   )(
     function* (input) {
       const settings = yield* serverSettings.getSettings;
+      const learnerProfile = yield* learnProfile.formatForPrompt(
+        LEARN_PROFILE_GENERATION_MAX_CHARS,
+      );
       // Providers spawn in a working directory; intake planning must never read a checkout.
       const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "heurel-learn-intake-" });
       return yield* textGeneration.generateLearnIntake({
         cwd,
         goal: input.goal,
         ...(input.background === undefined ? {} : { background: input.background }),
+        ...(learnerProfile === undefined ? {} : { learnerProfile }),
         ...(input.history === undefined ? {} : { history: input.history }),
         ...(input.intent === undefined ? {} : { intent: input.intent }),
         modelSelection: input.modelSelection ?? settings.textGenerationModelSelection,
@@ -147,12 +154,16 @@ const make = Effect.gen(function* () {
     const generated = yield* Effect.exit(
       Effect.gen(function* () {
         const settings = yield* serverSettings.getSettings;
+        const learnerProfile = yield* learnProfile.formatForPrompt(
+          LEARN_PROFILE_GENERATION_MAX_CHARS,
+        );
         // Providers spawn in a working directory; wizard planning must never read a checkout.
         const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "heurel-learn-wizard-" });
         return yield* textGeneration.generateLearnWizard({
           cwd,
           topic: input.topic,
           ...(input.references === undefined ? {} : { references: input.references }),
+          ...(learnerProfile === undefined ? {} : { learnerProfile }),
           ...(input.answered === undefined ? {} : { answered: input.answered }),
           modelSelection: input.modelSelection ?? settings.textGenerationModelSelection,
           responseTimeout: WIZARD_RESPONSE_TIMEOUT,

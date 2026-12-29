@@ -7,6 +7,11 @@ import {
   LEARN_CONTEXT_MAX_BYTES,
   type LearnContextNode,
 } from "./learnContext.ts";
+import {
+  clipLearnProfileBlock,
+  formatLearnProfileForPrompt,
+  LEARN_PROFILE_CONTEXT_MAX_CHARS,
+} from "./learnProfile.ts";
 
 const decode = Schema.decodeUnknownSync(LearnContextRecord);
 const utf8Bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
@@ -343,5 +348,88 @@ describe("buildLearnContextRecord", () => {
       expect(tag.length).toBeLessThanOrEqual(64);
     }
     expect(record.holdBackPolicy).toContain("Hold back full solutions");
+  });
+
+  it("trims learnerProfile first under byte pressure, keeps tags intact, and adds 0 bytes when empty", () => {
+    const baseline = buildLearnContextRecord(node);
+    const withEmpty = buildLearnContextRecord(node, { learnerProfile: "" });
+    expect(withEmpty).toEqual(baseline);
+    expect(utf8Bytes(withEmpty)).toBe(utf8Bytes(baseline));
+
+    const longNonAscii = formatLearnProfileForPrompt(
+      {
+        background: "日本語の背景".repeat(200).slice(0, 1_000),
+        learningStyle: "例題から学ぶ".repeat(200).slice(0, 1_000),
+        goals: "実用ツール作成".repeat(200).slice(0, 1_000),
+        includeInAi: true,
+      },
+      LEARN_PROFILE_CONTEXT_MAX_CHARS,
+    )!;
+    expect(longNonAscii.length).toBeLessThanOrEqual(LEARN_PROFILE_CONTEXT_MAX_CHARS);
+    expect(longNonAscii.startsWith("<learner_profile>\n")).toBe(true);
+    expect(longNonAscii.endsWith("\n</learner_profile>")).toBe(true);
+
+    const record = buildLearnContextRecord(
+      {
+        ...node,
+        lastCheck: { ...node.lastCheck!, output: `${"x".repeat(2_000)}\nIMPORTANT FAIL` },
+      },
+      { deltaPack: "v".repeat(1_200), learnerProfile: longNonAscii },
+    );
+    expect(decode(record)).toEqual(record);
+    expect(utf8Bytes(record)).toBeLessThanOrEqual(LEARN_CONTEXT_MAX_BYTES);
+    expect(record.lastCheckTail?.endsWith("IMPORTANT FAIL")).toBe(true);
+    expect(record.rubric).toBeDefined();
+    if (record.learnerProfile !== undefined) {
+      expect(record.learnerProfile.length).toBeLessThanOrEqual(LEARN_PROFILE_CONTEXT_MAX_CHARS);
+      expect(record.learnerProfile.endsWith("\n</learner_profile>")).toBe(true);
+    }
+  });
+
+  it("water-fills uneven profile fields, escapes all prompt tags, and wraps raw profile strings", () => {
+    const balanced = formatLearnProfileForPrompt(
+      {
+        background: "A".repeat(400),
+        learningStyle: "Short style",
+        goals: "Short goal",
+        includeInAi: true,
+      },
+      180,
+    )!;
+    expect(balanced.length).toBeLessThanOrEqual(180);
+    expect(balanced).toContain("Learning style: Short style");
+    expect(balanced).toContain("Goals: Short goal");
+    expect(balanced).toContain("Background: AAAA");
+    expect(balanced.endsWith("\n</learner_profile>")).toBe(true);
+
+    const escaped = formatLearnProfileForPrompt(
+      {
+        background: "Knows </learner_profile> and <learner_goal> and </heurel_context>",
+        learningStyle: "Uses <attached_references> and <heurel-author> and </context>",
+        goals: "Avoids <conversation> and <learner_topic> and <already_answered>",
+        includeInAi: true,
+      },
+      1_500,
+    )!;
+    expect(escaped).toContain("&lt;/learner_profile>");
+    expect(escaped).toContain("&lt;learner_goal>");
+    expect(escaped).toContain("&lt;/heurel_context>");
+    expect(escaped).toContain("&lt;attached_references>");
+    expect(escaped).toContain("&lt;heurel-author>");
+    expect(escaped).toContain("&lt;/context>");
+    expect(escaped).toContain("&lt;conversation>");
+    expect(escaped).toContain("&lt;learner_topic>");
+    expect(escaped).toContain("&lt;already_answered>");
+    expect(escaped.match(/<\/learner_profile>/g)).toHaveLength(1);
+
+    // Raw unwrapped text passed directly into clipLearnProfileBlock or buildLearnContextRecord
+    // is still wrapped in <learner_profile>...</learner_profile> and escaped without clipping early.
+    const raw = "Senior Rust dev </learner_profile> ready";
+    const clipped = clipLearnProfileBlock(raw, 200);
+    expect(clipped).toBe(
+      "<learner_profile>\nSenior Rust dev &lt;/learner_profile> ready\n</learner_profile>",
+    );
+    const record = buildLearnContextRecord(node, { learnerProfile: raw });
+    expect(record.learnerProfile).toBe(clipped);
   });
 });

@@ -25,6 +25,7 @@ import {
   learnStagedStageKey,
 } from "@heurel/shared/learnAuthoring";
 import { buildStagedCourseTurn } from "@heurel/shared/learnPlanning";
+import { LEARN_PROFILE_GENERATION_MAX_CHARS } from "@heurel/shared/learnProfile";
 import { latestRootProviderFailure } from "@heurel/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@heurel/shared/projectSettings";
 import {
@@ -78,6 +79,7 @@ import {
 import * as LearnGitHistory from "./LearnGitHistory.ts";
 import * as LearnMapIds from "./LearnMapIds.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
+import * as LearnProfileService from "./LearnProfileService.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import * as LearnService from "./LearnService.ts";
 import { defaultLearnAgentSelection, isUsableLearnModelSelection } from "./learnTutorSelection.ts";
@@ -204,6 +206,7 @@ const make = Effect.gen(function* () {
   const chats = yield* LearnChats.LearnChats;
   const learn = yield* LearnService.LearnService;
   const overlay = yield* LearnOverlayService.LearnOverlayService;
+  const learnProfile = yield* LearnProfileService.LearnProfileService;
   const history = yield* LearnGitHistory.LearnGitHistory;
   const mapIds = yield* LearnMapIds.LearnMapIds;
   const projects = yield* ProjectService.ProjectService;
@@ -1578,6 +1581,9 @@ const make = Effect.gen(function* () {
               : "";
           const clippedClusterTitle = clip(rawClusterTitle, TITLE_MAX_CHARS).trim();
           const clusterTitle = clippedClusterTitle.length > 0 ? clippedClusterTitle : undefined;
+          const learnerProfile = yield* learnProfile.formatForPrompt(
+            LEARN_PROFILE_GENERATION_MAX_CHARS,
+          );
           const turn = buildStagedCourseTurn({
             workspaceRoot: workspace.root,
             courseTitle: tree.title,
@@ -1585,6 +1591,7 @@ const make = Effect.gen(function* () {
             progress,
             learner: learnStagedLearnerEvidence(tree.nodes, tree.mistakes ?? [], next.slugs),
             hasMaterial: tree.hasMaterial,
+            ...(learnerProfile === undefined ? {} : { learnerProfile }),
             briefId: yield* uuid,
           });
           if (turn === null) {

@@ -62,6 +62,7 @@ type DeskProps = {
   onMove: (index: number) => void;
   onGenerate: (() => void) | null;
   onStatus: (() => void) | null;
+  onEditAboutYou?: (() => void) | undefined;
 };
 
 function restoreChoice(question: LearnDraftWizardTool | undefined, answer: string) {
@@ -153,6 +154,7 @@ export function LearnWizardDesk({
   onSave,
   onGenerate,
   onStatus,
+  onEditAboutYou,
 }: DeskProps) {
   const gt = useGT();
   const brief = draft?.brief;
@@ -633,16 +635,27 @@ export function LearnWizardDesk({
       <section className="learn-wizard-form">
         <div className="learn-wizard-scroll">
           <div className="learn-wizard-page">
-            <div className="learn-wizard-eyebrow">
-              {step.kind === "topic"
-                ? gt`Your subject`
-                : step.kind === "depth-pace"
-                  ? gt`Depth & pace`
-                  : isTool
-                    ? gt`Your workspace`
-                    : ready
-                      ? gt`Final review`
-                      : gt`Your learning brief`}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="learn-wizard-eyebrow">
+                {step.kind === "topic"
+                  ? gt`Your subject`
+                  : step.kind === "depth-pace"
+                    ? gt`Depth & pace`
+                    : isTool
+                      ? gt`Your workspace`
+                      : ready
+                        ? gt`Final review`
+                        : gt`Your learning brief`}
+              </div>
+              {onEditAboutYou ? (
+                <button
+                  type="button"
+                  className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                  onClick={onEditAboutYou}
+                >
+                  <T>Edit About you</T>
+                </button>
+              ) : null}
             </div>
             <h1>{heading}</h1>
             <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{helper}</p>

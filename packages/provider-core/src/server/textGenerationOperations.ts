@@ -269,6 +269,7 @@ export function fromRunner(
         references: input.references,
         goal: input.goal,
         background: input.background,
+        learnerProfile: input.learnerProfile,
         history: input.history,
         intent: input.intent,
       }),

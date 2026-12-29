@@ -76,6 +76,7 @@ import { planLearnImport, runLearnImport } from "./learnImport.ts";
 import * as LearnLibraryService from "./LearnLibraryService.ts";
 import * as LearnMapIds from "./LearnMapIds.ts";
 import * as LearnMaterialService from "./LearnMaterialService.ts";
+import * as LearnProfileService from "./LearnProfileService.ts";
 import * as LearnSourceReader from "./LearnSourceReader.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import * as LearnService from "./LearnService.ts";
@@ -315,6 +316,7 @@ const makeHarness = (
     LearnChats.layer,
     LearnDraftRepository.layer,
   ).pipe(
+    Layer.provideMerge(LearnProfileService.layer),
     Layer.provideMerge(LearnMaterialService.layer),
     Layer.provideMerge(LearnGitHistory.layer),
     Layer.provide(
@@ -478,6 +480,56 @@ describe("LearnDraftService", () => {
         expect(harness.launches[0]!.threadId).toBe(a!.lastAttempt?.threadId);
       }).pipe(Effect.provide(harness.layer));
     }),
+  );
+
+  it.effect(
+    "includes the learner profile in the launched course brief when sharing is on, and omits it when off",
+    () =>
+      withBaseDir((baseDir) => {
+        const harness = makeHarness(baseDir);
+        return Effect.gen(function* () {
+          const drafts = yield* LearnDraftService.LearnDraftService;
+          const profiles = yield* LearnProfileService.LearnProfileService;
+
+          yield* profiles.updateProfile({
+            background: "Senior TypeScript engineer",
+            learningStyle: "Short concrete examples",
+            goals: "Ship a Rust CLI",
+            includeInAi: true,
+          });
+          const firstDraft = yield* drafts.ensureDraft({
+            planningThreadId: planningThread,
+            proposal: proposal("Rust Enabled"),
+          });
+          yield* drafts.generateDraft({
+            draftId: firstDraft.id,
+            expectedRevision: firstDraft.revision,
+            modelSelection,
+          });
+          expect(harness.launches).toHaveLength(1);
+          expect(harness.launches[0]!.message).toContain("<learner_profile>");
+          expect(harness.launches[0]!.message).toContain("Background: Senior TypeScript engineer");
+
+          yield* profiles.updateProfile({
+            background: "Senior TypeScript engineer",
+            learningStyle: "Short concrete examples",
+            goals: "Ship a Rust CLI",
+            includeInAi: false,
+          });
+          const secondDraft = yield* drafts.ensureDraft({
+            planningThreadId: ThreadId.make("planning-thread-profile-off"),
+            proposal: proposal("Rust Paused"),
+          });
+          yield* drafts.generateDraft({
+            draftId: secondDraft.id,
+            expectedRevision: secondDraft.revision,
+            modelSelection,
+          });
+          expect(harness.launches).toHaveLength(2);
+          expect(harness.launches[1]!.message).not.toContain("<learner_profile>");
+          expect(harness.launches[1]!.message).not.toContain("Senior TypeScript engineer");
+        }).pipe(Effect.provide(harness.layer));
+      }),
   );
 
   it.effect(

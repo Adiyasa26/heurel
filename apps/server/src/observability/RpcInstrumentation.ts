@@ -261,6 +261,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.learnRenameCourse]: "learn",
   [WS_METHODS.learnDeleteCourse]: "learn",
   [WS_METHODS.learnRegenerateTitle]: "learn",
+  [WS_METHODS.learnGetProfile]: "learn",
+  [WS_METHODS.learnUpdateProfile]: "learn",
   [WS_METHODS.sourceControlLookupRepository]: "source-control",
   [WS_METHODS.sourceControlCloneRepository]: "source-control",
   [WS_METHODS.sourceControlPublishRepository]: "source-control",

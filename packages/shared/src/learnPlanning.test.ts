@@ -772,5 +772,14 @@ describe("learnPlanning wizard", () => {
     const repairTurn = buildStagedCourseTurn({ ...repairInput, briefId: "repair-1" })!;
     expect(repairTurn.prompt).toBe("Repair the Heurel course TypeScript Basics");
     expect(repairTurn.brief.brief).toBe(buildLearnStagedStagePrompt(repairInput));
+
+    const withProfile = buildStagedCourseTurn({
+      ...input,
+      learnerProfile: "<learner_profile>\nBackground: Knows Python\n</learner_profile>",
+      briefId: "stage-2",
+    })!;
+    expect(withProfile.brief.brief).toContain("<learner_profile>");
+    expect(withProfile.brief.brief).toContain("Background: Knows Python");
+    expect(turn.brief.brief).not.toContain("<learner_profile>");
   });
 });

@@ -2740,6 +2740,34 @@ export type LearnRegenerateTitleInput = typeof LearnRegenerateTitleInput.Type;
 export const LearnRegenerateTitleResult = Schema.Struct({ title: LearnDraftTitle });
 export type LearnRegenerateTitleResult = typeof LearnRegenerateTitleResult.Type;
 
+export const LEARN_LEARNER_PROFILE_FIELD_MAX_CHARS = 1_000;
+
+const LearnLearnerProfileField = Schema.String.check(
+  Schema.isMaxLength(LEARN_LEARNER_PROFILE_FIELD_MAX_CHARS),
+);
+
+/** Private learner profile stored in `<stateDir>/learn-state/profile.json`, never in Git. */
+export const LearnLearnerProfile = Schema.Struct({
+  version: Schema.Literal(1),
+  updatedAt: IsoDateTime,
+  background: LearnLearnerProfileField,
+  learningStyle: LearnLearnerProfileField,
+  goals: LearnLearnerProfileField,
+  includeInAi: Schema.Boolean,
+});
+export type LearnLearnerProfile = typeof LearnLearnerProfile.Type;
+
+export const LearnUpdateProfileInput = Schema.Struct({
+  background: LearnLearnerProfileField,
+  learningStyle: LearnLearnerProfileField,
+  goals: LearnLearnerProfileField,
+  includeInAi: Schema.Boolean,
+});
+export type LearnUpdateProfileInput = typeof LearnUpdateProfileInput.Type;
+
+export const LearnProfileProblem = Schema.Literals(["likely-secret"]);
+export type LearnProfileProblem = typeof LearnProfileProblem.Type;
+
 export const LearnRpcErrorCode = Schema.Literals([
   "invalid_request",
   "not_found",
@@ -2818,4 +2846,5 @@ export class LearnRpcError extends Schema.TaggedError<LearnRpcError>()("LearnRpc
   materialProblem: Schema.optional(LearnMaterialProblem),
   draftProblem: Schema.optional(LearnDraftProblem),
   chapterProblem: Schema.optional(LearnChapterProblem),
+  profileProblem: Schema.optional(LearnProfileProblem),
 }) {}

@@ -419,6 +419,7 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
         goal: input.goal,
         references: input.references,
         background: input.background,
+        learnerProfile: input.learnerProfile,
         history: input.history,
         intent: input.intent,
       }),

@@ -110,6 +110,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   learnChapterWriter: Schema.optionalKey(Schema.Boolean),
   /** Serves `autoWriteNextChapter` automatic staged chapter writing and `autoWrite` waiting states. */
   learnAutoWriteNextChapter: Schema.optionalKey(Schema.Boolean),
+  /** Serves `learn.getProfile` and `learn.updateProfile` ("About you" learner profile). */
+  learnProfile: Schema.optionalKey(Schema.Boolean),
   /** `learn.addMaterial` also takes the address of a web page. */
   learnPages: Schema.optionalKey(Schema.Boolean),
   /** `learn.refreshMaterial` */

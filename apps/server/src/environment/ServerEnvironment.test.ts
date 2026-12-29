@@ -126,6 +126,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
           learnStopGeneration: true,
           learnChapterWriter: true,
           learnAutoWriteNextChapter: true,
+          learnProfile: true,
           settledWorktreeCleanup: true,
           storageCleanupRun: true,
           projectWorktreeCleanup: true,

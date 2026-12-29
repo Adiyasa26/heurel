@@ -2,6 +2,7 @@ import { LEARN_CONTEXT_LIMITS, type LearnContextRecord } from "@heurel/contracts
 import type { LearnNodeDocument } from "@heurel/contracts/learn";
 
 import { isLearnCheckTimedOut, resolveLearnNodeKind, resolveLearnNodeRole } from "./learnTree.ts";
+import { clipLearnProfileBlock } from "./learnProfile.ts";
 
 import {
   sanitizeComposerContextLabel,
@@ -46,9 +47,17 @@ export interface LearnContextSession {
   readonly quickHelp?: boolean | undefined;
   /** The course has files or courses that the learner attached. */
   readonly hasMaterial?: boolean | undefined;
+  /** Formatted `<learner_profile>` block from the learner's private profile; lowest trim priority. */
+  readonly learnerProfile?: string | undefined;
 }
 
-type OptionalField = "holdBackPolicy" | "stepIntent" | "lastCheckTail" | "rubric" | "deltaPack";
+type OptionalField =
+  | "holdBackPolicy"
+  | "stepIntent"
+  | "lastCheckTail"
+  | "rubric"
+  | "deltaPack"
+  | "learnerProfile";
 
 function clip(text: string, max: number, keep: "start" | "end"): string {
   const trimmed = text.trim();
@@ -238,14 +247,20 @@ export function buildLearnContextRecord(
     ["lastCheckTail", lastCheckTail(node), "end"],
     ["rubric", observationRubric(node), "start"],
     ["deltaPack", session.deltaPack, "start"],
+    ["learnerProfile", session.learnerProfile, "start"],
   ];
   for (const [field, value, keep] of candidates) {
     if (value === undefined || value.trim().length === 0) continue;
     const withText = (room: number) => {
-      const clipped = clip(value, room, keep);
+      const clipped =
+        field === "learnerProfile" ? clipLearnProfileBlock(value, room) : clip(value, room, keep);
       return clipped.length === 0 ? undefined : { ...result, [field]: clipped };
     };
-    const whole = Math.min(LEARN_CONTEXT_LIMITS[field], value.trim().length);
+    const whole =
+      field === "learnerProfile"
+        ? clipLearnProfileBlock(value, LEARN_CONTEXT_LIMITS.learnerProfile).length
+        : Math.min(LEARN_CONTEXT_LIMITS[field], value.trim().length);
+    if (whole === 0) continue;
     const full = withText(whole);
     if (full !== undefined && fitsLearnContextBudget(full)) {
       result = full;
@@ -259,7 +274,9 @@ export function buildLearnContextRecord(
     while (low <= high) {
       const room = Math.floor((low + high) / 2);
       const next = withText(room);
-      if (next !== undefined && fitsLearnContextBudget(next)) {
+      if (next === undefined) {
+        low = room + 1;
+      } else if (fitsLearnContextBudget(next)) {
         best = next;
         low = room + 1;
       } else {
