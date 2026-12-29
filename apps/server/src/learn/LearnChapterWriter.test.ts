@@ -12,6 +12,7 @@ import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import type { ServerProvider } from "@heurel/contracts/server";
 import { DEFAULT_SERVER_SETTINGS, type ProjectSettingsOverrides } from "@heurel/contracts/settings";
 import type { ProviderInstance } from "@heurel/provider-core/server/driver";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -187,6 +188,8 @@ const makeHarness = (
       readonly projectId: ProjectId;
       readonly modelSelection: ModelSelection;
     }) => Effect.Effect<void, LearnStorageError>;
+    readonly onLaunchRecorded?: (record: LaunchRecord) => Effect.Effect<void>;
+    readonly beforeGetInstance?: (instanceId: string) => Effect.Effect<void>;
     readonly gitExecute?: (input: {
       readonly cwd: string;
       readonly args: ReadonlyArray<string>;
@@ -269,14 +272,18 @@ const makeHarness = (
             modelSelection: input.modelSelection,
           });
         }
-        launches.push({
+        const record: LaunchRecord = {
           threadId: input.threadId,
           projectId: input.projectId,
           modelSelection: input.modelSelection,
           runtimeMode: input.runtimeMode,
           title: input.title,
           message: input.initialMessage?.text ?? "",
-        });
+        };
+        launches.push(record);
+        if (options.onLaunchRecorded !== undefined) {
+          yield* options.onLaunchRecorded(record);
+        }
       }),
   } as unknown as ThreadLaunchService.ThreadLaunchService["Service"]);
 
@@ -304,7 +311,9 @@ const makeHarness = (
   const agents = (options.agents ?? defaultAgents).map(agentInstance);
   const providers = Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
     getInstance: (instanceId: string) =>
-      Effect.succeed(agents.find((agent) => agent.instanceId === instanceId)),
+      (options.beforeGetInstance ? options.beforeGetInstance(instanceId) : Effect.void).pipe(
+        Effect.as(agents.find((agent) => agent.instanceId === instanceId)),
+      ),
     listInstances: Effect.succeed(agents),
   } as unknown as ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]);
 
@@ -2109,15 +2118,27 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
   );
 
   it.effect(
-    "launches through the real Scheduler + LearnHistoryReactor graph, wakes on background tasks and held queues, and suppresses dry-run/re-read on already-qualified courses (H1, M3, L1)",
+    "launches through the real Scheduler + LearnHistoryReactor graph, wakes independently on background tasks and held queues, and suppresses disabled-save and dry-run triggers (H1, H2, M3, L1, L2)",
     () =>
       withBaseDir((baseDir) =>
         Effect.gen(function* () {
-          const root = `${baseDir}/courses/scheduled-course`;
+          const rootBg = `${baseDir}/courses/scheduled-bg`;
+          const rootHeld = `${baseDir}/courses/scheduled-held`;
           const rootDryRun = `${baseDir}/courses/dryrun-qualified`;
-          writeThreeChapterCourse(root, { courseUid: "uid-sched", courseId: "sched" });
+          const courseBg = writeThreeChapterCourse(rootBg, {
+            courseUid: "uid-sched-bg",
+            courseId: "sched-bg",
+          });
+          writeThreeChapterCourse(rootHeld, {
+            courseUid: "uid-sched-held",
+            courseId: "sched-held",
+          });
           writeThreeChapterCourse(rootDryRun, { courseUid: "uid-dryrun", courseId: "dryrun" });
-          const testHarness = makeHarness(baseDir, { autoWriteNextChapter: false });
+          const launchQueue = yield* Queue.unbounded<LaunchRecord>();
+          const testHarness = makeHarness(baseDir, {
+            autoWriteNextChapter: false,
+            onLaunchRecorded: (record) => Queue.offer(launchQueue, record).pipe(Effect.asVoid),
+          });
           const reactorEvents = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
           const engine = Layer.succeed(Orchestrator.OrchestratorV2, {
             streamReactorEvents: () => Stream.fromQueue(reactorEvents),
@@ -2139,8 +2160,9 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             const settings = yield* ServerSettings.ServerSettingsService;
             yield* Effect.yieldNow;
 
-            // L1 / Case #58: qualify dry-run course while switch is OFF, then enable switch and
-            // run trial check (`recordProgress: false`), re-read, and setDepth -> zero launches!
+            // H2 + L1 (Case #58): qualify dry-run course while switch is OFF, immediately turn
+            // switch ON (no delayed save event may trigger), then run trial check (`recordProgress: false`),
+            // re-read, and setDepth -> zero launches!
             yield* learn.markRead({ workspaceRoot: rootDryRun, nodeSlug: "v1" });
             yield* learn.recordExternalCheck({
               workspaceRoot: rootDryRun,
@@ -2164,53 +2186,42 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             yield* Effect.yieldNow;
             expect(testHarness.launches).toHaveLength(0);
 
-            // H1 + M3: bind a project with a pending background task AND a queued run so the course
-            // waits in `tutor-busy`, then clear the background task via `provider-thread.updated`
-            // and hold the queued run via `run.updated(queueHeld: true)` -> Scheduler launches it
-            // without any manual `writer.sweepAutoWrite` call!
-            const busyProject = ProjectId.make("proj-sched-busy");
+            // H1 + M3 (part 1): background task is the SOLE blocker on `rootBg` -> `provider-thread.updated`
+            // wakes Scheduler and launches without any manual `sweepAutoWrite` call.
+            const bgProject = ProjectId.make("proj-sched-bg");
             const bgThread = ThreadId.make("thread-sched-bg");
-            testHarness.projects.set(busyProject, root);
+            testHarness.projects.set(bgProject, rootBg);
             testHarness.chats.add(bgThread, {
-              projectId: busyProject,
-              initialStatus: "queued",
+              projectId: bgProject,
+              initialStatus: "completed",
             });
             testHarness.chats.chat(bgThread).pendingBackgroundTasks.push({ id: "bg-1" });
 
-            const waitingTutorBusy = yield* writer.stream({ includeAutoWrite: true }).pipe(
+            const waitingBg = yield* writer.stream({ includeAutoWrite: true }).pipe(
               Stream.filter(
                 (event) =>
                   event._tag === "AutoWriteUpsert" &&
-                  event.course.courseUid === "uid-sched" &&
+                  event.course.courseUid === "uid-sched-bg" &&
                   event.course.autoWrite === "tutor-busy",
-              ),
-              Stream.runHead,
-              Effect.forkChild,
-            );
-            const startedEvent = yield* writer.stream({ includeAutoWrite: true }).pipe(
-              Stream.filter(
-                (event) => event._tag === "Upsert" && event.course.courseUid === "uid-sched",
               ),
               Stream.runHead,
               Effect.forkChild,
             );
             yield* Effect.yieldNow;
 
-            yield* learn.markRead({ workspaceRoot: root, nodeSlug: "v1" });
+            yield* learn.markRead({ workspaceRoot: rootBg, nodeSlug: "v1" });
             yield* learn.recordExternalCheck({
-              workspaceRoot: root,
+              workspaceRoot: rootBg,
               nodeSlug: "v3",
               passed: true,
               summary: "Passed",
               verifier: "quiz",
               score: 1,
             });
-            yield* Effect.yieldNow;
             yield* TestClock.adjust("10 seconds");
-            expect(Option.isSome(yield* Fiber.join(waitingTutorBusy))).toBe(true);
+            expect(Option.isSome(yield* Fiber.join(waitingBg))).toBe(true);
             expect(testHarness.launches).toHaveLength(0);
 
-            // Clear background task first; queued (unheld) run still keeps it busy.
             testHarness.chats.chat(bgThread).pendingBackgroundTasks.length = 0;
             yield* Queue.offer(reactorEvents, {
               type: "provider-thread.updated",
@@ -2219,52 +2230,115 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             } as unknown as OrchestrationV2DomainEvent);
             yield* Effect.yieldNow;
             yield* TestClock.adjust("5 seconds");
-            yield* Effect.yieldNow;
-            expect(testHarness.launches).toHaveLength(0);
+            const firstLaunch = yield* Queue.take(launchQueue);
+            expect(firstLaunch.title).toBe("Write chapter: Functions");
 
-            // Mark the queued run as held and emit `run.updated(queueHeld: true)` -> reactor wakes Scheduler!
-            testHarness.chats.chat(bgThread).runs[0]!.queueHeld = true;
+            // Finish the first automatic chapter so `other-course` is clear for part 2.
+            courseBg.writeLesson("f1");
+            courseBg.writeLesson("f2");
+            testHarness.chats.endRun(firstLaunch.threadId, "completed");
+            yield* writer.follow(firstLaunch.threadId);
+
+            // M3 (part 2): unheld queued run is the SOLE blocker on `rootHeld` -> `run.updated(queueHeld: true)`
+            // wakes Scheduler and launches cleanly.
+            const heldProject = ProjectId.make("proj-sched-held");
+            const heldThread = ThreadId.make("thread-sched-held");
+            testHarness.projects.set(heldProject, rootHeld);
+            testHarness.chats.add(heldThread, {
+              projectId: heldProject,
+              initialStatus: "queued",
+            });
+            const waitingHeld = yield* writer.stream({ includeAutoWrite: true }).pipe(
+              Stream.filter(
+                (event) =>
+                  event._tag === "AutoWriteUpsert" &&
+                  event.course.courseUid === "uid-sched-held" &&
+                  event.course.autoWrite === "tutor-busy",
+              ),
+              Stream.runHead,
+              Effect.forkChild,
+            );
+            yield* Effect.yieldNow;
+
+            yield* learn.markRead({ workspaceRoot: rootHeld, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootHeld,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("10 seconds");
+            expect(Option.isSome(yield* Fiber.join(waitingHeld))).toBe(true);
+            expect(testHarness.launches).toHaveLength(1);
+
+            testHarness.chats.chat(heldThread).runs[0]!.queueHeld = true;
             yield* Queue.offer(reactorEvents, {
               type: "run.updated",
-              threadId: bgThread,
-              payload: { id: `${bgThread}-run-1`, status: "queued", queueHeld: true },
+              threadId: heldThread,
+              payload: { id: `${heldThread}-run-1`, status: "queued", queueHeld: true },
             } as unknown as OrchestrationV2DomainEvent);
             yield* Effect.yieldNow;
             yield* TestClock.adjust("5 seconds");
-            const launched = yield* Fiber.join(startedEvent);
-            expect(Option.isSome(launched)).toBe(true);
-            yield* Effect.promise(() => expect.poll(() => testHarness.launches.length).toBe(1));
-            expect(testHarness.launches[0]!.title).toBe("Write chapter: Functions");
+            const secondLaunch = yield* Queue.take(launchQueue);
+            expect(secondLaunch.title).toBe("Write chapter: Functions");
           }).pipe(Effect.provide(fullLayer));
         }),
       ),
   );
 
   it.effect(
-    "re-checks switch-off after a blocked Git save, upgrades snooze-only recovery without overwriting learner cancel, and skips equal-timestamp duplicates (H2, M4, M5)",
+    "defers pending Git saves without blocking unrelated courses and breaks Unicode duplicate ties deterministically (R2 M2, L1)",
     () =>
       withBaseDir((baseDir) =>
         Effect.gen(function* () {
-          // H2: blocked save -> turn switch off -> release save -> zero launches.
-          const rootBlocked = `${baseDir}/courses/blocked-save`;
-          writeThreeChapterCourse(rootBlocked, {
-            courseUid: "uid-blocked",
-            courseId: "blocked",
-          });
-          const saveGate = yield* Deferred.make<void>();
-          let savePending = true;
-          const blockingHistory = Layer.succeed(LearnGitHistory.LearnGitHistory, {
+          // L1: strict ordinal tie-breaking even for Unicode canonically equivalent paths.
+          const composed = {
+            createdAt: "2026-12-28T09:00:00.000Z",
+            workspaceRoot: "/courses/caf\u00e9",
+            courseUid: "uid-1",
+          };
+          const decomposed = {
+            createdAt: "2026-12-28T09:00:00.000Z",
+            workspaceRoot: "/courses/cafe\u0301",
+            courseUid: "uid-2",
+          };
+          const cmpAB = LearnRegistryRepository.compareLearnCourseOriginal(composed, decomposed);
+          const cmpBA = LearnRegistryRepository.compareLearnCourseOriginal(decomposed, composed);
+          expect(cmpAB).not.toBe(0);
+          expect(cmpAB).toBe(-cmpBA);
+
+          // M2: Course A has a pending Git save; Course B launches immediately while A's save is still
+          // blocked on a Deferred barrier, and turning switch off before releasing A's save launches nothing for A.
+          const rootSlowA = `${baseDir}/courses/slow-save-a`;
+          const rootFastB = `${baseDir}/courses/fast-course-b`;
+          writeThreeChapterCourse(rootSlowA, { courseUid: "uid-slow-a", courseId: "slow-a" });
+          writeThreeChapterCourse(rootFastB, { courseUid: "uid-fast-b", courseId: "fast-b" });
+          const saveEnteredA = yield* Deferred.make<void>();
+          const saveReleaseA = yield* Deferred.make<void>();
+          let slowAPending = true;
+          const slowAKey = LearnRegistryRepository.learnRegistryPathKey(rootSlowA);
+          const slowHistory = Layer.succeed(LearnGitHistory.LearnGitHistory, {
             coursesRoot: `${baseDir}/courses`,
             initCourse: () => Effect.void,
             commitChanges: () => Effect.succeed({ _tag: "Clean" as const }),
             commitInBackground: () => Effect.void,
-            whenSaved: () => (savePending ? Deferred.await(saveGate) : Effect.void),
-            hasPendingSave: () => Effect.succeed(savePending),
+            whenSaved: (root) =>
+              LearnRegistryRepository.learnRegistryPathKey(root) === slowAKey && slowAPending
+                ? Deferred.succeed(saveEnteredA, undefined).pipe(
+                    Effect.andThen(Deferred.await(saveReleaseA)),
+                  )
+                : Effect.void,
+            hasPendingSave: (root) =>
+              Effect.succeed(
+                LearnRegistryRepository.learnRegistryPathKey(root) === slowAKey && slowAPending,
+              ),
             finishSaves: Effect.void,
           });
-          const blockedHarness = makeHarness(baseDir, {
+          const slowHarness = makeHarness(baseDir, {
             autoWriteNextChapter: true,
-            historyLayer: blockingHistory,
+            historyLayer: slowHistory,
           });
           yield* Effect.gen(function* () {
             const writer = yield* LearnChapterWriter.LearnChapterWriter;
@@ -2273,35 +2347,168 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
             yield* Effect.yieldNow;
 
-            yield* learn.markRead({ workspaceRoot: rootBlocked, nodeSlug: "v1" });
+            for (const root of [rootSlowA, rootFastB]) {
+              yield* learn.markRead({ workspaceRoot: root, nodeSlug: "v1" });
+              yield* learn.recordExternalCheck({
+                workspaceRoot: root,
+                nodeSlug: "v3",
+                passed: true,
+                summary: "Passed",
+                verifier: "quiz",
+                score: 1,
+              });
+            }
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            yield* Deferred.await(saveEnteredA);
+            // Course B launched immediately while Course A's Git save is STILL blocked!
+            expect(slowHarness.launches).toHaveLength(1);
+            expect(slowHarness.launches[0]!.message).toContain("Course fast-b");
+
+            // Turn switch off before releasing Course A's Git save -> Course A must NOT launch.
+            yield* settings.updateSettings({ autoWriteNextChapter: false });
+            yield* Effect.yieldNow;
+            slowAPending = false;
+            yield* Deferred.succeed(saveReleaseA, undefined);
+            yield* Effect.yieldNow;
+            yield* writer.sweepAutoWrite;
+            expect(slowHarness.launches).toHaveLength(1);
+          }).pipe(Effect.provide(slowHarness.layer));
+        }),
+      ),
+  );
+
+  it.effect(
+    "cancels launch on switch-off during tutor selection and aborts on course UID swap (R2 H1, H3)",
+    () =>
+      withBaseDir((baseDir) =>
+        Effect.gen(function* () {
+          // H1 (Round 2): block tutor selection (`providers.getInstance`) on a Deferred barrier,
+          // switch OFF while blocked, release barrier -> ZERO reservation and ZERO launch!
+          const rootPickRace = `${baseDir}/courses/pick-race`;
+          writeThreeChapterCourse(rootPickRace, {
+            courseUid: "uid-pick-race",
+            courseId: "pick-race",
+          });
+          const pickEntered = yield* Deferred.make<void>();
+          const pickRelease = yield* Deferred.make<void>();
+          let pickCount = 0;
+          const pickHarness = makeHarness(baseDir, {
+            autoWriteNextChapter: true,
+            beforeGetInstance: () =>
+              Effect.gen(function* () {
+                pickCount += 1;
+                // Call 1 = evaluateAutoWrite pickChapterTutor, Call 2 = evaluateAutoWrite findKnownTutorLimit,
+                // Call 3 = startInternal pickChapterTutor (block here after precheck already passed!).
+                if (pickCount === 3) {
+                  yield* Deferred.succeed(pickEntered, undefined);
+                  yield* Deferred.await(pickRelease);
+                }
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            const settings = yield* ServerSettings.ServerSettingsService;
+            const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+
+            yield* learn.markRead({ workspaceRoot: rootPickRace, nodeSlug: "v1" });
             yield* learn.recordExternalCheck({
-              workspaceRoot: rootBlocked,
+              workspaceRoot: rootPickRace,
               nodeSlug: "v3",
               passed: true,
               summary: "Passed",
               verifier: "quiz",
               score: 1,
             });
-            yield* Effect.yieldNow;
             yield* TestClock.adjust("6 seconds");
             const sweepFiber = yield* writer.sweepAutoWrite.pipe(Effect.forkChild);
-            yield* Effect.yieldNow;
+            yield* Deferred.await(pickEntered);
 
-            // Turn switch off while `start` is waiting on the blocked Git save.
+            // Switch OFF while `startInternal` is blocked inside tutor selection.
             yield* settings.updateSettings({ autoWriteNextChapter: false });
             yield* Effect.yieldNow;
-            savePending = false;
-            yield* Deferred.succeed(saveGate, undefined);
+            yield* Deferred.succeed(pickRelease, undefined);
             yield* Fiber.join(sweepFiber);
-            expect(blockedHarness.launches).toHaveLength(0);
-          }).pipe(Effect.provide(blockedHarness.layer));
+            expect(pickHarness.launches).toHaveLength(0);
+            const saved = (yield* registry.list).find((item) => item.courseUid === "uid-pick-race");
+            expect(saved?.writing).toBeUndefined();
+          }).pipe(Effect.provide(pickHarness.layer));
 
-          // M4 + M5: snooze-only recovery upgrade + equal-timestamp duplicate copy skip.
+          // H3 (Round 2): saved result in Course A at `/folder` cannot authorize Course B if B replaces `/folder`.
+          const rootSwap = `${baseDir}/courses/swap-folder`;
+          const rootSwapB = `${baseDir}/courses/swap-folder-b`;
+          const rootSwapOld = `${baseDir}/courses/swap-folder-old`;
+          writeThreeChapterCourse(rootSwap, { courseUid: "uid-swap-a", courseId: "swap-a" });
+          writeThreeChapterCourse(rootSwapB, { courseUid: "uid-swap-b", courseId: "swap-b" });
+          const swapHarness = makeHarness(baseDir, { autoWriteNextChapter: false });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            const settings = yield* ServerSettings.ServerSettingsService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+
+            // Qualify Course B while switch is OFF so B is already past halfway on disk.
+            yield* learn.markRead({ workspaceRoot: rootSwapB, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootSwapB,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* settings.updateSettings({ autoWriteNextChapter: true });
+            yield* Effect.yieldNow;
+
+            // Save a qualifying result in Course A at `rootSwap` -> queues debounced check for `uid-swap-a`.
+            yield* learn.markRead({ workspaceRoot: rootSwap, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootSwap,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+
+            // Before the 5s debounce fires, move Course A out and move already-qualified Course B into `rootSwap`.
+            NodeFS.renameSync(rootSwap, rootSwapOld);
+            NodeFS.renameSync(rootSwapB, rootSwap);
+
+            // When `uid-swap-a`'s debounced check fires on `rootSwap`, UID mismatch (`uid-swap-b`) aborts!
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(swapHarness.launches).toHaveLength(0);
+          }).pipe(Effect.provide(swapHarness.layer));
+        }),
+      ),
+  );
+
+  it.effect(
+    "reconciles fresh authoritative usage over stale chat limits, upgrades snooze-only recovery without overwriting learner cancel, and skips equal-timestamp duplicates (R2 M3, M4, M5)",
+    () =>
+      withBaseDir((baseDir) =>
+        Effect.gen(function* () {
+          // M3 (Round 2) + M4 + M5: fresh authoritative usage report clears a stale chat-derived limit
+          // without resetAt, snooze-only recovery upgrades, and equal-timestamp duplicates stay skipped.
           const rootOrig = `${baseDir}/courses/copy-a`;
           const rootDup = `${baseDir}/courses/copy-b`;
           writeThreeChapterCourse(rootOrig, { courseUid: "uid-orig", courseId: "same-id" });
           writeThreeChapterCourse(rootDup, { courseUid: "uid-dup", courseId: "same-id" });
-          const harness2 = makeHarness(baseDir, { autoWriteNextChapter: true });
+          const claudeWithRefresh: AgentStub = {
+            instanceId: "claudeAgent",
+            driver: "claudeAgent",
+            models: ["claude-default"],
+          };
+          const harness2 = makeHarness(baseDir, {
+            autoWriteNextChapter: true,
+            agents: [claudeWithRefresh],
+            defaultModelSelection: defaultModel,
+          });
           yield* Effect.gen(function* () {
             const writer = yield* LearnChapterWriter.LearnChapterWriter;
             const learn = yield* LearnService.LearnService;
@@ -2343,13 +2550,25 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
               verifier: "quiz",
               score: 1,
             });
-            yield* Effect.yieldNow;
             yield* TestClock.adjust("6 seconds");
             yield* writer.sweepAutoWrite;
             expect(harness2.launches).toHaveLength(0);
 
-            // Qualifying the original (`copy-a`) DOES start, and a general snooze-only recovery
-            // (`limit-arm:...`, autoResume: false, snooze: true) is upgraded to autoResume: true (M4).
+            // Seed a stale chat-derived usage_limit failure WITHOUT resetAt at 09:30 -> blocks initially.
+            const staleChat = ThreadId.make("stale-limit-chat");
+            harness2.chats.add(staleChat, {
+              modelSelection: defaultModel,
+              initialStatus: "failed",
+            });
+            harness2.chats.chat(staleChat).runs[0]!.completedAt = DateTime.makeUnsafe(
+              "2026-12-28T09:30:00.000Z",
+            );
+            harness2.chats.chat(staleChat).runs[0]!.failure = {
+              class: "usage_limit",
+              message: "Quota reached",
+              resetAt: null,
+            };
+
             yield* learn.markRead({ workspaceRoot: rootOrig, nodeSlug: "v1" });
             yield* learn.recordExternalCheck({
               workspaceRoot: rootOrig,
@@ -2359,10 +2578,29 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
               verifier: "quiz",
               score: 1,
             });
-            yield* Effect.yieldNow;
             yield* TestClock.adjust("6 seconds");
             yield* writer.sweepAutoWrite;
+            expect(harness2.launches).toHaveLength(0);
+
+            // Newer authoritative usage snapshot checked AFTER 09:30 confirms available capacity -> clears stale hold!
+            claudeWithRefresh.usageLimits = {
+              checkedAt: "2026-12-28T10:00:05.000Z",
+              windows: [
+                {
+                  id: "five_hour",
+                  kind: "session",
+                  label: "5-hour",
+                  usedPercent: 15,
+                  resetsAt: "2026-12-28T15:00:00.000Z",
+                },
+              ],
+            };
+            yield* writer.notifyProviderUsageChanged;
+            yield* writer.sweepAutoWrite;
             expect(harness2.launches).toHaveLength(1);
+
+            // M4: general snooze-only recovery (`limit-arm:...`, autoResume: false, snooze: true)
+            // is upgraded to autoResume: true; explicit learner cancel is never overwritten.
             const threadId = harness2.launches[0]!.threadId;
             const resetAt = "2026-12-28T15:00:00.000Z";
             harness2.chats.endRun(threadId, "failed", {
@@ -2384,7 +2622,6 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
               autoResume: true,
             });
 
-            // Explicit learner Cancel auto-resume (non-`limit-arm:` requestId) is never overwritten.
             harness2.chats.chat(threadId).limitRecovery = {
               runId: `${threadId}-run-1`,
               resetAt,

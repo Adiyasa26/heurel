@@ -19,6 +19,7 @@ interface FakeRun {
   status: OrchestrationV2RunStatus;
   providerInstanceId: string;
   queueHeld?: boolean;
+  completedAt?: DateTime.Utc | undefined;
   failure?: Pick<OrchestrationV2ProviderFailure, "class" | "message" | "resetAt">;
 }
 
@@ -208,6 +209,9 @@ export const makeLearnChatFixtures = () => {
           readonly lastErrorClass: "usage_limit";
           readonly usageLimitResetAt: string | null;
           readonly latestRunModel: string;
+          readonly latestRunCompletedAt: DateTime.Utc | null;
+          readonly latestRunRequestedAt: DateTime.Utc;
+          readonly updatedAt: DateTime.Utc;
         }> = [];
         for (const [id, found] of chats.entries()) {
           if (found.isDeleted) continue;
@@ -228,6 +232,7 @@ export const makeLearnChatFixtures = () => {
           ) {
             continue;
           }
+          const completedAt = last.completedAt ?? at;
           rows.push({
             id,
             providerInstanceId: found.modelSelection?.instanceId ?? last.providerInstanceId,
@@ -235,6 +240,9 @@ export const makeLearnChatFixtures = () => {
             lastErrorClass: "usage_limit",
             usageLimitResetAt: resetAt,
             latestRunModel: found.modelSelection?.model ?? "test",
+            latestRunCompletedAt: completedAt,
+            latestRunRequestedAt: completedAt,
+            updatedAt: completedAt,
           });
         }
         return rows;

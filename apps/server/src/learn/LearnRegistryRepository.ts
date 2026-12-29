@@ -69,17 +69,19 @@ export const learnRegistryPathKey = normalizeProjectPathForComparison;
 
 /**
  * Deterministic original/duplicate ordering shared by the library and automatic chapter writer.
- * Earlier `createdAt` wins; equal timestamps break ties by normalized workspace path key.
+ * Earlier `createdAt` wins; equal timestamps break ties by ordinal normalized path key, then UID.
  */
 export const compareLearnCourseOriginal = (
-  a: Pick<LearnRegistryEntry, "createdAt" | "workspaceRoot">,
-  b: Pick<LearnRegistryEntry, "createdAt" | "workspaceRoot">,
-): number =>
-  a.createdAt < b.createdAt
-    ? -1
-    : a.createdAt > b.createdAt
-      ? 1
-      : learnRegistryPathKey(a.workspaceRoot).localeCompare(learnRegistryPathKey(b.workspaceRoot));
+  a: Pick<LearnRegistryEntry, "createdAt" | "workspaceRoot" | "courseUid">,
+  b: Pick<LearnRegistryEntry, "createdAt" | "workspaceRoot" | "courseUid">,
+): number => {
+  if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
+  const aKey = learnRegistryPathKey(a.workspaceRoot);
+  const bKey = learnRegistryPathKey(b.workspaceRoot);
+  if (aKey !== bKey) return aKey < bKey ? -1 : 1;
+  if (a.courseUid !== b.courseUid) return a.courseUid < b.courseUid ? -1 : 1;
+  return 0;
+};
 
 export const findLearnRegistryEntryByWorkspace = (
   entries: ReadonlyArray<LearnRegistryEntry>,

@@ -124,12 +124,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
-import * as PubSub from "effect/PubSub";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
-import * as Stream from "effect/Stream";
 
 import { deletePendingAttachment } from "../assets/AttachmentUpload.ts";
 import {
@@ -327,14 +325,18 @@ export class LearnService extends Context.Service<
     readonly startRun: (input: LearnRunRef) => Effect.Effect<void, LearnError>;
     /** The results follow the map now, so no later save is the first to see a rename. */
     readonly endRun: (input: LearnRunRef) => Effect.Effect<void, LearnError>;
-    /** Subscribe before forking so no saved-result event is missed during lazy stream startup. */
-    readonly subscribeResultSaved: Effect.Effect<
-      Stream.Stream<{ readonly workspaceRoot: string; readonly savedAtMs: number }>,
-      never,
-      Scope.Scope
-    >;
+    /** Register an inline listener called right after a learner result save commits. */
+    readonly onResultSaved: (
+      listener: (event: LearnResultSavedEvent) => Effect.Effect<void>,
+    ) => Effect.Effect<void, never, Scope.Scope>;
   }
 >()("heurel/learn/LearnService") {}
+
+export interface LearnResultSavedEvent {
+  readonly workspaceRoot: string;
+  readonly courseUid: string;
+  readonly savedAtMs: number;
+}
 
 interface LearnRunRef {
   readonly workspaceRoot: string;
@@ -1423,20 +1425,47 @@ const make = Effect.gen(function* () {
   // One writer at a time keeps read-modify-write of the overlay files whole across clients.
   const writes = yield* Semaphore.make(1);
   const locked = writes.withPermits(1);
-  const resultSaved = yield* PubSub.unbounded<{
-    readonly workspaceRoot: string;
-    readonly savedAtMs: number;
-  }>();
-  const notifyResultSaved = (workspaceRoot: string) =>
-    DateTime.now.pipe(
-      Effect.flatMap((instant) =>
-        PubSub.publish(resultSaved, {
-          workspaceRoot,
-          savedAtMs: DateTime.toEpochMillis(instant),
+  const resultSavedListeners = new Set<(event: LearnResultSavedEvent) => Effect.Effect<void>>();
+  const onResultSaved: LearnService["Service"]["onResultSaved"] = (listener) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        resultSavedListeners.add(listener);
+      }),
+      () =>
+        Effect.sync(() => {
+          resultSavedListeners.delete(listener);
         }),
-      ),
-      Effect.asVoid,
     );
+  const notifyResultSaved = Effect.fnUntraced(function* (input: {
+    readonly workspaceRoot: string;
+    readonly courseUid: string | undefined;
+  }) {
+    if (resultSavedListeners.size === 0) return;
+    const courseUid =
+      input.courseUid ??
+      LearnRegistryRepository.findLearnRegistryEntryByWorkspace(
+        yield* registry.list,
+        input.workspaceRoot,
+      )?.courseUid;
+    if (courseUid === undefined) return;
+    const savedAtMs = DateTime.toEpochMillis(yield* DateTime.now);
+    const event: LearnResultSavedEvent = {
+      workspaceRoot: input.workspaceRoot,
+      courseUid,
+      savedAtMs,
+    };
+    for (const listener of resultSavedListeners) {
+      yield* listener(event).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("learn result-saved listener failed", {
+            workspaceRoot: input.workspaceRoot,
+            courseUid,
+            cause,
+          }),
+        ),
+      );
+    }
+  });
 
   /** By course folder and run, which save was the newest when the run began. */
   const runStarts = new Map<string, Map<string, number>>();
@@ -2786,7 +2815,10 @@ const make = Effect.gen(function* () {
         );
       }),
     );
-    yield* notifyResultSaved(before.workspace.root);
+    yield* notifyResultSaved({
+      workspaceRoot: before.workspace.root,
+      courseUid: before.results.found.courseUid,
+    });
     // Shown but not saved, and never over a failure of the node's own check.
     return twinTimedOut && result.passed && recorded.twinRep?.status === "pending"
       ? { ...recorded, twinRep: { ...recorded.twinRep, lastCheck: twinAttempt } }
@@ -2834,7 +2866,12 @@ const make = Effect.gen(function* () {
             );
           };
           if (needsNoSave(state, yield* Effect.fromResult(findNode(state, input)))) {
-            return { tree: yield* snapshot(state), savedRoot: undefined as string | undefined };
+            return {
+              tree: yield* snapshot(state),
+              savedTarget: undefined as
+                | { readonly workspaceRoot: string; readonly courseUid: string | undefined }
+                | undefined,
+            };
           }
           const saved = yield* save(state, (latest) =>
             Result.map(findNode(latest, input), (node) => {
@@ -2853,11 +2890,16 @@ const make = Effect.gen(function* () {
           );
           return {
             tree: yield* snapshot(saved.state),
-            savedRoot: saved.value ? saved.state.workspace.root : undefined,
+            savedTarget: saved.value
+              ? {
+                  workspaceRoot: saved.state.workspace.root,
+                  courseUid: saved.state.results.found.courseUid,
+                }
+              : undefined,
           };
         }),
       );
-      if (outcome.savedRoot !== undefined) yield* notifyResultSaved(outcome.savedRoot);
+      if (outcome.savedTarget !== undefined) yield* notifyResultSaved(outcome.savedTarget);
       return outcome.tree;
     },
   );
@@ -3147,10 +3189,17 @@ const make = Effect.gen(function* () {
             },
           });
         });
-        return { doc, workspaceRoot: state.workspace.root };
+        return {
+          doc,
+          workspaceRoot: state.workspace.root,
+          courseUid: state.results.found.courseUid,
+        };
       }),
     );
-    yield* notifyResultSaved(outcome.workspaceRoot);
+    yield* notifyResultSaved({
+      workspaceRoot: outcome.workspaceRoot,
+      courseUid: outcome.courseUid,
+    });
     return outcome.doc;
   });
 
@@ -3325,11 +3374,14 @@ const make = Effect.gen(function* () {
             ...(evaluation.criteria.length === 0 ? {} : { criteria: evaluation.criteria }),
             node: updatedNode,
           } satisfies LearnVerifyObservationResult,
-          savedRoot: state.workspace.root,
+          savedTarget: {
+            workspaceRoot: state.workspace.root,
+            courseUid: state.results.found.courseUid,
+          },
         };
       }),
     );
-    if (outcome.savedRoot !== undefined) yield* notifyResultSaved(outcome.savedRoot);
+    if (outcome.savedTarget !== undefined) yield* notifyResultSaved(outcome.savedTarget);
     return outcome.result;
   });
 
@@ -3556,11 +3608,17 @@ const make = Effect.gen(function* () {
             excludedSlugs: evaluation.excludedSlugs,
             tree: yield* snapshot(saved.state),
           } satisfies LearnTestOutClusterResult,
-          savedRoot: saved.value.length > 0 ? saved.state.workspace.root : undefined,
+          savedTarget:
+            saved.value.length > 0
+              ? {
+                  workspaceRoot: saved.state.workspace.root,
+                  courseUid: saved.state.results.found.courseUid,
+                }
+              : undefined,
         };
       }),
     );
-    if (outcome.savedRoot !== undefined) yield* notifyResultSaved(outcome.savedRoot);
+    if (outcome.savedTarget !== undefined) yield* notifyResultSaved(outcome.savedTarget);
     return outcome.result;
   });
 
@@ -3976,10 +4034,17 @@ const make = Effect.gen(function* () {
         // A folder that had lost its identity has a course id again, maybe another one, and the
         // chosen results can have an older format.
         const loaded = yield* loadWith({ workspaceRoot: input.workspaceRoot }, "open");
-        return { tree: yield* snapshot(loaded), workspaceRoot: loaded.workspace.root };
+        return {
+          tree: yield* snapshot(loaded),
+          workspaceRoot: loaded.workspace.root,
+          courseUid: loaded.results.found.courseUid,
+        };
       }),
     );
-    yield* notifyResultSaved(outcome.workspaceRoot);
+    yield* notifyResultSaved({
+      workspaceRoot: outcome.workspaceRoot,
+      courseUid: outcome.courseUid,
+    });
     return outcome.tree;
   });
 
@@ -4071,9 +4136,7 @@ const make = Effect.gen(function* () {
     compileCourse,
     recordWager,
     disputeEvidence,
-    subscribeResultSaved: PubSub.subscribe(resultSaved).pipe(
-      Effect.map((subscription) => Stream.fromSubscription(subscription)),
-    ),
+    onResultSaved,
   });
 });
 
