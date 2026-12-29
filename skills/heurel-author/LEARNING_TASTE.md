@@ -23,7 +23,7 @@ Never pretend hidden prompts protect mastery. Keep responsibilities cleanly sepa
 Every core generator passes through this loop:
 
 1. **Prediction wager:** ask the learner to commit to a verifiable prediction before reading the rule. Wagers test verifiable claims only; never hypercorrect ungraded prose.
-2. **Compiled Concept Card:** one diagram or declarative visual primitive (`state-memory-diff`, `execution-timeline`, or `causal-parameter-explorer`), **3 crisp invariants**, and concise prose (120 to 320 words, never a 2,000-word essay).
+2. **Compiled Concept Card:** one diagram or declarative visual primitive (`state-memory-diff`, `execution-timeline`, `causal-parameter-explorer`, or `data-figure`), **3 crisp invariants**, and concise prose (120 to 320 words, never a 2,000-word essay).
 3. **Whole-task practice (`v0 -> v4`):** a hands-on node whose isolated check grades the learner's work.
 4. **Error diagnosis:** a check that recognizes a specific wrong mental model prints `misconception:<tag>` and corrects it in one sentence. Missing toolchains report `environment_blocked`, never a learner failure.
 5. **Twin transfer & spaced review:** a pass after the fragment rung requires a distinct `twinRep` check (`variant: "twin"`). Write cues and sheets that support 30-second spaced reviews.
@@ -67,7 +67,8 @@ Tag each checked node's dominant cognitive type in `course/LEARNING_TASTE.md` an
 Articles render as editorial pages from Heurel's Markdown.
 
 - **Callouts:** GitHub alerts, never bold-prefixed blockquotes: `> [!WARNING]` for traps, `> [!IMPORTANT]` for invariants, `> [!TIP]` for idioms, `> [!NOTE]` for background, `> [!CAUTION]` for hazards.
-- **Visual primitives & diagrams:** prefer declarative `visualPrimitives` (`state-memory-diff`, `execution-timeline`, `causal-parameter-explorer`) and `mermaid` over ASCII boxes. Quote mermaid labels containing `&`, `()`, `[]`, or `:`. Never hardcode fills, colors, or themes.
+- **Visual primitives & diagrams:** prefer declarative `visualPrimitives` (`state-memory-diff`, `execution-timeline`, `causal-parameter-explorer`, `data-figure`) and `mermaid` over ASCII boxes. Quote mermaid labels containing `&`, `()`, `[]`, or `:`. Never hardcode fills, colors, or themes.
+- **Data figures (`data-figure`, Iris rules):** use `chartType` `bars`, `points`, or `paired` for real comparisons: (1) one question per figure, title states the comparison; (2) name what was measured, `unit`, and denominator (`n`); (3) place direct labels at marks rather than a distant colour-only legend; (4) never encode groups by colour alone (pair with shape, position, or label); (5) bar charts always include zero; (6) set `schematic: true` on illustrative drawings; (7) recompute numbers from the source and never invent precision; (8) always write `altText`, and add `readFirstPrompt` + `takeaway` when the learner should read the marks before seeing the explanation.
 - **Interactive widgets:** use ` ```html-interactive title="Widget Title" ` only when a custom manipulative adds clarity beyond `visualPrimitives`. Keep each widget self-contained inline HTML/CSS/JS with zero external network or CDN URLs (CSP blocks network), styled with Heurel theme CSS variables (`--background`, `--foreground`, `--card`, `--muted`, `--muted-foreground`, `--border`, `--primary`, `--primary-foreground`, `--accent`, `--success`, `--warning`, `--destructive`, `--chart-1`..`--chart-6`, `--radius`, `--font-sans`, `--font-mono`), fluid width, no `100vh` or `height: 100%`, and a compact vertical footprint (~220–440px).
 - **Code:** give every fence a title in its metadata (`title="v0/stock.go"`) and show fixes as `diff` fences.
 - **Math:** `$$` blocks for formulas wherever a formula is the clearest statement.

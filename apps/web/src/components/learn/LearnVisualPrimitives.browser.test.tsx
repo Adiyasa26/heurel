@@ -244,3 +244,191 @@ it("keeps the execution trace and alias frames independent and gates all causal 
   await userEvent.click(screen.getByRole("button", { name: "Reset" }));
   await expect.element(preset).toBeDisabled();
 });
+
+const DATA_FIGURE_SPECS: ReadonlyArray<LearnVisualPrimitiveSpec> = [
+  {
+    kind: "data-figure",
+    id: "cache-bars",
+    title: "Cache latency comparison",
+    question: "How much faster is the warm cache?",
+    unit: "ms",
+    altText: "Horizontal bar chart from zero comparing cold and warm cache latency.",
+    schematic: true,
+    sourceNote: "Illustrative benchmark across 200 synthetic requests.",
+    readFirstPrompt: "Before reading the takeaway, which cache mode has the shorter bar?",
+    readFirstChoices: ["Cold cache", "Warm cache"],
+    takeaway: "Warm cache drops median latency from 120 ms to 45 ms.",
+    chartType: "bars",
+    items: [
+      { label: "Cold cache", value: 120, group: "Baseline", denominator: 200 },
+      { label: "Warm cache", value: 45, group: "Optimized", denominator: 200 },
+    ],
+  },
+  {
+    kind: "data-figure",
+    id: "run-points",
+    title: "Individual run spread",
+    question: "Do individual runs overlap between groups?",
+    unit: "ms",
+    altText: "Dot plot showing individual run latencies and group median ticks.",
+    chartType: "points",
+    items: [
+      { label: "Run A", value: 30, group: "Fast" },
+      { label: "Run B", value: 34, group: "Fast" },
+      { label: "Run C", value: 78, group: "Slow" },
+      { label: "Run D", value: 84, group: "Slow" },
+    ],
+  },
+  {
+    kind: "data-figure",
+    id: "drill-paired",
+    title: "Before and after drill",
+    question: "How did each learner's score shift after the drill?",
+    unit: "%",
+    altText: "Paired slope chart before and after the drill with one missing posttest.",
+    chartType: "paired",
+    beforeLabel: "Pretest",
+    afterLabel: "Posttest",
+    items: [
+      { id: "l1", label: "Ada", before: 55, after: 88, group: "Track A" },
+      { id: "l2", label: "Lin", before: 62, after: null, group: "Track B" },
+    ],
+  },
+];
+
+it("renders bars, points, and paired data figures with zero baseline, missing-value callouts, table toggle, schematic badge, and read-first gating", async () => {
+  await using screen = await render(<LearnVisualPrimitives specs={DATA_FIGURE_SPECS} />);
+
+  // Schematic badge + bars zero baseline + direct labels with denominators.
+  await expect.element(screen.getByText("Schematic", { exact: true })).toBeVisible();
+  expect(
+    screen.container.querySelector('[data-chart-type="bars"] [data-zero-baseline="true"]'),
+  ).not.toBeNull();
+  await expect.element(screen.getByText("120 ms (n=200)")).toBeVisible();
+
+  // Points chart plots individual shapes and group median ticks.
+  expect(
+    screen.container.querySelectorAll('[data-chart-type="points"] [data-summary-tick="median"]')
+      .length,
+  ).toBe(2);
+  expect(
+    screen.container.querySelector('[data-chart-type="points"] [data-shape="circle"]'),
+  ).not.toBeNull();
+  expect(
+    screen.container.querySelector('[data-chart-type="points"] [data-shape="square"]'),
+  ).not.toBeNull();
+
+  // Paired chart marks missing after value explicitly (never plotted as 0).
+  expect(
+    screen.container.querySelector('[data-chart-type="paired"] [data-pair-status="missing-after"]'),
+  ).not.toBeNull();
+  expect(screen.container.querySelector('[data-missing-pairs="true"]')?.textContent).toContain(
+    "Lin: missing Posttest",
+  );
+
+  // readFirstPrompt gates takeaway until choice or Reveal explanation, and supports Hide explanation.
+  expect(screen.container.querySelector('[data-figure-takeaway="true"]')).toBeNull();
+  await userEvent.click(screen.getByRole("radio", { name: "Warm cache" }));
+  await expect
+    .element(screen.getByText("Warm cache drops median latency from 120 ms to 45 ms."))
+    .toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Hide explanation" }));
+  expect(screen.container.querySelector('[data-figure-takeaway="true"]')).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Reveal explanation" }));
+  await expect
+    .element(screen.getByText("Warm cache drops median latency from 120 ms to 45 ms."))
+    .toBeVisible();
+
+  // View as table toggle renders exact values, denominators, and Missing cells.
+  const tableButtons = screen.getByRole("button", { name: "View as table" }).all();
+  expect(tableButtons).toHaveLength(3);
+  await userEvent.click(tableButtons[0]!);
+  await expect.element(screen.getByRole("table")).toBeVisible();
+  expect(screen.getByRole("table").element().textContent).toContain("120");
+  expect(screen.getByRole("table").element().textContent).toContain("200");
+  await userEvent.click(screen.getByRole("button", { name: "View as figure" }));
+  expect(screen.container.querySelector('[data-chart-type="bars"]')).not.toBeNull();
+
+  // Paired table renders explicit "Missing" text for null endpoints.
+  await userEvent.click(screen.getByRole("button", { name: "View as table" }).all()[2]!);
+  expect(screen.getByRole("table").element().textContent).toContain("Missing");
+  expect(screen.getByRole("table").element().textContent).toContain("55");
+  expect(screen.getByRole("table").element().textContent).toContain("88");
+});
+
+it("handles colored bar patterns, negative bars, dense multi-group paired keys, and large identical values without NaN", async () => {
+  const edgeSpecs: ReadonlyArray<LearnVisualPrimitiveSpec> = [
+    {
+      kind: "data-figure",
+      id: "negative-bars",
+      title: "Delta across cohorts",
+      question: "Which cohorts gained or lost?",
+      unit: "errors / 100 lines",
+      altText: "Negative and positive bars across two groups.",
+      sourceNote: "Relative to 0 baseline.",
+      chartType: "bars",
+      items: [
+        { label: "Cohort A", value: -120, group: "Control", denominator: 200 },
+        { label: "Cohort B", value: 95, group: "Treatment", denominator: 200 },
+      ],
+    },
+    {
+      kind: "data-figure",
+      id: "large-identical-points",
+      title: "Closely spaced large measurements",
+      question: "Do closely spaced large values render safely?",
+      unit: "ops",
+      altText: "Points around 1e16 and 13-digit timestamps.",
+      chartType: "points",
+      items: [
+        { label: "A", value: 1e16, group: "all" },
+        { label: "B", value: 1e16 + 2 },
+      ],
+    },
+    {
+      kind: "data-figure",
+      id: "timestamp-points",
+      title: "Timestamp precision",
+      question: "Do 13-digit values produce unique ticks?",
+      unit: "ms",
+      altText: "Two 13-digit Unix ms timestamps.",
+      chartType: "points",
+      items: [
+        { label: "Start", value: 1_767_000_000_000 },
+        { label: "End", value: 1_767_000_000_010 },
+      ],
+    },
+    {
+      kind: "data-figure",
+      id: "dense-paired",
+      title: "Dense cohort pairs",
+      question: "How did 14 learners shift by track?",
+      unit: "errors / 100 lines",
+      altText: "14 paired scores split across two tracks.",
+      chartType: "paired",
+      items: Array.from({ length: 14 }, (_, idx) => ({
+        id: `learner-${idx + 1}`,
+        label: `Learner ${idx + 1}`,
+        before: 40 + idx,
+        after: 65 + idx,
+        group: idx % 2 === 0 ? "Track A" : "Track B",
+      })),
+    },
+  ];
+
+  await using screen = await render(<LearnVisualPrimitives specs={edgeSpecs} />);
+
+  // Pattern <defs> carry group color classes so SVG pattern fills inherit group colors.
+  const hatchPattern = screen.container.querySelector(
+    '[data-chart-type="bars"] pattern[id$="-hatch"]',
+  );
+  expect(hatchPattern?.getAttribute("class")).toContain("text-orange-700");
+
+  // Dense multi-group paired chart (>12 items) renders an inline group key.
+  const groupKey = screen.container.querySelector('[data-paired-group-key="true"]');
+  expect(groupKey?.textContent).toContain("Track A");
+  expect(groupKey?.textContent).toContain("Track B");
+
+  // No SVG coordinate is NaN even for identical 1e16 values.
+  expect(screen.container.innerHTML).not.toContain("NaN");
+});

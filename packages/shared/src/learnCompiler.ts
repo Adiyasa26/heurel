@@ -803,6 +803,37 @@ export function compileLearnCourseBlueprint(
       });
     }
 
+    if (!materialMissing && node.visualPrimitives !== undefined) {
+      for (const primitive of node.visualPrimitives) {
+        if (primitive.kind !== "data-figure") continue;
+        if (primitive.chartType === "bars") {
+          const hasPositive = primitive.items.some((item) => item.value > 0);
+          const hasNegative = primitive.items.some((item) => item.value < 0);
+          const hasNote =
+            primitive.sourceNote !== undefined ||
+            primitive.items.some((item) => item.note !== undefined);
+          if (hasPositive && hasNegative && !hasNote) {
+            warnings.push({
+              code: "data_figure_mixed_sign_bars",
+              nodeSlug: node.slug,
+              message: `Data figure "${primitive.id}" on "${node.slug}" mixes positive and negative bars without a sourceNote or item note explaining the zero baseline.`,
+            });
+          }
+        } else if (primitive.chartType === "paired") {
+          const allMissing = primitive.items.every(
+            (item) => item.before === null || item.after === null,
+          );
+          if (allMissing) {
+            warnings.push({
+              code: "data_figure_all_missing_pairs",
+              nodeSlug: node.slug,
+              message: `Paired data figure "${primitive.id}" on "${node.slug}" has no complete before/after pair (every item is missing an endpoint).`,
+            });
+          }
+        }
+      }
+    }
+
     const hasStaticExercisePathError =
       !materialMissing &&
       node.exercise !== undefined &&

@@ -9,7 +9,7 @@ One failure-bearing concept as a **Compiled Concept Card**: 1 diagram or declara
 - **Title:** at most 32 characters, 2 to 4 words, never two ideas joined by "and" or "&".
 - **Whole-task anchor:** set `parentQuestion` (the real problem this concept answers) and `wholeTaskVersion` (e.g. `v0`, `v1`) so the concept never floats free of the task.
 - **Wager (verifiable claims only):** attach frontmatter `wager` (`id`, `prompt`, `codeSnippet?`, `language?`, `options`, `correctOptionId`, `explanation`, `verificationTier`, `conceptTag?`, `misconceptionTag?`) whenever a concrete prediction can expose a misconception before reading. Never use wagers to hypercorrect ungraded prose.
-- **Visual primitives:** prefer frontmatter `visualPrimitives` (`state-memory-diff`, `execution-timeline`, or `causal-parameter-explorer`) for memory layout, execution flow, or causal thresholds.
+- **Visual primitives:** prefer frontmatter `visualPrimitives` (`state-memory-diff`, `execution-timeline`, `causal-parameter-explorer`, or `data-figure`) for memory layout, execution flow, causal thresholds, or quantitative comparisons.
 - **Verification Tier:** set `verificationTier: tier2-causal-model` when the article carries a `wager` or a ruled `causal-parameter-explorer`; set `ungraded-study-aid` when it carries neither.
 - **No practice here:** no `steps`, `check`, `fileCheck`, `visualCheck`, `exercise`, `hints`, `twinRep`, or `quiz`. Practice goes in a `hands-on` node that lists this article in `prerequisites` and `companionOf`.
 - `summary` (required): one sentence, at most 110 characters, naming what the learner can predict or avoid after reading.

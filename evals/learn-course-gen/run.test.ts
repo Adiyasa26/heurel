@@ -809,6 +809,7 @@ describe("learn-course-gen cases", () => {
       "excel-first-win",
       "blender-first-win",
       "go-for-typescript",
+      "ab-testing-metrics",
     ]);
     for (const id of ["excel-first-win", "blender-first-win"]) {
       expect(getLearnCourseGenCase(id)?.level).toBe("beginner");
@@ -820,6 +821,7 @@ describe("learn-course-gen cases", () => {
     }
     expect(getLearnCourseGenCase("math")?.requiresMath).toBe(true);
     expect(getLearnCourseGenCase("figma")?.requiresMath).toBe(false);
+    expect(getLearnCourseGenCase("ab-testing-metrics")?.requiresDataFigure).toBe(true);
   });
 });
 
@@ -837,7 +839,7 @@ describe("gradeGeneratedCourse", () => {
     expect(result.totalScore).toBeGreaterThanOrEqual(92);
     expect(result.passed).toBe(true);
     expect(result.maxScore).toBe(100);
-    expect(result.dimensions.reduce((sum, d) => sum + d.maxScore, 0)).toBe(114);
+    expect(result.dimensions.reduce((sum, d) => sum + d.maxScore, 0)).toBe(116);
     expect(result.dimensions.find((d) => d.id === "learn-v3-mechanics")?.score).toBe(6);
     for (const id of [
       "schema-and-parser",
@@ -1080,7 +1082,7 @@ describe("gradeGeneratedCourse", () => {
     expect(result.warnings.some((w) => w.includes('Plain "> **...:**"'))).toBe(true);
     expect(result.warnings.some((w) => w.includes("Next: [...] footer"))).toBe(true);
     const dim4 = result.dimensions.find((d) => d.id === "formatting-and-visual-craft")!;
-    expect(dim4.score).toBeLessThanOrEqual(8);
+    expect(dim4.score).toBeLessThanOrEqual(10);
   });
 
   it("catches broken quizzes (missing options, out-of-bounds correctIndices, <3 questions)", async () => {
@@ -1263,6 +1265,111 @@ describe("Learn v3 mechanics", () => {
     expect(
       v3Check(await gradeGeneratedCourse(root, tsCase), "Lessons carry analogies")?.passed,
     ).toBe(true);
+  });
+
+  it("grades Iris-rule data-figure specs: requires valid figures when flagged and rejects broken ones", async () => {
+    const root = createTempDir("heurel-learn-data-fig-");
+    buildStrongMathCourseFixture(root);
+    const dataFigCase = { ...MATH_CASE, id: "math-figs", requiresDataFigure: true };
+    const figureCheck = (result: LearnCourseEvalResult) =>
+      result.dimensions
+        .find((dimension) => dimension.id === "formatting-and-visual-craft")
+        ?.checks.find((check) => check.name.includes("data-figure"));
+
+    // Without data-figure specs, requiresDataFigure fails the figure check.
+    const missing = await gradeGeneratedCourse(root, dataFigCase);
+    expect(figureCheck(missing)?.passed).toBe(false);
+    expect(missing.stats.dataFigureCount).toBe(0);
+
+    // Add two valid figures (bars + paired with missing endpoint) across two lessons.
+    const dotPath = NodePath.join(root, "course/nodes/vectors-dot-product/material.md");
+    NodeFS.writeFileSync(
+      dotPath,
+      NodeFS.readFileSync(dotPath, "utf8").replace(
+        "targetApp: node terminal\n---",
+        [
+          "targetApp: node terminal",
+          "visualPrimitives:",
+          "  - kind: data-figure",
+          "    id: cosine-bars",
+          "    title: Alignment across pairs",
+          "    question: Which vector pair has the largest dot product?",
+          "    unit: dot",
+          "    altText: Horizontal bars comparing three vector pairs from zero.",
+          "    chartType: bars",
+          "    readFirstPrompt: Which pair has the largest bar?",
+          "    readFirstChoices:",
+          "      - Parallel",
+          "      - Orthogonal",
+          "    takeaway: Parallel vectors maximize the dot product.",
+          "    items:",
+          "      - label: Parallel",
+          "        value: 8",
+          "        denominator: 10",
+          "      - label: Orthogonal",
+          "        value: 0",
+          "        denominator: 10",
+          "---",
+        ].join("\n"),
+      ),
+    );
+    const basisPath = NodePath.join(root, "course/nodes/basis-span-lesson/material.md");
+    NodeFS.writeFileSync(
+      basisPath,
+      NodeFS.readFileSync(basisPath, "utf8").replace(
+        "targetApp: node terminal\n---",
+        [
+          "targetApp: node terminal",
+          "visualPrimitives:",
+          "  - kind: data-figure",
+          "    id: norm-paired",
+          "    title: Norm before and after scaling",
+          "    question: How does each vector length change after scaling?",
+          "    unit: units",
+          "    altText: Paired before and after lengths for two vectors, with one missing.",
+          "    schematic: true",
+          "    chartType: paired",
+          "    items:",
+          "      - id: v1",
+          "        label: Vector A",
+          "        before: 2",
+          "        after: 6",
+          "      - id: v2",
+          "        label: Vector B",
+          "        before: 3",
+          "        after: null",
+          "---",
+        ].join("\n"),
+      ),
+    );
+
+    const valid = await gradeGeneratedCourse(root, dataFigCase);
+    expect(figureCheck(valid)?.passed).toBe(true);
+    expect(figureCheck(valid)?.points).toBe(2);
+    expect(valid.stats.dataFigureCount).toBe(2);
+
+    // Replace one figure with mixed-sign bars without a note -> compiler warning drops check.
+    NodeFS.writeFileSync(
+      dotPath,
+      NodeFS.readFileSync(dotPath, "utf8").replace("value: 0", "value: -4"),
+    );
+    const mixedWarn = await gradeGeneratedCourse(root, dataFigCase);
+    expect(figureCheck(mixedWarn)?.passed).toBe(false);
+    expect(mixedWarn.warnings.some((w) => w.includes("mixes positive and negative bars"))).toBe(
+      true,
+    );
+
+    // Replace altText with empty string -> invalid spec caught by readVisualPrimitives.
+    NodeFS.writeFileSync(
+      dotPath,
+      NodeFS.readFileSync(dotPath, "utf8").replace(
+        "altText: Horizontal bars comparing three vector pairs from zero.",
+        'altText: ""',
+      ),
+    );
+    const broken = await gradeGeneratedCourse(root, MATH_CASE);
+    expect(figureCheck(broken)?.passed).toBe(false);
+    expect(broken.warnings.some((w) => w.includes("invalid data-figure spec"))).toBe(true);
   });
 });
 

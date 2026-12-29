@@ -22,6 +22,7 @@ import {
   type LearnNodeSource,
   normalizeLearnNodeKind,
   parseLearnNodeMarkdown,
+  readVisualPrimitives,
 } from "@heurel/shared/learnTree";
 import { fromYaml } from "@heurel/shared/schemaYaml";
 import * as Schema from "effect/Schema";
@@ -66,6 +67,7 @@ export interface LearnCourseEvalStats {
   readonly articleMedianWords: number;
   readonly mermaidDiagramCount: number;
   readonly validMermaidCount: number;
+  readonly dataFigureCount: number;
   readonly peleAvailable: boolean;
   readonly gfmAlertCount: number;
   readonly detailsBlockCount: number;
@@ -1966,10 +1968,80 @@ export async function gradeGeneratedCourse(
         : chromeAntiPatterns.slice(0, 3).join("; "),
   });
 
+  // 4h. Valid Iris-rule data-figure specs (2 pts)
+  let validDataFigureCount = 0;
+  let invalidDataFigureCount = 0;
+  const dataFigureIssues: string[] = [];
+  for (const node of nodes) {
+    if (!node.exists) continue;
+    const rawVisuals = node.frontmatter?.visualPrimitives;
+    if (!Array.isArray(rawVisuals)) continue;
+    const parsedVisuals = readVisualPrimitives(rawVisuals);
+    const validOnNode = (parsedVisuals.primitives ?? []).filter(
+      (primitive) => primitive.kind === "data-figure",
+    );
+    validDataFigureCount += validOnNode.length;
+    const rawDataFigureCount = rawVisuals.filter(
+      (entry) => isRecord(entry) && entry.kind === "data-figure",
+    ).length;
+    const invalidOnNode = Math.max(0, rawDataFigureCount - validOnNode.length);
+    if (invalidOnNode > 0) {
+      invalidDataFigureCount += invalidOnNode;
+      dataFigureIssues.push(`${node.slug}: ${invalidOnNode} invalid data-figure spec(s)`);
+    }
+    for (const figure of validOnNode) {
+      if (figure.readFirstPrompt !== undefined && figure.takeaway === undefined) {
+        dataFigureIssues.push(
+          `${node.slug}:${figure.id}: readFirstPrompt set without takeaway explanation`,
+        );
+      }
+    }
+  }
+  const dataFigureCompilerWarnings = compiled.warnings.filter(
+    (issue) =>
+      issue.code === "data_figure_mixed_sign_bars" ||
+      issue.code === "data_figure_all_missing_pairs",
+  );
+  for (const issue of dataFigureCompilerWarnings) {
+    dataFigureIssues.push(issue.message);
+  }
+  if (dataFigureIssues.length > 0) {
+    warnings.push(`Data figure issues: ${dataFigureIssues.slice(0, 5).join("; ")}`);
+  }
+  const dataFiguresClean = invalidDataFigureCount === 0 && dataFigureIssues.length === 0;
+  let dataFigurePassed = dataFiguresClean;
+  let dataFigurePoints = 0;
+  if (evalCase.requiresDataFigure) {
+    dataFigurePassed = dataFiguresClean && validDataFigureCount >= 2;
+    dataFigurePoints = !dataFiguresClean
+      ? 0
+      : validDataFigureCount >= 2
+        ? 2
+        : validDataFigureCount === 1
+          ? 1
+          : 0;
+    if (validDataFigureCount < 2) {
+      warnings.push(
+        `Data-figure case requires >= 2 valid data-figure specs (found ${validDataFigureCount}).`,
+      );
+    }
+  } else {
+    dataFigurePoints = dataFiguresClean ? 2 : 0;
+  }
+  dim4Checks.push({
+    name: evalCase.requiresDataFigure
+      ? "Valid Iris-rule data-figure specs present (>=2) with zero figure warnings"
+      : "Any authored data-figure specs obey Iris schema and compiler rules",
+    passed: dataFigurePassed,
+    points: dataFigurePoints,
+    maxPoints: 2,
+    detail: `${validDataFigureCount} valid data-figure(s), ${invalidDataFigureCount} invalid, ${dataFigureCompilerWarnings.length} compiler warning(s)`,
+  });
+
   const dim4 = makeDimension(
     "formatting-and-visual-craft",
     "Rich Formatting & Visual Craft",
-    15,
+    17,
     dim4Checks,
   );
 
@@ -2635,6 +2707,7 @@ export async function gradeGeneratedCourse(
       articleMedianWords,
       mermaidDiagramCount,
       validMermaidCount,
+      dataFigureCount: validDataFigureCount,
       peleAvailable: pele !== null,
       gfmAlertCount,
       detailsBlockCount: totalDetailsBlocks,

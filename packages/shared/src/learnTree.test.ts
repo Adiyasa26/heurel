@@ -1,5 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { LearnPatchRecord, LearnTwinRep } from "@heurel/contracts/learn";
+import {
+  LearnDataFigureSpec,
+  type LearnPatchRecord,
+  type LearnTwinRep,
+} from "@heurel/contracts/learn";
+import * as Schema from "effect/Schema";
 
 import {
   buildLearnHintLadder,
@@ -25,6 +30,7 @@ import {
   parseLearningTreeMarkdown,
   projectLearnNodeMaterial,
   readLearnTreeText,
+  readVisualPrimitives,
   resolveLearnNodeHandsOn,
   resolveLearnNodeKind,
   resolveLearnNodeRole,
@@ -1877,5 +1883,175 @@ describe("DAG routing helpers", () => {
       ["---", "title: Other", "cognitiveType: magic", "---", "", "# Other"].join("\n"),
     );
     expect(unknownNode.cognitiveType).toBeUndefined();
+  });
+
+  it("decodes valid bars, points, and paired data-figure specs and skips malformed ones cleanly", () => {
+    const validSpecs = [
+      {
+        kind: "data-figure",
+        id: "bar-latency",
+        title: "Latency by cache mode",
+        question: "Which cache mode has the lowest p95 latency?",
+        unit: "ms",
+        altText: "Horizontal bars from zero comparing cold and warm cache latency.",
+        chartType: "bars",
+        readFirstPrompt: "Which mode is faster?",
+        readFirstChoices: ["Cold", "Warm"],
+        takeaway: "Warm cache cuts latency in half.",
+        items: [
+          { label: "Cold", value: 120, denominator: 500 },
+          { label: "Warm", value: 55, denominator: 500, note: "Median of 500 runs" },
+        ],
+      },
+      {
+        kind: "data-figure",
+        id: "point-spread",
+        title: "Individual run times",
+        question: "How spread out are the runs in each group?",
+        unit: "ms",
+        altText: "Individual run times plotted by group with median ticks.",
+        chartType: "points",
+        items: [
+          { label: "Run 1", value: 42, group: "Control" },
+          { label: "Run 2", value: 48, group: "Control" },
+          { label: "Run 3", value: 31, group: "Variant" },
+        ],
+      },
+      {
+        kind: "data-figure",
+        id: "paired-scores",
+        title: "Before vs after practice",
+        question: "Did learners improve after the drill?",
+        unit: "%",
+        altText: "Paired scores before and after practice, with one missing after score.",
+        schematic: true,
+        chartType: "paired",
+        beforeLabel: "Pretest",
+        afterLabel: "Posttest",
+        items: [
+          { id: "p1", label: "Learner A", before: 52, after: 84, group: "Cohort 1" },
+          { id: "p2", label: "Learner B", before: 60, after: null, group: "Cohort 1" },
+        ],
+      },
+    ];
+
+    const decoded = readVisualPrimitives(validSpecs);
+    expect(decoded.skippedCount).toBe(0);
+    expect(decoded.primitives).toHaveLength(3);
+
+    const malformed = [
+      // NaN value
+      { ...validSpecs[0], id: "bad-nan", items: [{ label: "A", value: Number.NaN }] },
+      // Infinity value
+      { ...validSpecs[0], id: "bad-inf", items: [{ label: "A", value: Number.POSITIVE_INFINITY }] },
+      // Empty altText
+      { ...validSpecs[0], id: "bad-alt", altText: "   " },
+      // Wrong item shape: denominator on points
+      {
+        ...validSpecs[1],
+        id: "bad-points-shape",
+        items: [{ label: "Run 1", value: 10, denominator: 5 }],
+      },
+      // Wrong item shape: before/after on bars
+      {
+        ...validSpecs[0],
+        id: "bad-bars-shape",
+        items: [{ label: "Cold", value: 10, before: 1 }],
+      },
+      // Wrong item shape: value on paired
+      {
+        ...validSpecs[2],
+        id: "bad-paired-shape",
+        items: [{ id: "p1", label: "A", before: 1, after: 2, value: 3 }],
+      },
+      // Duplicate paired item id
+      {
+        ...validSpecs[2],
+        id: "bad-paired-dup",
+        items: [
+          { id: "dup", label: "A", before: 1, after: 2 },
+          { id: "dup", label: "B", before: 3, after: 4 },
+        ],
+      },
+      // Duplicate readFirstChoices
+      {
+        ...validSpecs[0],
+        id: "bad-dup-choices",
+        readFirstChoices: ["Same", "Same"],
+      },
+      // Mismatched id field on bars item
+      {
+        ...validSpecs[0],
+        id: "bad-bars-id",
+        items: [{ id: "p1", label: "A", value: 10 }],
+      },
+      // More than 60 items
+      {
+        ...validSpecs[0],
+        id: "bad-too-many",
+        items: Array.from({ length: 61 }, (_, i) => ({ label: `Item ${i}`, value: i })),
+      },
+    ];
+
+    const mixed = readVisualPrimitives([validSpecs[0], ...malformed]);
+    expect(mixed.primitives?.map((item) => item.id)).toEqual(["bar-latency"]);
+    expect(mixed.skippedCount).toBe(malformed.length);
+
+    // Contract schema enforces unique paired ids and unique readFirstChoices directly too.
+    const decodeDataFigure = Schema.decodeUnknownOption(LearnDataFigureSpec);
+    expect(
+      decodeDataFigure({
+        ...validSpecs[2],
+        items: [
+          { id: "dup", label: "A", before: 1, after: 2 },
+          { id: "dup", label: "B", before: 3, after: 4 },
+        ],
+      })._tag,
+    ).toBe("None");
+    expect(
+      decodeDataFigure({
+        ...validSpecs[0],
+        readFirstChoices: ["Same", "Same"],
+      })._tag,
+    ).toBe("None");
+
+    // Explicit undefined optional properties in JS objects are not misclassified as mismatched keys.
+    const withUndefinedKeys = readVisualPrimitives([
+      {
+        ...validSpecs[0],
+        beforeLabel: undefined,
+        items: [{ label: "Cold", value: 120, before: undefined }],
+      },
+    ]);
+    expect(withUndefinedKeys.skippedCount).toBe(0);
+    expect(withUndefinedKeys.primitives).toHaveLength(1);
+
+    // Lesson markdown still parses cleanly when one figure is malformed.
+    const node = parseLearnNodeMarkdown(
+      [
+        "---",
+        "title: Honest Charts",
+        "kind: article",
+        "visualPrimitives:",
+        "  - kind: data-figure",
+        "    id: broken-fig",
+        "    title: Broken",
+        "    question: Broken?",
+        "    unit: ms",
+        '    altText: ""',
+        "    chartType: bars",
+        "    items:",
+        "      - label: A",
+        "        value: 5",
+        "---",
+        "",
+        "# Honest Charts",
+        "",
+        "Lesson body still renders when one figure fails validation.",
+      ].join("\n"),
+    );
+    expect(node.title).toBe("Honest Charts");
+    expect(node.visualPrimitives).toBeUndefined();
+    expect(node.specWarnings?.some((w) => w.code === "invalid_visual_primitive")).toBe(true);
   });
 });
