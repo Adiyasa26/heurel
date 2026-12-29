@@ -696,28 +696,34 @@ const make = Effect.gen(function* () {
     "LearnLibraryService.setCourseArchived",
   )(function* (input) {
     const at = yield* nowIso;
-    const entry = yield* registry.modify((entries) => {
-      const found = entries.find((item) => item.courseUid === input.courseUid);
-      if (found === undefined) {
-        return Effect.fail(new LearnLibraryCourseNotFoundError({ courseUid: input.courseUid }));
-      }
-      if ((found.archivedAt !== undefined) === input.archived) {
-        return Effect.succeed({ next: entries, result: found });
-      }
-      const { archivedAt: _restored, ...rest } = found;
-      const updated: LearnRegistryEntry = {
-        ...rest,
-        ...(input.archived ? { archivedAt: at } : {}),
-        updatedAt: at,
-      };
-      return Effect.succeed({
-        next: entries.map((item) => (item === found ? updated : item)),
-        result: updated,
+    const applyArchive = Effect.gen(function* () {
+      const entry = yield* registry.modify((entries) => {
+        const found = entries.find((item) => item.courseUid === input.courseUid);
+        if (found === undefined) {
+          return Effect.fail(new LearnLibraryCourseNotFoundError({ courseUid: input.courseUid }));
+        }
+        if ((found.archivedAt !== undefined) === input.archived) {
+          return Effect.succeed({ next: entries, result: found });
+        }
+        const { archivedAt: _restored, ...rest } = found;
+        const updated: LearnRegistryEntry = {
+          ...rest,
+          ...(input.archived ? { archivedAt: at } : {}),
+          updatedAt: at,
+        };
+        return Effect.succeed({
+          next: entries.map((item) => (item === found ? updated : item)),
+          result: updated,
+        });
       });
+      if (input.archived) {
+        yield* chapterWriter.closeForArchiveLocked(input.courseUid);
+      }
+      return entry;
     });
-    if (input.archived) {
-      yield* chapterWriter.closeForArchive(input.courseUid);
-    }
+    const entry = input.archived
+      ? yield* chapterWriter.withCourseLock(input.courseUid)(applyArchive)
+      : yield* applyArchive;
     const latest =
       (yield* registry.list).find((item) => item.courseUid === entry.courseUid) ?? entry;
     // The folder carries the archive too, so it survives a move to another machine.

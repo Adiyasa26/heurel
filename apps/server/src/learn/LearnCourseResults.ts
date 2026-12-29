@@ -13,11 +13,13 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import { ServerActivation } from "../serverActivation.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import {
   type LearnError,
   LearnOtherCourseError,
@@ -94,6 +96,18 @@ export interface LearnCourseChange<A> {
 }
 
 /**
+ * Commit-boundary metadata captured at the exact moment a learner progress save or results choice
+ * commits, before post-commit identity/copy I/O or lock release.
+ */
+export interface LearnCommittedResult {
+  readonly workspaceRoot: string;
+  readonly courseUid: string;
+  readonly savedAtMs: number;
+  readonly autoWriteEligible: boolean;
+  readonly autoWriteGeneration: number;
+}
+
+/**
  * Decides which results a course uses, and is the only way to change them. A course folder can be
  * moved, copied, restored from a backup or cleaned with everything in it, so what is in the folder
  * is compared with the safety copies first. When both could be right, the learner decides.
@@ -125,7 +139,14 @@ export class LearnCourseResults extends Context.Service<
       state: LearnCourseState,
       course: LearnCourseMap,
       change: (current: LearnCourseState) => Result.Result<LearnCourseChange<A>, LearnError>,
-    ) => Effect.Effect<{ readonly value: A; readonly state: LearnCourseState }, LearnError>;
+    ) => Effect.Effect<
+      {
+        readonly value: A;
+        readonly state: LearnCourseState;
+        readonly committedResult: LearnCommittedResult;
+      },
+      LearnError
+    >;
     /** Follows the map after a tutor run. Does nothing in a course without `progress.sqlite`. */
     readonly followMap: (
       found: LearnFoundCourse,
@@ -142,7 +163,7 @@ export class LearnCourseResults extends Context.Service<
       found: LearnFoundCourse,
       course: LearnCourseMap,
       answer: { readonly choiceId: string; readonly seen: string },
-    ) => Effect.Effect<void, LearnError>;
+    ) => Effect.Effect<LearnCommittedResult, LearnError>;
     /** Makes a copied course its own, with the results that it has. */
     readonly separate: (
       found: LearnFoundCourse,
@@ -251,11 +272,29 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
+  const serverSettings = Option.getOrUndefined(
+    yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
+  );
   // While an app update is tried out, the older app may come back and must find what it can read.
   const activated = (yield* ServerActivation) ?? Effect.void;
   const locks = yield* KeyedLock.make<string>();
   /** Courses that show their old results, because this folder allowed no import. */
   const blockedImports = new Set<string>();
+
+  const captureCommittedResult = Effect.fnUntraced(function* (
+    workspaceRoot: string,
+    courseUid: string,
+  ): Effect.fn.Return<LearnCommittedResult> {
+    const autoWrite = serverSettings?.readAutoWriteState();
+    const savedAtMs = DateTime.toEpochMillis(yield* DateTime.now);
+    return {
+      workspaceRoot,
+      courseUid,
+      savedAtMs,
+      autoWriteEligible: autoWrite?.enabled ?? false,
+      autoWriteGeneration: autoWrite?.generation ?? 0,
+    };
+  });
 
   const readContents = Effect.fnUntraced(function* (file: string) {
     return yield* Effect.gen(function* () {
@@ -643,9 +682,16 @@ const make = Effect.gen(function* () {
         },
       });
       const after = withHead(expected, saved.head);
+      // Capture eligibility, generation, UID, and timestamp right at the transaction commit boundary
+      // before post-commit identity file writes or safety-copy scheduling.
+      const committedResult = yield* captureCommittedResult(after.workspace.root, saved.head.uid);
       yield* finishIdentity(after, saved.head);
       yield* copies.copyInBackground(toCourseFile(after));
-      return { value: saved.value, state: { ...toRecords(saved.view), found: after } };
+      return {
+        value: saved.value,
+        state: { ...toRecords(saved.view), found: after },
+        committedResult,
+      };
     },
     Effect.mapError(toLearnError("save")),
   );
@@ -865,8 +911,12 @@ const make = Effect.gen(function* () {
     });
     if (!replaced) return yield* askAgain;
     blockedImports.delete(found.file);
+    // Capture eligibility, generation, and committed target UID at the replace boundary before
+    // post-commit identity I/O or any subsequent folder reload.
+    const committedResult = yield* captureCommittedResult(found.workspace.root, target.uid);
     yield* finishIdentity(found, target);
     yield* copies.copyInBackground(toCourseFile(found));
+    return committedResult;
   });
 
   const choose: LearnCourseResults["Service"]["choose"] = Effect.fn("LearnCourseResults.choose")(

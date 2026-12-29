@@ -122,8 +122,14 @@ const make = Effect.gen(function* () {
             )
           : Effect.void;
       case "provider-thread.updated":
-      case "runtime-request.updated":
         return chapterWriter.notifyAutoWriteChanged;
+      case "runtime-request.updated":
+        return event.payload.status === "pending"
+          ? chapterWriter.notifyAutoWriteChanged
+          : reactions.run(
+              event.threadId,
+              follow(event.threadId).pipe(Effect.andThen(chapterWriter.notifyAutoWriteChanged)),
+            );
       case "thread.deleted":
         return reactions.run(
           event.threadId,

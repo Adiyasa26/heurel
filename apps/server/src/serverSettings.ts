@@ -28,6 +28,7 @@ import {
 import { isSecretReference } from "@heurel/contracts/settingsSecretValue";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -396,6 +397,23 @@ function applyProjectSettingsOverridesUpdate(
   };
 }
 
+/**
+ * Current committed automatic-chapter enablement state and monotonic disablement generation.
+ * Updated synchronously under `ServerSettingsService`'s `writeSemaphore` at every settings commit
+ * or reload, so readers never lag behind asynchronous stream consumers.
+ */
+export interface AutoWriteSettingsState {
+  readonly enabled: boolean;
+  readonly generation: number;
+  readonly bootId: string;
+}
+
+let nextAutoWriteBootSeq = 0;
+const makeAutoWriteBootId = Effect.map(
+  Clock.currentTimeMillis,
+  (nowMs) => `boot-${process.pid}-${nowMs}-${++nextAutoWriteBootSeq}`,
+);
+
 export class ServerSettingsService extends Context.Service<
   ServerSettingsService,
   {
@@ -407,6 +425,8 @@ export class ServerSettingsService extends Context.Service<
     readonly managedPolicy?: ManagedPolicySummary | undefined;
 
     readonly getSettings: Effect.Effect<ServerSettings, ServerSettingsError>;
+
+    readonly readAutoWriteState: () => AutoWriteSettingsState;
 
     readonly updateSettings: (
       patch: ServerSettingsPatch,
@@ -467,6 +487,28 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
   const currentSettingsRef = yield* Ref.make<ServerSettings>(initialSettings);
   const changesPubSub = yield* PubSub.unbounded<ServerSettings>();
   const writeSemaphore = yield* Semaphore.make(1);
+  const autoWriteBootId = yield* makeAutoWriteBootId;
+  let autoWriteState: AutoWriteSettingsState = {
+    enabled: initialSettings.autoWriteNextChapter === true,
+    generation: 0,
+    bootId: autoWriteBootId,
+  };
+  const syncAutoWriteState = (next: ServerSettings) => {
+    const nextEnabled = next.autoWriteNextChapter === true;
+    if (autoWriteState.enabled && !nextEnabled) {
+      autoWriteState = {
+        enabled: false,
+        generation: autoWriteState.generation + 1,
+        bootId: autoWriteBootId,
+      };
+    } else if (autoWriteState.enabled !== nextEnabled) {
+      autoWriteState = {
+        enabled: nextEnabled,
+        generation: autoWriteState.generation,
+        bootId: autoWriteBootId,
+      };
+    }
+  };
   const getSettings = Ref.get(currentSettingsRef).pipe(Effect.map(resolveTextGenerationProvider));
 
   const updateTestSettings = (
@@ -481,6 +523,7 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
           Effect.flatMap(normalizeServerSettings),
           Effect.tap((nextSettings) => Ref.set(currentSettingsRef, nextSettings)),
           Effect.map(resolveTextGenerationProvider),
+          Effect.tap((resolved) => Effect.sync(() => syncAutoWriteState(resolved))),
           Effect.tap((resolved) => PubSub.publish(changesPubSub, resolved)),
         );
       }),
@@ -491,6 +534,7 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
     start: Effect.void,
     ready: Effect.void,
     getSettings,
+    readAutoWriteState: () => autoWriteState,
     updateSettings: (patch, guard) =>
       updateTestSettings(
         (currentSettings) => Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
@@ -1195,6 +1239,38 @@ const make = Effect.gen(function* () {
       managedProviders.isDriverAllowed,
     );
   const writeSemaphore = yield* Semaphore.make(1);
+  const autoWriteBootId = yield* makeAutoWriteBootId;
+  let autoWriteInitialized = false;
+  let autoWriteState: AutoWriteSettingsState = {
+    enabled: false,
+    generation: 0,
+    bootId: autoWriteBootId,
+  };
+  const syncAutoWriteState = (next: ServerSettings) => {
+    const nextEnabled = next.autoWriteNextChapter === true;
+    if (!autoWriteInitialized) {
+      autoWriteInitialized = true;
+      autoWriteState = {
+        enabled: nextEnabled,
+        generation: 0,
+        bootId: autoWriteBootId,
+      };
+      return;
+    }
+    if (autoWriteState.enabled && !nextEnabled) {
+      autoWriteState = {
+        enabled: false,
+        generation: autoWriteState.generation + 1,
+        bootId: autoWriteBootId,
+      };
+    } else if (autoWriteState.enabled !== nextEnabled) {
+      autoWriteState = {
+        enabled: nextEnabled,
+        generation: autoWriteState.generation,
+        bootId: autoWriteBootId,
+      };
+    }
+  };
   const cacheKey = "settings" as const;
   const changesPubSub = yield* PubSub.unbounded<ServerSettings>();
   const startedRef = yield* Ref.make(false);
@@ -1543,7 +1619,9 @@ const make = Effect.gen(function* () {
           return materializeSettingsSecrets(source).pipe(
             Effect.flatMap((settings) => {
               if (generation % 2 === 0 && generation === secretWriteGeneration) {
-                materialized = { source, value: toEffective(settings) };
+                const effective = toEffective(settings);
+                materialized = { source, value: effective };
+                syncAutoWriteState(effective);
                 return Effect.succeed(materialized.value);
               }
               return materialized === null
@@ -1847,6 +1925,7 @@ const make = Effect.gen(function* () {
               skippedProviderInstances,
             });
             materialized = { source: next, value: toEffective(materializedExit.value) };
+            syncAutoWriteState(materialized.value);
             return materialized.value;
           }).pipe(Effect.ensuring(bumpSecretWriteGeneration)),
         );
@@ -1872,6 +1951,7 @@ const make = Effect.gen(function* () {
           }).pipe(Effect.as(toEffective(settings))),
         ),
       );
+      syncAutoWriteState(value);
       yield* emitChange(value);
     }),
   );
@@ -1995,7 +2075,8 @@ const make = Effect.gen(function* () {
 
     const startup = Effect.gen(function* () {
       yield* startWatcher;
-      yield* reloadSettings;
+      const loaded = yield* reloadSettings;
+      syncAutoWriteState(toEffective(loaded.settings));
     });
 
     const startupExit = yield* Effect.exit(startup);
@@ -2012,6 +2093,7 @@ const make = Effect.gen(function* () {
     start,
     ready: Deferred.await(startedDeferred),
     getSettings: getMaterializedSettings,
+    readAutoWriteState: () => autoWriteState,
     updateSettings: (patch, guard) =>
       updateAndPersistSettings(
         patch,

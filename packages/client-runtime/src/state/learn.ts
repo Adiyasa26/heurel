@@ -183,6 +183,11 @@ export function applyLearnWritingStreamEvent(
     case "AutoWriteUpsert": {
       const key = learnWritingKey(event.course.courseUid, event.course.workspaceRoot);
       const autoWrite = new Map(state.autoWrite);
+      for (const [existingKey, existing] of autoWrite) {
+        if (existing.courseUid === event.course.courseUid && existingKey !== key) {
+          autoWrite.delete(existingKey);
+        }
+      }
       autoWrite.set(key, event.course);
       return { courses: state.courses, autoWrite };
     }

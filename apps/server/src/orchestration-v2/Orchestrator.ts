@@ -302,7 +302,7 @@ import { canShareGroup, newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@heurel/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
-import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
+import { isRevokedLearnAutoArm, limitRecoveryCommand } from "./usageLimitRecovery.ts";
 
 const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
@@ -9119,10 +9119,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const run = usageLimitBlockedRun(projection.runs, projection.turnItems, null);
       const recovery = projection.thread.limitRecovery;
       const now = yield* DateTime.now;
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      const revokedLearnAutoArm = isRevokedLearnAutoArm(
+        recovery?.requestId,
+        settings,
+        serverSettings.readAutoWriteState(),
+      );
       if (
         run?.id !== command.usageLimitContinuationOfRunId ||
         threadShellFromProjection(projection).lastErrorClass !== "usage_limit" ||
         !recovery?.autoResume ||
+        revokedLearnAutoArm ||
         recovery.requestId !== command.usageLimitRecoveryRequestId ||
         recovery.runId !== run.id ||
         recovery.resetAt !==
@@ -9148,13 +9155,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...(recovery?.autoResume &&
             recovery.requestId === command.usageLimitRecoveryRequestId &&
             recovery.runId === command.usageLimitContinuationOfRunId &&
-            (projection.thread.archivedAt !== null ||
+            (revokedLearnAutoArm ||
+              projection.thread.archivedAt !== null ||
               projection.thread.providerInstanceId !== run?.providerInstanceId ||
               projection.runtimeRequests.some((request) => request.status === "pending") ||
               (projection.thread.snoozedUntil != null &&
                 DateTime.toEpochMillis(projection.thread.snoozedUntil) >
                   DateTime.toEpochMillis(now)))
-              ? { limitRecovery: { ...recovery, requestId: command.commandId } }
+              ? {
+                  limitRecovery: {
+                    ...recovery,
+                    ...(revokedLearnAutoArm ? { autoResume: false } : {}),
+                    requestId: command.commandId,
+                  },
+                }
               : {}),
           },
         });
@@ -21691,6 +21705,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 (cause) => new OrchestratorProjectionError({ threadId: input.threadId, cause }),
               ),
             );
+          const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+          if (
+            input.limitRecovery.autoResume === true &&
+            isRevokedLearnAutoArm(input.commandId, settings, serverSettings.readAutoWriteState())
+          ) {
+            return;
+          }
           // Stop or an explicit recovery choice can commit after the sweep reads its candidate.
           // An automatic snooze-only recovery written by the general worker (`limit-arm:...`,
           // autoResume: false, snooze: true) may still be upgraded to autoResume: true by Learn.

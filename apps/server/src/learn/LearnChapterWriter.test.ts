@@ -4,7 +4,7 @@ import * as NodeFS from "node:fs";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
+import { CommandId, ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import type { OrchestrationV2DomainEvent } from "@heurel/contracts/orchestrationV2";
 import type { Project } from "@heurel/contracts/project";
@@ -13,6 +13,7 @@ import type { ServerProvider } from "@heurel/contracts/server";
 import { DEFAULT_SERVER_SETTINGS, type ProjectSettingsOverrides } from "@heurel/contracts/settings";
 import type { ProviderInstance } from "@heurel/provider-core/server/driver";
 import { applyUsageLimitsUpdate } from "@heurel/provider-core/server/usageLimits";
+import { learnStagedProgress, learnStagedStageKey } from "@heurel/shared/learnAuthoring";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -31,6 +32,10 @@ import * as PublicPage from "../net/PublicPage.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import {
+  isRevokedLearnAutoArm,
+  makeLearnAutoArmCommandId,
+} from "../orchestration-v2/usageLimitRecovery.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -2969,6 +2974,360 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             expect(firstUidHarness.launches).toHaveLength(1);
             expect(firstUidHarness.launches[0]!.title).toBe("Write chapter: Next");
           }).pipe(Effect.provide(firstUidHarness.layer));
+        }),
+      ),
+  );
+
+  it.effect(
+    "enforces synchronous OFF/ON generation, revokes learn-auto-arm on switch-off/startup, blocks mid-flight archive/tutor-busy, respects unrelated-model probes, pre-chat suppression, debounce, and archive key cleanup (R4 H2–H5, M2, M4, M5, L1)",
+    () =>
+      withBaseDir((baseDir) =>
+        Effect.gen(function* () {
+          // R4 H3: verify `isRevokedLearnAutoArm` matrix (OFF, rapid OFF/ON, global exception,
+          // explicit learner arm, and cross-boot restart).
+          const armCmd = makeLearnAutoArmCommandId({
+            bootId: "boot-a",
+            generation: 0,
+            threadId: "t1",
+            runId: "r1",
+          });
+          expect(
+            isRevokedLearnAutoArm(
+              armCmd,
+              { autoWriteNextChapter: false, autoResumeLimitedThreads: false },
+              { enabled: false, generation: 1, bootId: "boot-a" },
+            ),
+          ).toBe(true);
+          expect(
+            isRevokedLearnAutoArm(
+              armCmd,
+              { autoWriteNextChapter: true, autoResumeLimitedThreads: false },
+              { enabled: true, generation: 1, bootId: "boot-a" },
+            ),
+          ).toBe(true);
+          expect(
+            isRevokedLearnAutoArm(
+              armCmd,
+              { autoWriteNextChapter: false, autoResumeLimitedThreads: true },
+              { enabled: false, generation: 1, bootId: "boot-a" },
+            ),
+          ).toBe(false);
+          expect(
+            isRevokedLearnAutoArm(
+              "learner-explicit-arm",
+              { autoWriteNextChapter: false, autoResumeLimitedThreads: false },
+              { enabled: false, generation: 1, bootId: "boot-a" },
+            ),
+          ).toBe(false);
+          expect(
+            isRevokedLearnAutoArm(
+              armCmd,
+              { autoWriteNextChapter: true, autoResumeLimitedThreads: false },
+              { enabled: true, generation: 0, bootId: "boot-b" },
+            ),
+          ).toBe(false);
+
+          // R4 H2: Rapid OFF -> ON with NO yieldNow between updates still bumps generation
+          // synchronously, rejecting an in-flight epoch-0 launch while preserving a new gen-1 save!
+          const rapidBase = `${baseDir}/rapid`;
+          const rootOld = `${rapidBase}/courses/rapid-old`;
+          const rootNew = `${rapidBase}/courses/rapid-new`;
+          writeThreeChapterCourse(rootOld, { courseUid: "uid-rapid-old", courseId: "rapid-old" });
+          writeThreeChapterCourse(rootNew, { courseUid: "uid-rapid-new", courseId: "rapid-new" });
+          const rapidEntered = yield* Deferred.make<void>();
+          const rapidRelease = yield* Deferred.make<void>();
+          let rapidPicks = 0;
+          const rapidHarness = makeHarness(rapidBase, {
+            autoWriteNextChapter: true,
+            beforeGetInstance: () =>
+              Effect.gen(function* () {
+                rapidPicks += 1;
+                if (rapidPicks === 3) {
+                  yield* Deferred.succeed(rapidEntered, undefined);
+                  yield* Deferred.await(rapidRelease);
+                }
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            const settings = yield* ServerSettings.ServerSettingsService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+
+            yield* learn.markRead({ workspaceRoot: rootOld, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootOld,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            const sweepFiber = yield* writer.sweepAutoWrite.pipe(Effect.forkChild);
+            yield* Deferred.await(rapidEntered);
+
+            // Commit OFF and ON back-to-back with ZERO yieldNow so the async settings stream has
+            // not drained yet, and immediately save a genuinely new gen-1 result in `rootNew`.
+            yield* settings.updateSettings({ autoWriteNextChapter: false });
+            yield* settings.updateSettings({ autoWriteNextChapter: true });
+            yield* learn.markRead({ workspaceRoot: rootNew, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootNew,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed gen 1",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* Deferred.succeed(rapidRelease, undefined);
+            yield* Fiber.join(sweepFiber);
+            // Old gen-0 course was rejected synchronously; delayed OFF handler must NOT wipe `rootNew`.
+            expect(rapidHarness.launches).toHaveLength(0);
+            yield* Effect.yieldNow;
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(rapidHarness.launches).toHaveLength(1);
+            expect(rapidHarness.launches[0]!.message).toContain("Course rapid-new");
+          }).pipe(Effect.provide(rapidHarness.layer));
+
+          // R4 H4 + L1: Archiving before debounce expires clears `pendingAutoChecks` by `courseUid`
+          // so unarchiving and sweeping launches nothing; archiving mid-flight rejects reservation.
+          const archiveBase = `${baseDir}/archive`;
+          const rootArchive = `${archiveBase}/courses/archive-debounce`;
+          writeThreeChapterCourse(rootArchive, {
+            courseUid: "uid-archive-debounce",
+            courseId: "archive-debounce",
+          });
+          const archiveHarness = makeHarness(archiveBase, { autoWriteNextChapter: true });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+
+            yield* registry.modify((entries) =>
+              Effect.succeed({
+                next: [
+                  ...entries,
+                  LearnRegistryRepository.createLearnRegistryEntry({
+                    courseUid: "uid-archive-debounce",
+                    courseId: "archive-debounce",
+                    workspaceRoot: rootArchive,
+                    title: "Course archive-debounce",
+                    at: "2026-12-28T09:00:00.000Z",
+                  }),
+                ],
+                result: undefined,
+              }),
+            );
+            yield* learn.markRead({ workspaceRoot: rootArchive, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootArchive,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            // Archive before 5s debounce expires, then sweep -> must NOT launch.
+            yield* writer.closeForArchive("uid-archive-debounce");
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(archiveHarness.launches).toHaveLength(0);
+          }).pipe(Effect.provide(archiveHarness.layer));
+
+          // R4 H5: Starting a tutor run during tutor selection aborts reservation and defers to tutor-busy.
+          const busyBase = `${baseDir}/busy-race`;
+          const rootBusyRace = `${busyBase}/courses/busy-race`;
+          writeThreeChapterCourse(rootBusyRace, {
+            courseUid: "uid-busy-race",
+            courseId: "busy-race",
+          });
+          const busyEntered = yield* Deferred.make<void>();
+          const busyRelease = yield* Deferred.make<void>();
+          let busyPicks = 0;
+          const busyHarness = makeHarness(busyBase, {
+            autoWriteNextChapter: true,
+            beforeGetInstance: () =>
+              Effect.gen(function* () {
+                busyPicks += 1;
+                if (busyPicks === 3) {
+                  yield* Deferred.succeed(busyEntered, undefined);
+                  yield* Deferred.await(busyRelease);
+                }
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            const projects = yield* ProjectService.ProjectService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+
+            const project = yield* projects.create({
+              commandId: CommandId.make("cmd-busy-race"),
+              projectId: ProjectId.make("proj-busy-race"),
+              workspaceRoot: rootBusyRace,
+              title: "Busy Race",
+            });
+            yield* learn.markRead({ workspaceRoot: rootBusyRace, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootBusyRace,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            const sweepFiber = yield* writer.sweepAutoWrite.pipe(Effect.forkChild);
+            yield* Deferred.await(busyEntered);
+            // A tutor starts working in this course while `startInternal` is mid-flight.
+            busyHarness.chats.add(ThreadId.make("tutor-mid-flight"), {
+              projectId: project.id,
+              initialStatus: "running",
+            });
+            yield* Deferred.succeed(busyRelease, undefined);
+            yield* Fiber.join(sweepFiber);
+            expect(busyHarness.launches).toHaveLength(0);
+          }).pipe(Effect.provide(busyHarness.layer));
+
+          // R4 M2: A full provider report containing only a window for an unrelated model does NOT
+          // clear a genuine chat-derived limit hold on `claude-default`.
+          const modelScopeBase = `${baseDir}/model-scope`;
+          const rootModelScope = `${modelScopeBase}/courses/model-scope`;
+          writeThreeChapterCourse(rootModelScope, {
+            courseUid: "uid-model-scope",
+            courseId: "model-scope",
+          });
+          const unrelatedModelAgent: AgentStub = {
+            instanceId: "claudeAgent",
+            driver: "claudeAgent",
+            models: ["claude-default"],
+            usageLimits: {
+              checkedAt: "2026-12-28T10:00:05.000Z",
+              windows: [
+                {
+                  id: "other_model_window",
+                  kind: "session",
+                  label: "Other Model",
+                  usedPercent: 5,
+                  modelIds: ["some-other-model"],
+                  resetsAt: "2026-12-28T15:00:00.000Z",
+                },
+              ],
+            },
+          };
+          const modelScopeHarness = makeHarness(modelScopeBase, {
+            autoWriteNextChapter: true,
+            agents: [unrelatedModelAgent],
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T09:30:00.000Z"));
+            yield* Effect.yieldNow;
+
+            modelScopeHarness.chats.add(ThreadId.make("other-limited-chat"), {
+              projectId: ProjectId.make("proj-other"),
+              modelSelection: defaultModel,
+            });
+            modelScopeHarness.chats.endRun(ThreadId.make("other-limited-chat"), "failed", {
+              class: "usage_limit",
+              message: "Limit reached",
+              resetAt: "2026-12-28T15:00:00.000Z",
+            });
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+
+            yield* learn.markRead({ workspaceRoot: rootModelScope, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootModelScope,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(modelScopeHarness.launches).toHaveLength(0);
+          }).pipe(Effect.provide(modelScopeHarness.layer));
+
+          // R4 M5: Pre-chat launch failure rolls back orphan record AND suppresses automatic retries
+          // on subsequent saves until an explicit learner click clears it (Case #31).
+          const failLaunchBase = `${baseDir}/fail-launch`;
+          const rootFailLaunch = `${failLaunchBase}/courses/fail-launch`;
+          writeThreeChapterCourse(rootFailLaunch, {
+            courseUid: "uid-fail-launch",
+            courseId: "fail-launch",
+          });
+          let launchAttempts = 0;
+          let shouldFailLaunch = true;
+          const failLaunchHarness = makeHarness(failLaunchBase, {
+            autoWriteNextChapter: true,
+            onLaunch: ({ threadId, projectId, modelSelection }) =>
+              Effect.gen(function* () {
+                launchAttempts += 1;
+                if (shouldFailLaunch) {
+                  return yield* new LearnStorageError({
+                    operation: "write",
+                    path: rootFailLaunch,
+                    cause: "simulated pre-chat launch failure",
+                  });
+                }
+                failLaunchHarness.chats.add(threadId, { projectId, modelSelection });
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+
+            yield* learn.markRead({ workspaceRoot: rootFailLaunch, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootFailLaunch,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(launchAttempts).toBe(1);
+            expect(failLaunchHarness.launches).toHaveLength(0);
+
+            // Saving another result must NOT automatically retry the failed stage.
+            shouldFailLaunch = false;
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootFailLaunch,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed again",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(launchAttempts).toBe(1);
+
+            // Explicit learner click clears suppression and launches cleanly.
+            const failTree = yield* learn.getTree({ workspaceRoot: rootFailLaunch });
+            const failProgress = learnStagedProgress(failTree.nodes, failTree.clusters ?? []);
+            const failStage = failProgress === null ? null : learnStagedStageKey(failProgress);
+            expect(failStage).not.toBeNull();
+            const started = yield* writer.start({
+              workspaceRoot: rootFailLaunch,
+              courseUid: "uid-fail-launch",
+              stage: failStage!,
+            });
+            expect(started._tag).toBe("Started");
+            expect(launchAttempts).toBe(2);
+          }).pipe(Effect.provide(failLaunchHarness.layer));
         }),
       ),
   );

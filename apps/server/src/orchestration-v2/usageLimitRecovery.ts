@@ -4,6 +4,74 @@ import * as DateTime from "effect/DateTime";
 import type * as ProjectionStore from "./ProjectionStore.ts";
 
 export const MAX_OVERDUE_ARM_MS = 24 * 60 * 60 * 1000;
+export const LEARN_AUTO_ARM_PREFIX = "learn-auto-arm:";
+
+export interface LearnAutoArmIdentity {
+  readonly bootId?: string | undefined;
+  readonly generation?: number | undefined;
+}
+
+export function makeLearnAutoArmCommandId(input: {
+  readonly bootId: string;
+  readonly generation: number;
+  readonly threadId: string;
+  readonly runId: string;
+}): CommandId {
+  return CommandId.make(
+    `${LEARN_AUTO_ARM_PREFIX}v2:${input.bootId}:${input.generation}:${input.threadId}:${input.runId}`,
+  );
+}
+
+export function parseLearnAutoArmRequestId(
+  requestId: string | undefined,
+): LearnAutoArmIdentity | null {
+  if (typeof requestId !== "string" || !requestId.startsWith(LEARN_AUTO_ARM_PREFIX)) {
+    return null;
+  }
+  const rest = requestId.slice(LEARN_AUTO_ARM_PREFIX.length);
+  if (rest.startsWith("v2:")) {
+    const parts = rest.split(":");
+    const bootId = parts[1];
+    const generation = Number(parts[2]);
+    if (bootId && Number.isInteger(generation) && generation >= 0) {
+      return { bootId, generation };
+    }
+  }
+  // Older/unversioned `learn-auto-arm:...` record from before v2 tagging.
+  return {};
+}
+
+/**
+ * True when an automatic Learn chapter recovery arm was revoked by turning off automatic next
+ * chapters (and general auto-resume is not on to keep it alive). Explicit learner arms do not
+ * carry `LEARN_AUTO_ARM_PREFIX` and are never revoked here.
+ */
+export function isRevokedLearnAutoArm(
+  requestId: string | undefined,
+  settings: {
+    readonly autoWriteNextChapter: boolean;
+    readonly autoResumeLimitedThreads: boolean;
+  },
+  autoWriteState: {
+    readonly enabled: boolean;
+    readonly generation: number;
+    readonly bootId: string;
+  },
+): boolean {
+  const parsed = parseLearnAutoArmRequestId(requestId);
+  if (parsed === null) return false;
+  if (settings.autoResumeLimitedThreads) return false;
+  if (!settings.autoWriteNextChapter || !autoWriteState.enabled) return true;
+  if (
+    parsed.bootId !== undefined &&
+    parsed.bootId === autoWriteState.bootId &&
+    parsed.generation !== undefined &&
+    parsed.generation < autoWriteState.generation
+  ) {
+    return true;
+  }
+  return false;
+}
 
 export function limitRecoveryCommand(
   thread: ProjectionStore.ProjectionLimitRecoveryCandidate,
