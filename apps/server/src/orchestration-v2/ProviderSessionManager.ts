@@ -81,6 +81,7 @@ import {
 } from "../mcp/mcpEnvironmentReferences.ts";
 import { readLoginShellVariables } from "../os-jank.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as LearnRegistryRepository from "../learn/LearnRegistryRepository.ts";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as AgentPullRequestEnds from "./AgentPullRequestEnds.ts";
@@ -571,6 +572,9 @@ export const layerWithOptions = (
       const agentPullRequestEnds = yield* AgentPullRequestEnds.AgentPullRequestEnds;
       /** Unreadable settings must preserve explicit browser-access opt-outs. */
       const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+      const learnRegistry = yield* Effect.serviceOption(
+        LearnRegistryRepository.LearnRegistryRepository,
+      );
       const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
       const withEnvironmentReferences = Effect.fn(
@@ -651,12 +655,49 @@ export const layerWithOptions = (
         ),
         toolOverrides: thread.toolOverrides,
       });
+      const isLearnBrowserRestricted = Effect.fn(
+        "ProviderSessionManagerV2.isLearnBrowserRestricted",
+      )(function* (threadId: ThreadId) {
+        const registeredLearnThreads = new Set<ThreadId>();
+        if (Option.isSome(learnRegistry)) {
+          const entries = yield* learnRegistry.value.list;
+          for (const entry of entries) {
+            if (entry.tutorThreadId !== undefined) registeredLearnThreads.add(entry.tutorThreadId);
+            if (entry.planningThreadId !== undefined)
+              registeredLearnThreads.add(entry.planningThreadId);
+            if (entry.activeAutoThreadId !== undefined)
+              registeredLearnThreads.add(entry.activeAutoThreadId);
+            if (entry.writing !== undefined) registeredLearnThreads.add(entry.writing.threadId);
+            for (const authoringId of entry.authoringThreadIds) {
+              registeredLearnThreads.add(authoringId);
+            }
+          }
+        }
+        const visited = new Set<ThreadId>();
+        let currentId: ThreadId | null = threadId;
+        while (currentId !== null && !visited.has(currentId) && visited.size < 64) {
+          visited.add(currentId);
+          if (registeredLearnThreads.has(currentId)) return true;
+          const lookedUp: Option.Option<OrchestrationV2AppThread> = yield* projectionStore
+            .getThread(currentId)
+            .pipe(Effect.option);
+          if (Option.isNone(lookedUp)) {
+            // Fail closed if an ancestor cannot be read; missing root falls through to caller handling.
+            return visited.size > 1;
+          }
+          const current: OrchestrationV2AppThread = lookedUp.value;
+          if (current.learnTutor === true || current.courseCreation !== undefined) return true;
+          currentId = current.lineage.parentThreadId;
+        }
+        return currentId !== null;
+      });
       const agentAccessSettings = Effect.fn("ProviderSessionManagerV2.agentAccessSettings")(
         function* (threadId: ThreadId) {
+          const learnRestricted = yield* isLearnBrowserRestricted(threadId);
           if (Option.isNone(serverSettings))
             return {
               mcpProject: undefined,
-              browser: true,
+              browser: !learnRestricted,
               device: false,
               tools: EMPTY_MCP_PROVIDER_SESSION_TOOLS,
             };
@@ -684,7 +725,9 @@ export const layerWithOptions = (
                 return {
                   // Tool settings are keyed by id, so they apply without the project.
                   ...mcp,
-                  browser: browserOverridden ? false : settings.enableAgentBrowserAccess,
+                  browser:
+                    !learnRestricted &&
+                    (browserOverridden ? false : settings.enableAgentBrowserAccess),
                   device:
                     settings.enableDeviceSupport &&
                     !deviceOverridden &&
@@ -694,7 +737,7 @@ export const layerWithOptions = (
             const effective = resolveProjectSettings(settings, thread.projectId).settings;
             return {
               ...mcp,
-              browser: effective.enableAgentBrowserAccess,
+              browser: !learnRestricted && effective.enableAgentBrowserAccess,
               device: settings.enableDeviceSupport && effective.enableAgentDeviceAccess,
             };
           }).pipe(
@@ -4169,6 +4212,44 @@ export const layerWithOptions = (
                     cause:
                       "The session is still busy in the previous working directory. Retry when the turn finishes.",
                   });
+                }
+              }
+              const learnPreviewRevoked =
+                existing !== undefined &&
+                existing.attachedThreadIds.has(input.threadId) &&
+                (yield* mcpSessions.read(input.threadId))?.capabilities?.has("preview") === true &&
+                (yield* isLearnBrowserRestricted(input.threadId));
+              if (learnPreviewRevoked && existing !== undefined) {
+                yield* mcpSessionRegistry
+                  .revokeThread(input.threadId)
+                  .pipe(Effect.orElseSucceed(() => undefined));
+                yield* mcpSessions.clear(input.threadId);
+                if (!existing.supportsMultipleProviderThreads) {
+                  yield* releaseEntry({
+                    providerSessionId: input.providerSessionId,
+                    reason: "manual_shutdown",
+                    detail: "Browser tools were revoked for this Learn tutor thread.",
+                    keepIfBusyOtherThan: { providerThreadIds: [], throughRunOrdinal: 0 },
+                  });
+                  existing = (yield* Ref.get(sessions)).get(key);
+                } else {
+                  const refreshed = yield* prepareMcpSession(
+                    input.threadId,
+                    existing.runtime.instanceId,
+                  );
+                  if (refreshed.mcpCredentialId !== undefined) {
+                    const refreshedId = refreshed.mcpCredentialId;
+                    yield* Ref.update(sessions, (current) => {
+                      const entry = current.get(key);
+                      if (entry === undefined) return current;
+                      const mcpCredentialIdByThread = new Map(entry.mcpCredentialIdByThread);
+                      mcpCredentialIdByThread.set(input.threadId, refreshedId);
+                      const updated = new Map(current);
+                      updated.set(key, { ...entry, mcpCredentialIdByThread });
+                      return updated;
+                    });
+                    dropMcpCredentialReservation(input.threadId, refreshedId);
+                  }
                 }
               }
               if (existing !== undefined) {

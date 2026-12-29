@@ -4,7 +4,7 @@ import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 
 import * as HostProcess from "@heurel/shared/HostProcess";
-import { publicProxy } from "./publicProxy.ts";
+import { publicProxy } from "@heurel/shared/publicProxy";
 
 const OWN_PUBLIC_IPV4 = "198.51.100.7";
 

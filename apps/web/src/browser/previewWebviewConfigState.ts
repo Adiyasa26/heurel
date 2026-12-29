@@ -47,6 +47,7 @@ const loadPreviewWebviewConfig = (
   environmentId: EnvironmentId,
   profileId: string | undefined,
   tunnelLoopback: boolean,
+  learnerOnly = false,
   bridge: PreviewConfigBridge | null = previewBridge,
 ): Effect.Effect<DesktopPreviewWebviewConfig, PreviewWebviewConfigError> => {
   if (bridge === null) {
@@ -54,7 +55,13 @@ const loadPreviewWebviewConfig = (
   }
 
   return Effect.tryPromise({
-    try: () => bridge.getPreviewConfig(environmentId, profileId, tunnelLoopback),
+    try: () =>
+      bridge.getPreviewConfig(
+        environmentId,
+        profileId,
+        learnerOnly ? false : tunnelLoopback,
+        learnerOnly ? true : undefined,
+      ),
     catch: (cause) => new PreviewWebviewConfigLoadError({ environmentId, cause }),
   });
 };
@@ -62,21 +69,31 @@ const loadPreviewWebviewConfig = (
 // Atom.family needs a primitive key; keep profile last so delimiter-containing ids round-trip.
 const CONFIG_KEY_DELIMITER = "\u0000";
 
-const configKey = (environmentId: EnvironmentId, profileId: string | undefined): string =>
-  `${environmentId}${CONFIG_KEY_DELIMITER}${profileId ?? ""}`;
+const configKey = (
+  environmentId: EnvironmentId,
+  profileId: string | undefined,
+  learnerOnly = false,
+): string =>
+  `${environmentId}${CONFIG_KEY_DELIMITER}${learnerOnly ? "1" : "0"}${CONFIG_KEY_DELIMITER}${profileId ?? ""}`;
 
-const parseConfigKey = (key: string): { environmentId: EnvironmentId; profileId?: string } => {
-  const delimiter = key.indexOf(CONFIG_KEY_DELIMITER);
-  const environmentId = (delimiter === -1 ? key : key.slice(0, delimiter)) as EnvironmentId;
-  const profileId = delimiter === -1 ? "" : key.slice(delimiter + CONFIG_KEY_DELIMITER.length);
+const parseConfigKey = (
+  key: string,
+): { environmentId: EnvironmentId; learnerOnly: boolean; profileId?: string } => {
+  const first = key.indexOf(CONFIG_KEY_DELIMITER);
+  const environmentId = (first === -1 ? key : key.slice(0, first)) as EnvironmentId;
+  const rest = first === -1 ? "" : key.slice(first + CONFIG_KEY_DELIMITER.length);
+  const second = rest.indexOf(CONFIG_KEY_DELIMITER);
+  const learnerOnly = second !== -1 && rest.slice(0, second) === "1";
+  const profileId = second === -1 ? rest : rest.slice(second + CONFIG_KEY_DELIMITER.length);
   return {
     environmentId,
+    learnerOnly,
     ...(profileId === "" ? {} : { profileId }),
   };
 };
 
 const previewWebviewConfigAtom = Atom.family((key: string) => {
-  const { environmentId, profileId } = parseConfigKey(key);
+  const { environmentId, learnerOnly, profileId } = parseConfigKey(key);
   // The catalog knows the target before the environment connects, and a change re-routes the partition.
   return Atom.make((get) =>
     loadPreviewWebviewConfig(
@@ -85,6 +102,7 @@ const previewWebviewConfigAtom = Atom.family((key: string) => {
       tunnelsEnvironmentLoopback(
         get(environmentCatalog.catalogValueAtom).entries.get(environmentId)?.target,
       ),
+      learnerOnly,
     ),
   ).pipe(
     Atom.swr({
@@ -99,7 +117,10 @@ const previewWebviewConfigAtom = Atom.family((key: string) => {
 export function usePreviewWebviewConfig(
   environmentId: EnvironmentId,
   profileId?: string,
+  learnerOnly = false,
 ): DesktopPreviewWebviewConfig | null {
-  const result = useAtomValue(previewWebviewConfigAtom(configKey(environmentId, profileId)));
+  const result = useAtomValue(
+    previewWebviewConfigAtom(configKey(environmentId, profileId, learnerOnly)),
+  );
   return AsyncResult.getOrElse(result, () => null);
 }

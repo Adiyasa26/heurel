@@ -14,6 +14,7 @@ import {
   type LearnWagerSpec,
 } from "@heurel/contracts/learn";
 
+import { parseLearnPracticeUrl } from "./learnPracticeUrl.ts";
 import {
   buildLearnRouteSlugs,
   hasActionableLearnSteps,
@@ -298,6 +299,7 @@ export type LearnCompilerNodeSource = Pick<
   | "companionOf"
   | "target"
   | "targetApp"
+  | "practiceUrl"
   | "verifierKind"
   | "frontmatterError"
   | "specIssues"
@@ -636,6 +638,7 @@ export function compileLearnCourseBlueprint(
     | "clusters"
     | "target"
     | "targetApp"
+    | "practiceUrl"
     | "handsOn"
   >,
   nodes: ReadonlyMap<string, LearnCompilerNodeSource>,
@@ -660,6 +663,7 @@ export function compileLearnCourseBlueprint(
       companionOf: source.companionOf ?? entry.companionOf,
       target: source.target ?? entry.target,
       targetApp: source.targetApp ?? entry.targetApp,
+      practiceUrl: source.practiceUrl ?? entry.practiceUrl,
       verifierKind: source.verifierKind ?? entry.verifierKind,
     };
   });
@@ -670,6 +674,18 @@ export function compileLearnCourseBlueprint(
   const commandOwners = new Map<string, string[]>();
   const resolvedKindBySlug = new Map<string, "article" | "quiz" | "hands-on">();
   let courseTier: LearnVerificationTier | undefined;
+
+  for (const [label, candidate] of [
+    ["Course practiceUrl", tree.practiceUrl],
+    ["Course target practiceUrl", tree.target?.practiceUrl],
+  ] as const) {
+    if (candidate !== undefined && parseLearnPracticeUrl(candidate) === undefined) {
+      errors.push({
+        code: "invalid_practice_url",
+        message: `${label} ${JSON.stringify(candidate)} must be a public http(s) URL (no localhost, private LAN, link-local, or file:// addresses).`,
+      });
+    }
+  }
 
   for (const node of merged) {
     const role = resolveLearnNodeRole(node);
@@ -797,6 +813,21 @@ export function compileLearnCourseBlueprint(
         nodeSlug: node.slug,
         message: `Exercise path ${JSON.stringify(node.exercise)} on "${node.slug}" must stay inside the workspace.`,
       });
+    }
+
+    if (!materialMissing) {
+      for (const [label, candidate] of [
+        ["practiceUrl", node.practiceUrl],
+        ["target.practiceUrl", node.target?.practiceUrl],
+      ] as const) {
+        if (candidate !== undefined && parseLearnPracticeUrl(candidate) === undefined) {
+          errors.push({
+            code: "invalid_practice_url",
+            nodeSlug: node.slug,
+            message: `${label} ${JSON.stringify(candidate)} on "${node.slug}" must be a public http(s) URL (no localhost, private LAN, link-local, or file:// addresses).`,
+          });
+        }
+      }
     }
 
     if (kind === "hands-on" && !materialMissing) {

@@ -118,5 +118,10 @@ describe("preview IPC methods", () => {
       persistent: false,
       namespace: "profile",
     });
+    expect(PreviewIpc.resolvePartitionScope("environment::legacy", undefined, true)).toEqual({
+      scope: '["environment::legacy","default"]',
+      persistent: true,
+      namespace: "learn-practice",
+    });
   });
 });

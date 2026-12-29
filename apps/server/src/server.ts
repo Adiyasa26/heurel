@@ -84,6 +84,7 @@ import * as LearnDraftService from "./learn/LearnDraftService.ts";
 import * as LearnHistoryReactor from "./learn/LearnHistoryReactor.ts";
 import * as LearnIntakeService from "./learn/LearnIntakeService.ts";
 import * as LearnLibraryService from "./learn/LearnLibraryService.ts";
+import * as LearnRegistryRepository from "./learn/LearnRegistryRepository.ts";
 import * as LearnMapIds from "./learn/LearnMapIds.ts";
 import * as LearnMaterialService from "./learn/LearnMaterialService.ts";
 import * as LearnSourceReader from "./learn/LearnSourceReader.ts";
@@ -734,6 +735,7 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
   Layer.provide(layerTaskFolders),
   Layer.provide(layerScheduledTaskWebhookOrigin),
   Layer.provide(ProviderUsageAnalytics.layer),
+  Layer.provide(LearnRegistryRepository.layer),
   Layer.provide(layerCheckpointStore),
   Layer.provide(layerGitWorkflow),
   Layer.provide(

@@ -29,6 +29,7 @@ import { useLearnResultsReload } from "./useLearnResultsReload";
 import { useLearnLibraryPermissions, useLearnLibraryRpcClient } from "~/rpc/learn";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@heurel/client-runtime/environment";
+import { AuthPreviewOperateScope } from "@heurel/contracts/auth";
 import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
 import type {
   LearnConnectedCourse,
@@ -123,7 +124,10 @@ import { getTerminalFocusOwner } from "~/lib/terminalFocus";
 import { cn } from "~/lib/utils";
 import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
 import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "~/rightPanelLayout";
+import { useServerConfigs } from "~/state/entities";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 import { primaryServerKeybindingsAtom } from "~/state/server";
+import { useEnvironmentScope } from "~/state/session";
 import { type LearnCallResult, useLearnPermissions, useLearnRpcClient } from "~/rpc/learn";
 
 import { CourseDetailsCard, type SelectedConnectedLessonDetails } from "./CourseDetailsCard";
@@ -222,6 +226,9 @@ function nodeDocumentKey(courseId: string, slug: string) {
 
 const LearnExerciseEditor = lazy(() =>
   import("./LearnExerciseEditor").then((module) => ({ default: module.LearnExerciseEditor })),
+);
+const LearnPracticeTab = lazy(() =>
+  import("./LearnPracticeTab").then((module) => ({ default: module.LearnPracticeTab })),
 );
 export interface LearnWorkspaceViewProps {
   readonly environmentId: EnvironmentId | null;
@@ -342,6 +349,21 @@ export function LearnWorkspaceView({
   const lessonOpen = view === undefined ? storedLessonOpen : view === "lesson";
   const mode = useLearnStudioStore((state) => state.studioMode);
   const [editorSlug, setEditorSlug] = useState<string | null>(null);
+  const [practiceTab, setPracticeTab] = useState<{
+    readonly courseId: string;
+    readonly url: string;
+  } | null>(null);
+  const serverConfigs = useServerConfigs();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
+  const environmentCapabilities =
+    environmentId === null ? undefined : serverConfigs.get(environmentId)?.environment.capabilities;
+  const canOpenPracticeTab =
+    environmentId !== null &&
+    canOperatePreview &&
+    environmentCapabilities?.learnPracticeTab === true &&
+    ((isElectron && environmentId === primaryEnvironmentId) ||
+      environmentCapabilities.serverBrowser === true);
   const [hintPending, setHintPending] = useState(false);
   // The same gate as every other New course control, and as course planning itself.
   const canStartCourse = tutor.canStartTutorElsewhere && canEnsureDraft;
@@ -2369,6 +2391,11 @@ export function LearnWorkspaceView({
                           tutor={tutor}
                           readLearnContext={readLearnContext}
                           onOpenTutor={openThreadChat}
+                          onPracticeHere={
+                            canOpenPracticeTab
+                              ? (url) => setPracticeTab({ courseId: nodeDoc.courseId, url })
+                              : undefined
+                          }
                         />
                       ) : null
                     }
@@ -2391,7 +2418,13 @@ export function LearnWorkspaceView({
                     unmetPrerequisites={lessonUnmet}
                     needsRepair={selected !== null && learnStepNeedsRepair(selected)}
                     insetRight={detailsInset}
-                    clearInsetAtLg={editorOpen}
+                    clearInsetAtLg={
+                      editorOpen ||
+                      (canOpenPracticeTab &&
+                        nodeDoc !== null &&
+                        practiceTab !== null &&
+                        practiceTab.courseId === nodeDoc.courseId)
+                    }
                     showMasteryRule={!detailsShown}
                     onSubmitQuizResult={
                       permissions.canRecordExternalCheck && nodeDoc?.status !== "locked"
@@ -2443,6 +2476,10 @@ export function LearnWorkspaceView({
                                 ? () => void snapWindowForCheck()
                                 : undefined,
                             fileCheck: { check: runUploadedFileCheck, onChecked: applyCheckedNode },
+                            onPracticeHere:
+                              canOpenPracticeTab && nodeDoc
+                                ? (url) => setPracticeTab({ courseId: nodeDoc.courseId, url })
+                                : undefined,
                           }
                         : undefined
                     }
@@ -2549,6 +2586,22 @@ export function LearnWorkspaceView({
                         />
                       </Suspense>
                     </div>
+                  ) : null}
+                  {canOpenPracticeTab &&
+                  environmentId &&
+                  nodeDoc &&
+                  practiceTab !== null &&
+                  practiceTab.courseId === nodeDoc.courseId ? (
+                    <Suspense fallback={null}>
+                      <LearnPracticeTab
+                        key={`${environmentId}:${nodeDoc.courseId}`}
+                        environmentId={environmentId}
+                        courseId={nodeDoc.courseId}
+                        url={practiceTab.url}
+                        visible={!background}
+                        onClose={() => setPracticeTab(null)}
+                      />
+                    </Suspense>
                   ) : null}
                 </div>
                 {nodeDoc &&

@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@heurel/shared/HostProcess";
+import * as PublicAddress from "@heurel/shared/publicAddress";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -21,11 +22,15 @@ const { fromPartition, sessions } = vi.hoisted(() => ({
       readonly getUserAgent: ReturnType<typeof vi.fn<() => string>>;
       readonly setPermissionRequestHandler: ReturnType<typeof vi.fn>;
       readonly setPermissionCheckHandler: ReturnType<typeof vi.fn>;
+      readonly setProxy: ReturnType<typeof vi.fn>;
       readonly setUserAgent: ReturnType<typeof vi.fn>;
       readonly getSpellCheckerLanguages: ReturnType<typeof vi.fn<() => string[]>>;
       readonly availableSpellCheckerLanguages: string[];
       readonly setSpellCheckerLanguages: ReturnType<typeof vi.fn>;
-      readonly webRequest: { readonly onBeforeSendHeaders: ReturnType<typeof vi.fn> };
+      readonly webRequest: {
+        readonly onBeforeSendHeaders: ReturnType<typeof vi.fn>;
+        readonly onBeforeRequest: ReturnType<typeof vi.fn>;
+      };
     }
   >(),
 }));
@@ -191,12 +196,13 @@ describe("BrowserSession", () => {
         getUserAgent: vi.fn(() => "Mozilla/5.0 Electron/41.5.0 heurel/0.0.27"),
         setPermissionRequestHandler: vi.fn(),
         setPermissionCheckHandler: vi.fn(),
+        setProxy: vi.fn(() => Promise.resolve()),
         setUserAgent: vi.fn(),
         // Like Electron, a new session starts on the packaged en-US dictionary.
         getSpellCheckerLanguages: vi.fn(() => ["en-US"]),
         availableSpellCheckerLanguages: ["de-DE", "en-GB", "en-US", "fr-FR"],
         setSpellCheckerLanguages: vi.fn(),
-        webRequest: { onBeforeSendHeaders: vi.fn() },
+        webRequest: { onBeforeSendHeaders: vi.fn(), onBeforeRequest: vi.fn() },
       };
       sessions.set(partition, browserSession);
       return browserSession;
@@ -254,11 +260,12 @@ describe("BrowserSession", () => {
           getUserAgent: vi.fn(() => userAgent),
           setPermissionRequestHandler: vi.fn(),
           setPermissionCheckHandler: vi.fn(),
+          setProxy: vi.fn(() => Promise.resolve()),
           setUserAgent: vi.fn(),
           getSpellCheckerLanguages: vi.fn(() => ["en-US"]),
           availableSpellCheckerLanguages: ["en-US"],
           setSpellCheckerLanguages: vi.fn(),
-          webRequest: { onBeforeSendHeaders: vi.fn() },
+          webRequest: { onBeforeSendHeaders: vi.fn(), onBeforeRequest: vi.fn() },
         };
         sessions.set(partition, browserSession);
         return browserSession;
@@ -753,5 +760,96 @@ describe("BrowserSession", () => {
         assert.strictEqual(showMessageBox.mock.calls.length, 1);
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "isolates learn-practice partitions without loopback-network and blocks non-public requests via onBeforeRequest",
+    () =>
+      Effect.gen(function* () {
+        const browserSessions = yield* BrowserSession.BrowserSession;
+        const partition = yield* browserSessions.getPartition("env-1", true, "learn-practice");
+        assert.isTrue(partition.startsWith("persist:heurel-preview-learn-practice-"));
+        assert.isTrue(browserSessions.isPartition(partition));
+
+        yield* browserSessions.getSession("env-1", true, "learn-practice");
+        const browserSession = sessions.get(partition);
+        assert.isDefined(browserSession);
+        assert.strictEqual(browserSession!.setProxy.mock.calls.length, 1);
+        const [proxyConfig] = browserSession!.setProxy.mock.calls[0] ?? [];
+        assert.strictEqual(proxyConfig.mode, "fixed_servers");
+        assert.match(proxyConfig.proxyRules, /^socks5:\/\/127\.0\.0\.1:\d+$/);
+        assert.strictEqual(proxyConfig.proxyBypassRules, "<-loopback>");
+
+        const [requestHandler] = browserSession!.setPermissionRequestHandler.mock.calls[0] ?? [];
+        const [checkHandler] = browserSession!.setPermissionCheckHandler.mock.calls[0] ?? [];
+        const decidePermission = (permission: string) => {
+          let granted: boolean | undefined;
+          requestHandler(
+            null,
+            permission,
+            (allowed: boolean) => {
+              granted = allowed;
+            },
+            {},
+          );
+          return granted;
+        };
+        assert.isFalse(decidePermission("loopback-network"));
+        assert.isFalse(checkHandler(null, "loopback-network", "https://excalidraw.com", {}));
+        assert.isFalse(decidePermission("openExternal"));
+        assert.isTrue(decidePermission("clipboard-sanitized-write"));
+        assert.isTrue(decidePermission("fullscreen"));
+
+        const [, onBeforeRequest] = browserSession!.webRequest.onBeforeRequest.mock.calls[0] ?? [];
+        assert.isDefined(onBeforeRequest);
+        const checkRequest = (url: string, resourceType = "mainFrame") =>
+          Effect.promise(
+            () =>
+              new Promise<{ cancel?: boolean }>((resolve) => {
+                onBeforeRequest({ url, resourceType }, (response: { cancel?: boolean }) =>
+                  resolve(response),
+                );
+              }),
+          );
+
+        assert.deepStrictEqual(yield* checkRequest("https://excalidraw.com/"), {});
+        assert.deepStrictEqual(yield* checkRequest("http://127.0.0.1:3000/"), { cancel: true });
+        assert.deepStrictEqual(yield* checkRequest("http://169.254.169.254/latest/meta-data/"), {
+          cancel: true,
+        });
+        assert.deepStrictEqual(yield* checkRequest("file:///etc/passwd"), { cancel: true });
+        assert.deepStrictEqual(yield* checkRequest("ws://127.0.0.1:9222/json", "webSocket"), {
+          cancel: true,
+        });
+        assert.deepStrictEqual(yield* checkRequest("https://rebind.example.com/", "xhr"), {
+          cancel: true,
+        });
+        assert.deepStrictEqual(yield* checkRequest("data:text/html,<h1>hi</h1>", "mainFrame"), {
+          cancel: true,
+        });
+        assert.deepStrictEqual(yield* checkRequest("data:image/png;base64,AA==", "image"), {});
+      }).pipe(
+        Effect.provide(
+          BrowserSession.layer.pipe(
+            Layer.provide(
+              Layer.succeed(
+                BrowserSession.BrowserSessionPublicAddressGuard,
+                PublicAddress.make({
+                  resolve: (host, _options, callback) => {
+                    if (host === "rebind.example.com") {
+                      callback(null, [{ address: "127.0.0.1", family: 4 }]);
+                      return;
+                    }
+                    callback(null, [{ address: "93.184.216.34", family: 4 }]);
+                  },
+                }),
+              ),
+            ),
+            Layer.provide(
+              Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, layerDialog, ElectronApp.layer),
+            ),
+          ),
+        ),
+      ),
   );
 });

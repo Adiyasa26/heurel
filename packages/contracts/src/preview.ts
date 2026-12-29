@@ -187,6 +187,8 @@ export const PreviewSessionSnapshot = Schema.Struct({
   runtime: Schema.optional(PreviewRuntime),
   /** The server runs this tab in headless Chromium, so the desktop streams it like other clients. */
   headless: Schema.optional(Schema.Boolean),
+  /** Owned by the learner's Learn practice tab; agents cannot view, navigate, or interact with it. */
+  learnerOnly: Schema.optional(Schema.Boolean),
   automationOwner: Schema.optional(Schema.String),
   reveal: Schema.optional(Schema.Boolean),
   revealRequest: Schema.optional(Schema.Struct({ id: Schema.String, force: Schema.Boolean })),
@@ -205,6 +207,7 @@ export const PreviewOpenInput = Schema.Struct({
   colorScheme: Schema.optional(PreviewAppearancePreference),
   zoomFactor: Schema.optional(PreviewZoomFactor),
   reveal: Schema.optional(Schema.Boolean),
+  learnerOnly: Schema.optional(Schema.Boolean),
 });
 export type PreviewOpenInput = typeof PreviewOpenInput.Type;
 
@@ -401,7 +404,13 @@ export class PreviewInvalidUrlError extends Schema.TaggedError<PreviewInvalidUrl
   "PreviewInvalidUrlError",
   {
     inputLength: Schema.Number,
-    reason: Schema.Literals(["empty", "parse", "unsupported-protocol", "unexpected"]),
+    reason: Schema.Literals([
+      "empty",
+      "parse",
+      "unsupported-protocol",
+      "private-address",
+      "unexpected",
+    ]),
     protocol: Schema.optional(Schema.String),
     cause: Schema.Defect(),
   },

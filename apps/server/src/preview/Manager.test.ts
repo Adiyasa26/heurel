@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import { ThreadId } from "@heurel/contracts/baseSchemas";
 import type { PreviewEvent } from "@heurel/contracts/preview";
+import * as PublicAddress from "@heurel/shared/publicAddress";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
@@ -231,3 +232,63 @@ it.layer(layer)("PreviewManager", (it) => {
     }),
   );
 });
+
+it.effect("PreviewManager enforces public-address SSRF rules and tracks learnerOnly tabs", () =>
+  Effect.gen(function* () {
+    const threadId = freshThreadId();
+    const manager = yield* PreviewManager.PreviewManager;
+
+    for (const blockedUrl of [
+      "http://127.0.0.1:3000/",
+      "http://169.254.169.254/latest/meta-data/",
+      "file:///etc/passwd",
+      "https://rebind.example.com/",
+    ]) {
+      const error = yield* manager
+        .open({ threadId, url: blockedUrl, runtime: "server", learnerOnly: true })
+        .pipe(Effect.flip);
+      expect(error._tag, blockedUrl).toBe("PreviewInvalidUrlError");
+      if (error._tag === "PreviewInvalidUrlError") {
+        expect(["private-address", "unsupported-protocol"]).toContain(error.reason);
+      }
+    }
+
+    const opened = yield* manager.open({
+      threadId,
+      url: "https://practice.example.com/canvas",
+      runtime: "server",
+      learnerOnly: true,
+      automationOwner: "agent-should-not-attach",
+    });
+    expect(opened.learnerOnly).toBe(true);
+    expect(opened.automationOwner).toBeUndefined();
+    expect(yield* manager.isLearnerOnlyTab(opened.tabId)).toBe(true);
+
+    yield* manager.close({ threadId, tabId: opened.tabId });
+    expect(yield* manager.isLearnerOnlyTab(opened.tabId)).toBe(false);
+  }).pipe(
+    Effect.provide(
+      PreviewManager.layer.pipe(
+        Layer.provide(
+          Layer.succeed(
+            PreviewManager.PreviewManagerPublicAddressGuard,
+            PublicAddress.make({
+              resolve: (host, _options, callback) => {
+                if (host === "rebind.example.com") {
+                  callback(null, [{ address: "127.0.0.1", family: 4 }]);
+                  return;
+                }
+                callback(null, [{ address: "93.184.216.34", family: 4 }]);
+              },
+            }),
+          ),
+        ),
+        Layer.provide(
+          ServerConfig.layerTest(process.cwd(), { prefix: "heurel-preview-mgr-ssrf-" }),
+        ),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(NodeServices.layer),
+      ),
+    ),
+  ),
+);

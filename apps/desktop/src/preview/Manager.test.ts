@@ -11,6 +11,7 @@ import type {
 } from "@heurel/contracts/ipc";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import { parseKeybindingShortcut } from "@heurel/shared/keybindings";
+import * as PublicAddress from "@heurel/shared/publicAddress";
 import * as Cause from "effect/Cause";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Deferred from "effect/Deferred";
@@ -2692,5 +2693,159 @@ describe("PreviewManager", () => {
         expect("cause" in error).toBe(false);
       }),
     ),
+  );
+
+  effectIt.effect(
+    "never attaches learnerOnly tabs to DesktopBrowserHost and blocks private navigations, redirects, and popups",
+    () =>
+      Effect.gen(function* () {
+        const host = yield* DesktopBrowserHost.DesktopBrowserHost;
+        const manager = yield* PreviewManager.PreviewManager;
+        const lines: string[] = [];
+        yield* host.events.pipe(
+          Stream.runForEach((line) =>
+            Effect.sync(() => {
+              lines.push(new TextDecoder().decode(line));
+            }),
+          ),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        const statuses: Array<PreviewManager.PreviewTabState["navStatus"]> = [];
+        yield* manager.subscribeStateChanges((changedTabId, state) =>
+          Effect.sync(() => {
+            if (changedTabId === "tab_practice") statuses.push(state.navStatus);
+          }),
+        );
+
+        let windowOpenHandler:
+          | ((details: Electron.HandlerDetails) => Electron.WindowOpenHandlerResponse)
+          | undefined;
+        const loadURL = vi.fn(async () => undefined);
+        const setWebRTCIPHandlingPolicy = vi.fn();
+        const emitter = new NodeEvents.EventEmitter();
+        const wc = Object.assign(emitter, {
+          id: 901,
+          mainFrame: { routingId: 901 },
+          hostWebContents: null,
+          isDestroyed: () => false,
+          getType: () => "webview",
+          getURL: () => "https://excalidraw.com/",
+          getTitle: () => "Excalidraw",
+          isLoadingMainFrame: () => false,
+          getZoomFactor: () => 1,
+          setZoomFactor: vi.fn(),
+          setAudioMuted: vi.fn(),
+          setIgnoreMenuShortcuts: vi.fn(),
+          setWebRTCIPHandlingPolicy,
+          isCurrentlyAudible: () => false,
+          navigationHistory: { canGoBack: () => false, canGoForward: () => false },
+          loadURL,
+          reload: vi.fn(),
+          stop: vi.fn(),
+          send: vi.fn(),
+          ipc: { on: vi.fn(), off: vi.fn() },
+          debugger: {
+            isAttached: () => false,
+            attach: vi.fn(),
+            detach: vi.fn(),
+            sendCommand: vi.fn(async () => ({})),
+            on: vi.fn(),
+            off: vi.fn(),
+          },
+          setWindowOpenHandler: (
+            handler: (details: Electron.HandlerDetails) => Electron.WindowOpenHandlerResponse,
+          ) => {
+            windowOpenHandler = handler;
+          },
+        }) as unknown as Electron.WebContents;
+
+        fromId.mockReturnValue(wc);
+        yield* manager.createTab("tab_practice", {
+          serverTab: { threadId: "thread-1", tabId: "should-never-attach" },
+          learnerOnly: true,
+        });
+        yield* manager.registerWebview("tab_practice", 901);
+        yield* Effect.yieldNow;
+
+        // Never attaches to DesktopBrowserHost even if serverTab was supplied, and disables non-proxied WebRTC UDP.
+        expect(lines).toEqual([]);
+        expect(setWebRTCIPHandlingPolicy).toHaveBeenCalledWith("disable_non_proxied_udp");
+
+        // will-navigate and will-redirect block loopback, metadata, and file:// synchronously.
+        for (const eventName of ["will-navigate", "will-redirect"] as const) {
+          for (const blockedUrl of [
+            "http://127.0.0.1:3000/",
+            "http://169.254.169.254/latest/meta-data/",
+            "file:///etc/passwd",
+          ]) {
+            const event = { preventDefault: vi.fn() };
+            emitter.emit(eventName, event, blockedUrl);
+            expect(event.preventDefault, `${eventName} ${blockedUrl}`).toHaveBeenCalledTimes(1);
+          }
+          const publicEvent = { preventDefault: vi.fn() };
+          emitter.emit(eventName, publicEvent, "https://excalidraw.com/next");
+          expect(publicEvent.preventDefault, `${eventName} public`).not.toHaveBeenCalled();
+        }
+
+        // setWindowOpenHandler always denies popups and refuses private addresses.
+        expect(windowOpenHandler).toBeDefined();
+        expect(
+          windowOpenHandler!({
+            url: "http://127.0.0.1:8080/admin",
+            disposition: "new-window",
+          } as Electron.HandlerDetails),
+        ).toEqual({ action: "deny" });
+        expect(loadURL).not.toHaveBeenCalled();
+
+        // Explicit navigate to private or DNS-rebind addresses emits LoadFailed without calling loadURL.
+        for (const blockedUrl of [
+          "http://127.0.0.1:3000/",
+          "http://169.254.169.254/latest/meta-data/",
+          "https://rebind.example.com/",
+        ]) {
+          yield* manager.navigate("tab_practice", blockedUrl);
+          expect(statuses.at(-1), blockedUrl).toMatchObject({
+            kind: "LoadFailed",
+            code: -20,
+            description: "ERR_BLOCKED_BY_CLIENT",
+          });
+        }
+        expect(loadURL).not.toHaveBeenCalled();
+
+        // An early navigate before createTab(..., { learnerOnly: true }) still upgrades to learnerOnly
+        // and rejects any pending private URL.
+        yield* manager.navigate("tab_practice_early", "http://127.0.0.1:3000/");
+        const upgraded = yield* manager.createTab("tab_practice_early", {
+          serverTab: { threadId: "thread-1", tabId: "should-never-attach-2" },
+          learnerOnly: true,
+        });
+        expect(upgraded.learnerOnly).toBe(true);
+        expect(upgraded.serverTab).toBeUndefined();
+        expect(upgraded.navStatus).toMatchObject({
+          kind: "LoadFailed",
+          code: -20,
+          description: "ERR_BLOCKED_BY_CLIENT",
+        });
+      }).pipe(
+        Effect.provide(
+          managerLayer().pipe(
+            Layer.provide(
+              Layer.succeed(
+                PreviewManager.PreviewManagerPublicAddressGuard,
+                PublicAddress.make({
+                  resolve: (host, _options, callback) => {
+                    if (host === "rebind.example.com") {
+                      callback(null, [{ address: "127.0.0.1", family: 4 }]);
+                      return;
+                    }
+                    callback(null, [{ address: "93.184.216.34", family: 4 }]);
+                  },
+                }),
+              ),
+            ),
+          ),
+        ),
+        Effect.scoped,
+      ),
   );
 });

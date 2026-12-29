@@ -27,7 +27,12 @@ import type { PreviewForwardedShortcut } from "@heurel/contracts/keybindings";
 import type { PreviewAutomationLoadError } from "@heurel/contracts/previewAutomation";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import { matchesKeybindingShortcut, resolveEventKeys } from "@heurel/shared/keybindings";
+import {
+  isAllowedLearnPracticeUrlSyntax,
+  parseLearnPracticeUrl,
+} from "@heurel/shared/learnPracticeUrl";
 import { normalizePreviewUrl } from "@heurel/shared/preview";
+import * as PublicAddress from "@heurel/shared/publicAddress";
 import { BrowserWindow, app, type Session, nativeImage, shell, webContents } from "electron";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -119,8 +124,15 @@ export interface PreviewTabState {
   viewerSize: { readonly width: number; readonly height: number } | null;
   favicon?: DesktopPreviewFavicon;
   serverTab?: { readonly threadId: string; readonly tabId: string };
+  learnerOnly?: boolean;
   updatedAt: string;
 }
+
+export const PreviewManagerPublicAddressGuard = Context.Reference<
+  ReturnType<typeof PublicAddress.make>
+>("@heurel/desktop/preview/Manager/PublicAddressGuard", {
+  defaultValue: () => PublicAddress.make({}),
+});
 
 const ZOOM_LEVELS: ReadonlyArray<number> = [
   0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0,
@@ -564,6 +576,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   const parentScope = yield* Scope.Scope;
   const browserHost = yield* DesktopBrowserHost.DesktopBrowserHost;
   const browserSession = yield* BrowserSession.BrowserSession;
+  const publicAddressGuard = yield* PreviewManagerPublicAddressGuard;
   const electronDialog = yield* ElectronDialog.ElectronDialog;
   const passkeys = yield* PreviewPasskeys.PreviewPasskeys;
   const context = yield* Effect.context<never>();
@@ -633,6 +646,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   const pictureInPictureAspectRatiosRef = yield* Ref.make<ReadonlyMap<string, number>>(new Map());
   const pictureInPictureMutationSemaphore = yield* Semaphore.make(1);
   const closingTabIdsRef = yield* Ref.make<ReadonlySet<string>>(new Set());
+  // Tracks learner-only tabs synchronously for Electron navigation/popup event hooks.
+  const learnerOnlyTabs = new Set<string>();
   // Legacy tab capture is unsupported (electron/electron#44618); recording uses setDisplayMediaRequestHandler.
   let pendingRecording: PendingRecording | null = null;
   const displayMediaHandlerSessions = new WeakSet<Session>();
@@ -1468,7 +1483,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           const current = (yield* SynchronizedRef.get(tabsRef)).get(tabId);
           if (current?.webContentsId !== wc.id || current.navStatus !== next.value.navStatus)
             return;
-          if (current.serverTab) {
+          if (current.serverTab && !current.learnerOnly) {
             browserHost.loadFailed(current.serverTab, { url, code, description });
           }
           yield* emitIfCurrent(tabId, next.value);
@@ -1726,11 +1741,23 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       if (!forwarded || !PAGE_FIRST_FORWARDED_COMMANDS.has(forwarded.command)) return;
       host.send(MENU_ACTION_CHANNEL, forwarded.command);
     };
+    const willNavigate = (event: Electron.Event, navigationUrl: string): void => {
+      if (learnerOnlyTabs.has(tabId) && !isAllowedLearnPracticeUrlSyntax(navigationUrl)) {
+        event.preventDefault();
+      }
+    };
+    const willRedirect = (event: Electron.Event, redirectUrl: string): void => {
+      if (learnerOnlyTabs.has(tabId) && !isAllowedLearnPracticeUrlSyntax(redirectUrl)) {
+        event.preventDefault();
+      }
+    };
     yield* Scope.addFinalizer(
       scope,
       attempt({ operation: "detachListeners", tabId, webContentsId: wc.id }, () => {
         cancelFaviconCapture();
         leavingGuests.delete(wc.id);
+        wc.off("will-navigate", willNavigate);
+        wc.off("will-redirect", willRedirect);
         wc.off("did-start-navigation", navigationStarted);
         wc.off("will-prevent-unload", unloadBlocked);
         wc.off("did-navigate", syncNavigation);
@@ -1755,6 +1782,11 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     const install = Effect.fn("PreviewManager.installWebContentsListeners")(function* () {
       yield* attempt({ operation: "attachListeners", tabId, webContentsId: wc.id }, () => {
         wc.setIgnoreMenuShortcuts(true);
+        if (learnerOnlyTabs.has(tabId) && typeof wc.setWebRTCIPHandlingPolicy === "function") {
+          wc.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
+        }
+        wc.on("will-navigate", willNavigate);
+        wc.on("will-redirect", willRedirect);
         wc.on("did-start-navigation", navigationStarted);
         wc.on("will-prevent-unload", unloadBlocked);
         wc.on("did-navigate", syncNavigation);
@@ -1772,6 +1804,25 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         wc.ipc.on(PAGE_UNHANDLED_SHORTCUT_CHANNEL, pageUnhandledShortcut);
         detachPasskeys = passkeys.attachGuest(wc);
         wc.setWindowOpenHandler((details) => {
+          if (learnerOnlyTabs.has(tabId)) {
+            const practiceUrl = parseLearnPracticeUrl(details.url);
+            if (practiceUrl !== undefined) {
+              runFork(
+                publicAddressGuard
+                  .check(practiceUrl)
+                  .pipe(
+                    Effect.andThen(
+                      attemptPromise(
+                        { operation: "openPracticeWindowInPlace", tabId, webContentsId: wc.id },
+                        () => wc.loadURL(practiceUrl.href),
+                      ),
+                    ),
+                    Effect.ignore,
+                  ),
+              );
+            }
+            return { action: "deny" };
+          }
           const action = previewWindowOpenAction(details);
           if (action === "popup") {
             return { action: "allow", overrideBrowserWindowOptions: POPUP_WINDOW_OPTIONS };
@@ -1862,11 +1913,48 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       (
         tabs,
       ): readonly [
-        { readonly state: PreviewTabState; readonly created: boolean },
+        {
+          readonly state: PreviewTabState;
+          readonly created: boolean;
+          readonly upgradedToLearnerOnly: boolean;
+          readonly previousServerTab: PreviewTabState["serverTab"] | undefined;
+        },
         ReadonlyMap<string, PreviewTabState>,
       ] => {
         const existing = tabs.get(tabId);
-        if (existing) return [{ state: existing, created: false }, tabs] as const;
+        const learnerOnly = defaults?.learnerOnly === true;
+        if (existing) {
+          if (learnerOnly && !existing.learnerOnly) {
+            learnerOnlyTabs.add(tabId);
+            const { serverTab: previousServerTab, ...withoutServerTab } = existing;
+            const upgraded: PreviewTabState = {
+              ...withoutServerTab,
+              learnerOnly: true,
+              updatedAt,
+            };
+            return [
+              {
+                state: upgraded,
+                created: false,
+                upgradedToLearnerOnly: true,
+                previousServerTab,
+              },
+              replaceMap(tabs, (copy) => {
+                copy.set(tabId, upgraded);
+              }),
+            ] as const;
+          }
+          return [
+            {
+              state: existing,
+              created: false,
+              upgradedToLearnerOnly: false,
+              previousServerTab: undefined,
+            },
+            tabs,
+          ] as const;
+        }
+        if (learnerOnly) learnerOnlyTabs.add(tabId);
         const initial: PreviewTabState = {
           tabId,
           webContentsId: null,
@@ -1876,7 +1964,10 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           zoomFactor: normalizeZoomFactor(defaults?.zoomFactor),
           pictureInPicture: false,
           colorScheme: defaults?.colorScheme ?? "system",
-          ...(defaults?.serverTab === undefined ? {} : { serverTab: defaults.serverTab }),
+          ...(!learnerOnly && defaults?.serverTab !== undefined
+            ? { serverTab: defaults.serverTab }
+            : {}),
+          ...(learnerOnly ? { learnerOnly: true } : {}),
           audioMuted: false,
           audible: false,
           controller: "none",
@@ -1885,7 +1976,12 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           updatedAt,
         };
         return [
-          { state: initial, created: true },
+          {
+            state: initial,
+            created: true,
+            upgradedToLearnerOnly: false,
+            previousServerTab: undefined,
+          },
           replaceMap(tabs, (copy) => {
             copy.set(tabId, initial);
           }),
@@ -1894,6 +1990,40 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     );
     if (result.created) {
       tabLifecycleGenerations.set(tabId, (tabLifecycleGenerations.get(tabId) ?? 0) + 1);
+    }
+    if (result.upgradedToLearnerOnly) {
+      if (result.previousServerTab) {
+        browserHost.setShown(result.previousServerTab, undefined);
+        browserHost.setCaptureDrawn(result.previousServerTab, undefined);
+        browserHost.detach(result.previousServerTab);
+      }
+      if (result.state.webContentsId !== null) {
+        const wc = webContents.fromId(result.state.webContentsId);
+        if (wc && !wc.isDestroyed() && typeof wc.setWebRTCIPHandlingPolicy === "function") {
+          yield* attempt(
+            {
+              operation: "createTab.setWebRTCIPHandlingPolicy",
+              tabId,
+              webContentsId: result.state.webContentsId,
+            },
+            () => wc.setWebRTCIPHandlingPolicy("disable_non_proxied_udp"),
+          ).pipe(Effect.ignore);
+        }
+        yield* detachControlSession(result.state.webContentsId, result.previousServerTab).pipe(
+          Effect.ignore,
+        );
+      }
+      if (result.state.navStatus.kind === "Loading") {
+        const pendingUrl = result.state.navStatus.url;
+        const parsed = parseLearnPracticeUrl(pendingUrl);
+        const allowed =
+          parsed !== undefined &&
+          Exit.isSuccess(yield* Effect.exit(publicAddressGuard.check(parsed)));
+        if (!allowed) {
+          yield* failBlockedPracticeNavigation(tabId, pendingUrl);
+          return (yield* SynchronizedRef.get(tabsRef)).get(tabId) ?? result.state;
+        }
+      }
     }
     yield* emit(tabId, result.state);
     return result.state;
@@ -1933,7 +2063,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     });
     if (Option.isNone(tab)) return;
     const closedTab = tab.value;
-    if (closedTab.serverTab) {
+    learnerOnlyTabs.delete(tabId);
+    if (closedTab.serverTab && !closedTab.learnerOnly) {
       browserHost.setShown(closedTab.serverTab, undefined);
       browserHost.setCaptureDrawn(closedTab.serverTab, undefined);
     }
@@ -1983,6 +2114,34 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       ),
     );
   });
+
+  const failBlockedPracticeNavigation = Effect.fn("PreviewManager.failBlockedPracticeNavigation")(
+    function* (tabId: string, url: string) {
+      const failedAt = yield* currentIso;
+      const failedState = yield* SynchronizedRef.modify(tabsRef, (tabs) => {
+        const current = tabs.get(tabId);
+        if (!current) return [Option.none<PreviewTabState>(), tabs] as const;
+        const next: PreviewTabState = {
+          ...current,
+          navStatus: {
+            kind: "LoadFailed",
+            url,
+            title: current.navStatus.kind === "Idle" ? "" : current.navStatus.title,
+            code: -20,
+            description: "ERR_BLOCKED_BY_CLIENT",
+          },
+          updatedAt: failedAt,
+        };
+        return [
+          Option.some(next),
+          replaceMap(tabs, (copy) => {
+            copy.set(tabId, next);
+          }),
+        ] as const;
+      });
+      if (Option.isSome(failedState)) yield* emitIfCurrent(tabId, failedState.value);
+    },
+  );
 
   const registerWebviewUnlocked = Effect.fn("PreviewManager.registerWebviewUnlocked")(function* (
     tabId: string,
@@ -2126,11 +2285,32 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       latestNavStatus.url === pendingUrl &&
       wc.getURL() !== pendingUrl
     ) {
-      runFork(
-        attemptPromise({ operation: "registerWebview.loadPendingUrl", tabId, webContentsId }, () =>
-          wc.loadURL(pendingUrl),
-        ).pipe(Effect.ignore),
-      );
+      if (learnerOnlyTabs.has(tabId)) {
+        const practiceUrl = parseLearnPracticeUrl(pendingUrl);
+        if (practiceUrl === undefined) {
+          yield* failBlockedPracticeNavigation(tabId, pendingUrl);
+        } else {
+          runFork(
+            publicAddressGuard.check(practiceUrl).pipe(
+              Effect.matchEffect({
+                onFailure: () => failBlockedPracticeNavigation(tabId, pendingUrl),
+                onSuccess: () =>
+                  attemptPromise(
+                    { operation: "registerWebview.loadPendingUrl", tabId, webContentsId },
+                    () => wc.loadURL(practiceUrl.href),
+                  ).pipe(Effect.ignore),
+              }),
+            ),
+          );
+        }
+      } else {
+        runFork(
+          attemptPromise(
+            { operation: "registerWebview.loadPendingUrl", tabId, webContentsId },
+            () => wc.loadURL(pendingUrl),
+          ).pipe(Effect.ignore),
+        );
+      }
     }
   });
 
@@ -2265,6 +2445,16 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     const url = yield* attempt({ operation: "navigate.normalizeUrl", tabId }, () =>
       normalizePreviewUrl(rawUrl),
     );
+    if (learnerOnlyTabs.has(tabId)) {
+      const parsed = parseLearnPracticeUrl(url);
+      const allowed =
+        parsed !== undefined &&
+        Exit.isSuccess(yield* Effect.exit(publicAddressGuard.check(parsed)));
+      if (!allowed) {
+        yield* failBlockedPracticeNavigation(tabId, url);
+        return;
+      }
+    }
     const updatedAt = yield* currentIso;
     const pending = yield* SynchronizedRef.modify(tabsRef, (tabs) => {
       const current = tabs.get(tabId);
@@ -2288,7 +2478,8 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         capturing: current?.capturing ?? false,
         viewerSize: current?.viewerSize ?? null,
         ...(current?.favicon ? { favicon: current.favicon } : {}),
-        ...(current?.serverTab ? { serverTab: current.serverTab } : {}),
+        ...(current?.serverTab && !current.learnerOnly ? { serverTab: current.serverTab } : {}),
+        ...(current?.learnerOnly ? { learnerOnly: true } : {}),
         updatedAt,
       };
       return [
@@ -2308,7 +2499,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     }
     yield* leaveBusyPage(wc);
     leavingGuests.add(wc.id);
-    browserHost.personTookPage(wc);
+    if (!learnerOnlyTabs.has(tabId)) browserHost.personTookPage(wc);
     if (wc.getURL() === url) {
       yield* attempt({ operation: "navigate.reload", tabId, webContentsId: wc.id }, () =>
         wc.reload(),
@@ -2344,7 +2535,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     yield* leaveBusyPage(wc);
     yield* attempt({ operation, tabId, webContentsId: wc.id }, () => {
       leavingGuests.add(wc.id);
-      browserHost.personTookPage(wc);
+      if (!learnerOnlyTabs.has(tabId)) browserHost.personTookPage(wc);
       use(wc);
     });
   });
@@ -2703,13 +2894,13 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       const beforeAttach = (yield* SynchronizedRef.get(tabsRef)).get(tabId);
       if (beforeAttach?.webContentsId !== wc.id) return;
       const control = yield* ensureControlSession(wc);
-      if (beforeAttach.serverTab) yield* listenToBrowserHost;
+      if (beforeAttach.serverTab && !beforeAttach.learnerOnly) yield* listenToBrowserHost;
       const afterAttach = (yield* SynchronizedRef.get(tabsRef)).get(tabId);
       if (afterAttach?.webContentsId !== wc.id) {
         yield* detachControlSession(wc.id);
         return;
       }
-      if (afterAttach.serverTab) {
+      if (afterAttach.serverTab && !afterAttach.learnerOnly) {
         browserHost.attach(afterAttach.serverTab, {
           webContents: wc,
           debugger: control.debugger,
@@ -2783,9 +2974,9 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   });
 
   const setShown = Effect.fn("PreviewManager.setShown")(function* (tabId: string, shown: boolean) {
-    const serverTab = (yield* SynchronizedRef.get(tabsRef)).get(tabId)?.serverTab;
-    if (!serverTab) return;
-    browserHost.setShown(serverTab, shown);
+    const tab = (yield* SynchronizedRef.get(tabsRef)).get(tabId);
+    if (!tab?.serverTab || tab.learnerOnly) return;
+    browserHost.setShown(tab.serverTab, shown);
     yield* assertTabAudioMuted(tabId).pipe(Effect.ignore);
   });
 
@@ -2793,15 +2984,15 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     tabId: string,
     drawn: boolean,
   ) {
-    const serverTab = (yield* SynchronizedRef.get(tabsRef)).get(tabId)?.serverTab;
-    if (serverTab) browserHost.setCaptureDrawn(serverTab, drawn);
+    const tab = (yield* SynchronizedRef.get(tabsRef)).get(tabId);
+    if (tab?.serverTab && !tab.learnerOnly) browserHost.setCaptureDrawn(tab.serverTab, drawn);
   });
 
   // A window reload or guest crash destroys the guest without the renderer reporting it hidden.
   // The renderer reports again once a new guest registers.
   const hideDestroyedGuest = Effect.fnUntraced(function* (webContentsId: number) {
     for (const tab of (yield* SynchronizedRef.get(tabsRef)).values()) {
-      if (tab.webContentsId === webContentsId && tab.serverTab) {
+      if (tab.webContentsId === webContentsId && tab.serverTab && !tab.learnerOnly) {
         browserHost.setShown(tab.serverTab, false);
         browserHost.setCaptureDrawn(tab.serverTab, false);
       }

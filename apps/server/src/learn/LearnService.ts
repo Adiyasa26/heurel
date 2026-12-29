@@ -85,6 +85,7 @@ import {
   parseSafeCheckArgv,
 } from "@heurel/shared/learnCompiler";
 import { computeFsrsRetrievability, isFsrsDue, reviewFsrsCard } from "@heurel/shared/learnFsrs";
+import { parseLearnPracticeUrl } from "@heurel/shared/learnPracticeUrl";
 import {
   ASSISTED_HINT_LEVEL,
   buildLearnHintLadder,
@@ -363,6 +364,7 @@ interface CourseNode {
   readonly tier?: number | undefined;
   readonly targetApp?: string | undefined;
   readonly target?: LearnTarget | undefined;
+  readonly practiceUrl?: string | undefined;
   readonly verifierKind?: LearnVerifierKind | undefined;
   readonly kind?: LearnAuthoredNodeKind | undefined;
   readonly cognitiveType?: LearnCognitiveType | undefined;
@@ -386,6 +388,7 @@ interface Course {
   readonly recommendedGoal?: string | undefined;
   readonly targetApp?: string | undefined;
   readonly target?: LearnTarget | undefined;
+  readonly practiceUrl?: string | undefined;
   readonly verifierKind?: LearnVerifierKind | undefined;
   readonly handsOn?: boolean | undefined;
   readonly clusters?: ReadonlyArray<LearnCluster> | undefined;
@@ -1084,6 +1087,11 @@ const lessonIdOf = ({ results }: Assembled, { slug }: AssembledNode) => {
 const toDocument = (state: Assembled, node: AssembledNode, nowIso: string): LearnNodeDocument => {
   const progress = nodeProgress(state.progress, node.slug);
   const exercisePath = normalizeExercisePath(node.source.exercise);
+  const practiceUrl =
+    parseLearnPracticeUrl(node.practiceUrl ?? node.source.practiceUrl)?.href ??
+    parseLearnPracticeUrl(node.target?.practiceUrl)?.href ??
+    parseLearnPracticeUrl(state.course.practiceUrl)?.href ??
+    parseLearnPracticeUrl(state.course.target?.practiceUrl)?.href;
   const applied = new Set(node.projection.appliedPatchIds);
   const orphaned = new Set(node.projection.orphanedPatchIds);
   const fsrs = liveFsrs(progress.fsrs, nowIso);
@@ -1137,6 +1145,7 @@ const toDocument = (state: Assembled, node: AssembledNode, nowIso: string): Lear
     ...(steps === undefined || steps.length === 0 ? {} : { steps }),
     ...(node.targetApp === undefined ? {} : { targetApp: node.targetApp }),
     ...(node.target === undefined ? {} : { target: node.target }),
+    ...(practiceUrl === undefined ? {} : { practiceUrl }),
     ...(node.verifierKind === undefined ? {} : { verifierKind: node.verifierKind }),
     ...(fsrs === undefined ? {} : { fsrs }),
     ...(nodeMistakes.length === 0 ? {} : { mistakes: nodeMistakes }),
@@ -1699,6 +1708,7 @@ const make = Effect.gen(function* () {
       verifierKind: courseVerifierKind,
     });
     const courseTargetApp = authoredTargetApp ?? courseTarget?.displayName;
+    const coursePracticeUrl = tree.practiceUrl ?? fromMarkdown?.practiceUrl;
     const nodes = yield* Effect.forEach(
       tree.entries,
       Effect.fnUntraced(function* (entry) {
@@ -1736,6 +1746,7 @@ const make = Effect.gen(function* () {
               });
         // A node that names only `target` still needs `targetApp` for Hands-On to attach.
         const targetApp = ownTargetApp ?? target?.displayName ?? courseTargetApp;
+        const practiceUrl = source.practiceUrl ?? entry.practiceUrl;
         const workspaceIssues = hasMaterialFile
           ? yield* collectNodeWorkspaceIssues(workspace, entry.slug, source)
           : [];
@@ -1749,6 +1760,7 @@ const make = Effect.gen(function* () {
           ...(tier === undefined ? {} : { tier }),
           ...(targetApp === undefined ? {} : { targetApp }),
           ...(target === undefined ? {} : { target }),
+          ...(practiceUrl === undefined ? {} : { practiceUrl }),
           ...(verifierKind === undefined ? {} : { verifierKind }),
           ...(kind === undefined ? {} : { kind }),
           ...(cognitiveType === undefined ? {} : { cognitiveType }),
@@ -1772,6 +1784,7 @@ const make = Effect.gen(function* () {
       ...(courseRecommendedGoal === undefined ? {} : { recommendedGoal: courseRecommendedGoal }),
       ...(courseTargetApp === undefined ? {} : { targetApp: courseTargetApp }),
       ...(courseTarget === undefined ? {} : { target: courseTarget }),
+      ...(coursePracticeUrl === undefined ? {} : { practiceUrl: coursePracticeUrl }),
       ...(courseVerifierKind === undefined ? {} : { verifierKind: courseVerifierKind }),
       ...(courseHandsOn === undefined ? {} : { handsOn: courseHandsOn }),
       ...(tree.clusters === undefined ? {} : { clusters: tree.clusters }),

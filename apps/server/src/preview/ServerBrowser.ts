@@ -59,7 +59,10 @@ import { AgentScope, agentScopeLauncherScript } from "@heurel/shared/AgentScope"
 import { writeFileStringAtomically } from "@heurel/shared/atomicWrite";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import { appLinkUrl } from "@heurel/shared/appLinks";
+import { parseLearnPracticeUrl } from "@heurel/shared/learnPracticeUrl";
 import { normalizePreviewUrl } from "@heurel/shared/preview";
+import * as PublicAddress from "@heurel/shared/publicAddress";
+import { publicProxy } from "@heurel/shared/publicProxy";
 import { resolvePreviewViewport } from "@heurel/shared/previewViewport";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -115,6 +118,12 @@ interface ServerBrowserContextsFactory {
   readonly grantPreviewPermissions: typeof grantPreviewPermissions;
   readonly presentAsChrome: typeof presentAsChrome;
 }
+
+export const ServerBrowserPublicAddressGuard = Context.Reference<
+  ReturnType<typeof PublicAddress.make>
+>("heurel/preview/ServerBrowser/PublicAddressGuard", {
+  defaultValue: () => PublicAddress.make({}),
+});
 
 export const ServerBrowserContextsProvider = Context.Reference<ServerBrowserContextsFactory>(
   "heurel/preview/ServerBrowser/ServerBrowserContextsProvider",
@@ -456,6 +465,7 @@ interface ServerTab {
   readonly onFileChooser: (chooser: FileChooser) => void;
 
   readonly isolatedContext: boolean;
+  readonly learnerOnly: boolean;
 
   readonly desktop: { readonly close: () => Promise<void> } | null;
   /** A desktop app was connected but did not take the tab, so it runs without the user's profile. */
@@ -668,10 +678,143 @@ const make = Effect.gen(function* () {
   let hostConnectionId: string | null = null;
   let viewerResizeOrder = 0;
 
+  const publicAddressGuard = yield* ServerBrowserPublicAddressGuard;
+  const serverScope = yield* Scope.Scope;
+  let learnerProxyPromise: Promise<number> | null = null;
+  const getLearnerProxyPort = (): Promise<number> => {
+    if (learnerProxyPromise === null) {
+      learnerProxyPromise = runPromise(
+        publicProxy.pipe(
+          Scope.provide(serverScope),
+          Effect.map(({ port }) => port),
+        ),
+      ).catch((cause) => {
+        learnerProxyPromise = null;
+        throw cause;
+      });
+    }
+    return learnerProxyPromise;
+  };
+  const isAllowedLearnerPracticeUrl = async (rawUrl: string): Promise<boolean> => {
+    const parsed = parseLearnPracticeUrl(rawUrl);
+    if (parsed === undefined) return false;
+    const exit = await runPromise(Effect.exit(publicAddressGuard.check(parsed)));
+    return Exit.isSuccess(exit);
+  };
+  const isAllowedLearnerPracticeRequestUrl = async (
+    rawUrl: string,
+    resourceType?: string,
+  ): Promise<boolean> => {
+    if (rawUrl === "about:blank") return true;
+    const parsed = URL.parse(rawUrl);
+    if (parsed === null) return false;
+    if (parsed.protocol === "data:" || parsed.protocol === "blob:") {
+      return resourceType !== "Document" && resourceType !== "document";
+    }
+    if (parsed.protocol === "ws:" || parsed.protocol === "wss:") {
+      const normalized = `${parsed.protocol === "wss:" ? "https:" : "http:"}${rawUrl.slice(parsed.protocol.length)}`;
+      return isAllowedLearnerPracticeUrl(normalized);
+    }
+    return isAllowedLearnerPracticeUrl(rawUrl);
+  };
+  const guardedPracticeContexts = new WeakSet<object>();
+  const installLearnerPracticeNetworkGuard = async (cdp: CDPSession, page: Page) => {
+    const pageContext = page.context();
+    const hasContextRoute = typeof pageContext.route === "function";
+    if (!guardedPracticeContexts.has(pageContext)) {
+      guardedPracticeContexts.add(pageContext);
+      if (hasContextRoute) {
+        await pageContext.route("**/*", async (route) => {
+          const request = route.request();
+          const allowed = await isAllowedLearnerPracticeRequestUrl(
+            request.url(),
+            request.resourceType(),
+          ).catch(() => false);
+          if (!allowed) {
+            await route.abort("blockedbyclient").catch(Function.constVoid);
+            return;
+          }
+          await route.continue().catch(Function.constVoid);
+        });
+      }
+      if (typeof pageContext.routeWebSocket === "function") {
+        await pageContext.routeWebSocket(/.*/, async (ws) => {
+          const allowed = await isAllowedLearnerPracticeRequestUrl(ws.url(), "WebSocket").catch(
+            () => false,
+          );
+          if (!allowed) {
+            await ws
+              .close({ code: 1008, reason: "Blocked by learner practice guard" })
+              .catch(Function.constVoid);
+            return;
+          }
+          ws.connectToServer();
+        });
+      }
+    }
+    cdp.on("Fetch.requestPaused", (event) => {
+      const {
+        requestId,
+        request,
+        resourceType,
+        responseErrorReason,
+        responseStatusCode,
+        responseHeaders,
+      } = event;
+      void (async () => {
+        if (responseErrorReason !== undefined) {
+          await cdp.send("Fetch.failRequest", { requestId, errorReason: responseErrorReason });
+          return;
+        }
+        if (responseStatusCode !== undefined) {
+          if (responseStatusCode >= 300 && responseStatusCode < 400) {
+            const location = responseHeaders?.find(
+              (header) => header.name.toLowerCase() === "location",
+            )?.value;
+            if (location !== undefined) {
+              const target = URL.parse(location, request.url);
+              const allowed =
+                target !== null &&
+                (await isAllowedLearnerPracticeRequestUrl(target.href, resourceType));
+              if (!allowed) {
+                await cdp.send("Fetch.failRequest", {
+                  requestId,
+                  errorReason: "BlockedByClient",
+                });
+                return;
+              }
+            }
+          }
+          await cdp.send("Fetch.continueResponse", { requestId });
+          return;
+        }
+        const allowed = await isAllowedLearnerPracticeRequestUrl(request.url, resourceType);
+        if (!allowed) {
+          await cdp.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
+          return;
+        }
+        await cdp.send("Fetch.continueRequest", { requestId });
+      })().catch(() =>
+        cdp
+          .send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" })
+          .catch(Function.constVoid),
+      );
+    });
+    await cdp.send("Fetch.enable", {
+      patterns: hasContextRoute
+        ? [{ urlPattern: "*", requestStage: "Response" }]
+        : [
+            { urlPattern: "*", requestStage: "Request" },
+            { urlPattern: "*", requestStage: "Response" },
+          ],
+      handleAuthRequests: true,
+    });
+  };
   const contextsProvider = yield* ServerBrowserContextsProvider;
   const contexts = contextsProvider.create({
     profilesDir: NodePath.join(config.stateDir, "server-browser", "profiles"),
     idleBrowserMs: 5 * 60_000,
+    learnerProxyPort: getLearnerProxyPort,
     executable: () => runPromise(previewBrowser.executable),
     chrome: { version: PreviewBrowser.VERSION, platform: host.platform },
     // An agent scope keeps Chrome out of the server's memory protection and OOM score.
@@ -987,6 +1130,7 @@ const make = Effect.gen(function* () {
               threadId: tab.threadId,
               tabId: tab.tabId,
               visible: tab.viewers.size > 0,
+              ...(tab.learnerOnly ? { learnerOnly: true } : {}),
             })),
           }),
         ),
@@ -1237,7 +1381,7 @@ const make = Effect.gen(function* () {
   };
 
   const desktopRenders = (snapshot: PreviewSessionSnapshot) =>
-    desktopChannel.available && !snapshot.headless
+    desktopChannel.available && !snapshot.headless && snapshot.learnerOnly !== true
       ? runPromise(
           Effect.gen(function* () {
             const key = { threadId: snapshot.threadId, tabId: snapshot.tabId };
@@ -1311,10 +1455,12 @@ const make = Effect.gen(function* () {
           .pipe(Effect.ignore),
       );
     }
+    const learnerOnly = snapshot.learnerOnly === true;
     const isolatedContext =
       adopted === undefined &&
       desktop === null &&
-      ((snapshot.automationOwner !== undefined && snapshot.profileId === undefined) ||
+      (learnerOnly ||
+        (snapshot.automationOwner !== undefined && snapshot.profileId === undefined) ||
         snapshot.profileId === INCOGNITO_BROWSER_PROFILE_ID);
     const context =
       adopted?.page.context() ??
@@ -1322,12 +1468,19 @@ const make = Effect.gen(function* () {
       (await contexts.contextFor(
         snapshot.profileId ?? "default",
         isolatedContext ? tabKey(snapshot.threadId, snapshot.tabId) : undefined,
+        learnerOnly ? { learnerOnly: true } : undefined,
       ));
     if (isolatedContext) opened.push(() => context.close());
     if (adopted?.page.isClosed()) throw new Error("The popup closed before it opened.");
     const page = adopted?.page ?? desktop?.page ?? (await context.newPage());
     if (!desktop) opened.push(() => page.close());
-    if (!desktop) await contextsProvider.grantPreviewPermissions(context, page);
+    if (!desktop) {
+      await contextsProvider.grantPreviewPermissions(
+        context,
+        page,
+        learnerOnly ? { allowLoopback: false } : undefined,
+      );
+    }
     const cdp = await context.newCDPSession(page);
     // Tried on Linux only. A page that does not draw again after a stop is lost to everyone.
     const setPainting = desktop || host.platform !== "linux" ? undefined : await pagePainting(page);
@@ -1363,6 +1516,7 @@ const make = Effect.gen(function* () {
           .catch(Function.constVoid);
       },
       isolatedContext,
+      learnerOnly,
       desktop: desktop === null ? null : { close: desktop.close },
       desktopMissed: adopted?.desktopMissed ?? (desktopChannel.available && desktop === null),
       profileId: snapshot.profileId,
@@ -1419,7 +1573,11 @@ const make = Effect.gen(function* () {
         requestAuth(tab, event.requestId, event.authChallenge),
       );
     // Desktop tabs keep the desktop shell's own handling of HTTP auth.
-    await installPdfDocumentNavigation(cdp, { handleAuthRequests: !desktop });
+    if (learnerOnly) {
+      await installLearnerPracticeNetworkGuard(cdp, page);
+    } else {
+      await installPdfDocumentNavigation(cdp, { handleAuthRequests: !desktop });
+    }
     // The desktop's page is already a normal browser. A popup's first request
     // precedes this override, so its Sec-CH-UA brands still name HeadlessChrome.
     if (!desktop) await contextsProvider.presentAsChrome(cdp, host);
@@ -1649,17 +1807,30 @@ const make = Effect.gen(function* () {
       tab.pendingInitialRequestUrl = initialUrl?.href ?? null;
       const options = { waitUntil: "commit", timeout: NAVIGATION_TIMEOUT_MS } as const;
       const url = snapshot.navStatus.url;
-      tab.initialNavigation = settleOnAuth(tab, () =>
-        ((desktop || adopted) && page.url() === url
-          ? page.reload(options)
-          : page.goto(url, options)
-        ).catch((cause: unknown) => {
-          throw ServerBrowserPage.toOperationError(cause, NAVIGATION_TIMEOUT_MS);
-        }),
-      );
+      if (learnerOnly && !(await isAllowedLearnerPracticeUrl(url))) {
+        tab.loading = false;
+        const safeUrl = ServerBrowserPage.withoutDataPayload(url).slice(0, 2048);
+        tab.loadError = { url: safeUrl, code: -20, description: "ERR_BLOCKED_BY_CLIENT" };
+        report(tab, {
+          _tag: "LoadFailed",
+          url: safeUrl,
+          title: "",
+          code: -20,
+          description: "ERR_BLOCKED_BY_CLIENT",
+        });
+      } else {
+        tab.initialNavigation = settleOnAuth(tab, () =>
+          ((desktop || adopted) && page.url() === url
+            ? page.reload(options)
+            : page.goto(url, options)
+          ).catch((cause: unknown) => {
+            throw ServerBrowserPage.toOperationError(cause, NAVIGATION_TIMEOUT_MS);
+          }),
+        );
 
-      if (tab.control.agentId !== null) tab.control.track(tab.initialNavigation);
-      else void tab.initialNavigation.catch(Function.constVoid);
+        if (tab.control.agentId !== null) tab.control.track(tab.initialNavigation);
+        else void tab.initialNavigation.catch(Function.constVoid);
+      }
     }
     return tab;
   };
@@ -1969,6 +2140,15 @@ const make = Effect.gen(function* () {
       return;
     }
     const url = popup.url();
+    if (opener.learnerOnly) {
+      // Close popups immediately on learner-only tabs and navigate in-place when public,
+      // avoiding popup race windows and preventing orphaned popup tabs on close.
+      await popup.close().catch(Function.constVoid);
+      if (url !== "about:blank" && (await isAllowedLearnerPracticeUrl(url))) {
+        await opener.page.goto(url, VIEWER_NAVIGATION_OPTIONS).catch(Function.constVoid);
+      }
+      return;
+    }
 
     const controller = [...opener.viewers].find(
       (viewer) => viewer.id === opener.control.controller,
@@ -2199,7 +2379,9 @@ const make = Effect.gen(function* () {
   };
 
   const latestThreadTab = (threadId: string, agentSessionId?: string) => {
-    const threadTabs = [...tabs.values()].filter((tab) => tab.threadId === threadId);
+    const threadTabs = [...tabs.values()].filter(
+      (tab) => tab.threadId === threadId && !tab.learnerOnly,
+    );
     return (
       threadTabs
         .filter((tab) => tab.control.agentId === agentSessionId)
@@ -2461,7 +2643,12 @@ const make = Effect.gen(function* () {
       viewportSetting: tab.setting,
       ...(viewport ? { viewport } : {}),
       tabs: [...tabs.values()]
-        .filter((candidate) => candidate.threadId === tab.threadId && candidate.control.isOpen)
+        .filter(
+          (candidate) =>
+            candidate.threadId === tab.threadId &&
+            candidate.control.isOpen &&
+            !candidate.learnerOnly,
+        )
         .map((candidate) => ({
           tabId: candidate.tabId,
           url: statusUrlOf(candidate),
@@ -2965,7 +3152,10 @@ const make = Effect.gen(function* () {
         message: "The agent session is missing. Reconnect the provider.",
       });
     const owned = [...tabs.values()].filter(
-      (tab) => tab.threadId === request.threadId && tab.control.agentId === request.agentSessionId,
+      (tab) =>
+        tab.threadId === request.threadId &&
+        !tab.learnerOnly &&
+        tab.control.agentId === request.agentSessionId,
     );
     if (!request.tabIdExplicit && owned.length > 1)
       throw new BrowserControlInterrupted({
@@ -2998,10 +3188,33 @@ const make = Effect.gen(function* () {
     const now = Date.now();
     for (const tab of tabs.values()) {
       if (
+        !tab.learnerOnly &&
         tab.threadId === request.threadId &&
         (tab.control.agentId === request.agentSessionId || tab.tabId === request.tabId)
       )
         tab.usedAt = now;
+    }
+  };
+
+  const assertNotLearnerOnly = async (request: PreviewAutomationRequest) => {
+    if (request.tabId === undefined) return;
+    const live =
+      tabs.get(tabKey(request.threadId, request.tabId)) ??
+      [...tabs.values()].find((tab) => tab.tabId === request.tabId && tab.learnerOnly);
+    if (live?.learnerOnly) {
+      throw new BrowserControlInterrupted({
+        message:
+          "This browser tab is a learner-only practice tab. Agents cannot view, navigate, or interact with it.",
+        reason: "learnerOnly",
+      });
+    }
+    const isLearnerOnly = await runPromise(manager.isLearnerOnlyTab(request.tabId));
+    if (isLearnerOnly) {
+      throw new BrowserControlInterrupted({
+        message:
+          "This browser tab is a learner-only practice tab. Agents cannot view, navigate, or interact with it.",
+        reason: "learnerOnly",
+      });
     }
   };
 
@@ -3010,6 +3223,7 @@ const make = Effect.gen(function* () {
     deadlineMs: number,
     signal: AbortSignal,
   ): Promise<unknown> => {
+    await assertNotLearnerOnly(request);
     const input = request.input;
     switch (request.operation) {
       case "status":
@@ -3032,7 +3246,9 @@ const make = Effect.gen(function* () {
           !request.tabIdExplicit &&
           [...tabs.values()].filter(
             (tab) =>
-              tab.threadId === request.threadId && tab.control.agentId === request.agentSessionId,
+              tab.threadId === request.threadId &&
+              !tab.learnerOnly &&
+              tab.control.agentId === request.agentSessionId,
           ).length > 1
         )
           throw new BrowserControlInterrupted({
@@ -3172,6 +3388,7 @@ const make = Effect.gen(function* () {
           [...tabs.values()].filter(
             (candidate) =>
               candidate.threadId === request.threadId &&
+              !candidate.learnerOnly &&
               candidate.control.agentId === request.agentSessionId,
           ).length > 1
         )
@@ -3190,6 +3407,7 @@ const make = Effect.gen(function* () {
         const recordings = [...tabs.values()].filter(
           (candidate) =>
             candidate.threadId === request.threadId &&
+            !candidate.learnerOnly &&
             candidate.control.agentMayAct(request.agentSessionId ?? "") &&
             (candidate.recording || candidate.pendingRecordingStarts > 0),
         );
@@ -3781,7 +3999,37 @@ const make = Effect.gen(function* () {
       // bounded wait for a page script that never yields comes first.
       case "navigate":
         if (typeof message.url === "string") {
-          const url = normalizePreviewUrl(message.url);
+          let url: string;
+          if (tab.learnerOnly) {
+            try {
+              url = normalizePreviewUrl(message.url);
+            } catch {
+              const safeUrl = ServerBrowserPage.withoutDataPayload(message.url).slice(0, 2048);
+              tab.loadError = { url: safeUrl, code: -20, description: "ERR_BLOCKED_BY_CLIENT" };
+              report(tab, {
+                _tag: "LoadFailed",
+                url: safeUrl,
+                title: "",
+                code: -20,
+                description: "ERR_BLOCKED_BY_CLIENT",
+              });
+              return;
+            }
+            if (!(await isAllowedLearnerPracticeUrl(url))) {
+              const safeUrl = ServerBrowserPage.withoutDataPayload(url).slice(0, 2048);
+              tab.loadError = { url: safeUrl, code: -20, description: "ERR_BLOCKED_BY_CLIENT" };
+              report(tab, {
+                _tag: "LoadFailed",
+                url: safeUrl,
+                title: "",
+                code: -20,
+                description: "ERR_BLOCKED_BY_CLIENT",
+              });
+              return;
+            }
+          } else {
+            url = normalizePreviewUrl(message.url);
+          }
           tab.pendingInitialRequestUrl = null;
           await leaveBusyPage(tab, session);
           tab.control.trackUntilHandoff(

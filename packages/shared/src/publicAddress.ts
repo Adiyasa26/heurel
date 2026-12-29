@@ -70,7 +70,7 @@ const arePublic = (addresses: ReadonlyArray<NodeDns.LookupAddress>) =>
 /** A URL's host as the resolver takes it: an IPv6 address without its brackets. */
 export const hostOf = (url: URL) => url.hostname.replace(/^\[(.*)\]$/, "$1").toLowerCase();
 
-type Resolve = (
+export type PublicAddressResolve = (
   host: string,
   options: NodeDns.LookupAllOptions,
   callback: (error: NodeJS.ErrnoException | null, addresses: NodeDns.LookupAddress[]) => void,
@@ -85,7 +85,7 @@ type Resolve = (
 export const make = (options: {
   readonly allows?: (host: string) => boolean;
   /** Tests answer names themselves. */
-  readonly resolve?: Resolve;
+  readonly resolve?: PublicAddressResolve;
 }) => {
   const allows = options.allows ?? (() => false);
   const resolve = options.resolve ?? NodeDns.lookup;

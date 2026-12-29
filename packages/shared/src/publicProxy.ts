@@ -2,34 +2,10 @@ import * as NodeDnsPromises from "node:dns/promises";
 import * as NodeNet from "node:net";
 import type * as NodeOS from "node:os";
 
-import * as HostProcess from "@heurel/shared/HostProcess";
 import * as Effect from "effect/Effect";
 
-const LOCAL_ADDRESSES = new NodeNet.BlockList();
-for (const [network, prefix] of [
-  ["0.0.0.0", 8],
-  ["10.0.0.0", 8],
-  ["100.64.0.0", 10],
-  ["127.0.0.0", 8],
-  ["169.254.0.0", 16],
-  ["172.16.0.0", 12],
-  ["192.168.0.0", 16],
-  ["198.18.0.0", 15],
-  ["224.0.0.0", 3],
-] as const) {
-  LOCAL_ADDRESSES.addSubnet(network, prefix, "ipv4");
-}
-// Block IPv4-carrying IPv6 ranges that translators may route without checking.
-for (const [network, prefix] of [
-  ["::", 96],
-  ["64:ff9b:1::", 48],
-  ["2001::", 32],
-  ["fc00::", 7],
-  ["fe80::", 10],
-  ["ff00::", 8],
-] as const) {
-  LOCAL_ADDRESSES.addSubnet(network, prefix, "ipv6");
-}
+import * as HostProcess from "./HostProcess.ts";
+import { isGloballyRoutable } from "./publicAddress.ts";
 
 // Clash and Mihomo fake-IP DNS answers from here, inside the blocked 198.18.0.0/15.
 const FAKE_IP = new NodeNet.BlockList();
@@ -80,12 +56,12 @@ const isLocal = (
   networkInterfaces: () => ReturnType<typeof NodeOS.networkInterfaces>,
 ): boolean => {
   const type = family === 6 ? "ipv6" : "ipv4";
-  if (
-    LOCAL_ADDRESSES.check(address, type) ||
-    ownAddresses(networkInterfaces).check(address, type)
-  ) {
-    return true;
+  if (ownAddresses(networkInterfaces).check(address, type)) return true;
+  if (family === 6 && NAT64.check(address, "ipv6")) {
+    const embedded = embeddedIPv4(address);
+    return embedded === undefined || isLocal(embedded, 4, networkInterfaces);
   }
+  if (!isGloballyRoutable(address)) return true;
   const embedded = family === 6 ? embeddedIPv4(address) : undefined;
   return embedded !== undefined && isLocal(embedded, 4, networkInterfaces);
 };
@@ -140,7 +116,11 @@ const readRequest = (data: Buffer) => {
   return { command: data[1], host, port: data.readUInt16BE(end - 2), rest: data.subarray(end) };
 };
 
-/** Covers requests Chrome's Local Network Access misses, including speculation prefetches. */
+/**
+ * Local SOCKS5 proxy that resolves DNS once, rejects loopback/private/link-local/own-interface
+ * targets, and dials the checked IP directly to block SSRF and DNS rebinding across HTTP,
+ * WebSockets, OOPIFs, workers, and redirects.
+ */
 export const publicProxy = Effect.gen(function* () {
   const networkInterfaces = yield* HostProcess.NetworkInterfaces;
   return yield* Effect.acquireRelease(

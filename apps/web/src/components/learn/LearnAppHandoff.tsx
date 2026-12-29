@@ -1,7 +1,14 @@
 import type { LearnNodeDocument } from "@heurel/contracts/learn";
 import { resolveLearnAppHandoff } from "@heurel/shared/learnApps";
+import { resolveLearnPracticeUrl } from "@heurel/shared/learnPracticeUrl";
 import { T, useGT, Var } from "gt-react";
-import { BookOpenIcon, DownloadIcon, ExternalLinkIcon, FolderOpenIcon } from "lucide-react";
+import {
+  BookOpenIcon,
+  DownloadIcon,
+  ExternalLinkIcon,
+  FolderOpenIcon,
+  GlobeIcon,
+} from "lucide-react";
 
 import { Button } from "~/components/ui/button";
 import { isElectron } from "~/env";
@@ -31,14 +38,49 @@ export function LearnAppHandoff({
   node,
   targetApp,
   introduction = false,
+  onPracticeHere,
 }: {
   readonly node: LearnNodeDocument;
   readonly targetApp: string | undefined;
   readonly introduction?: boolean;
+  readonly onPracticeHere?: ((url: string) => void) | undefined;
 }) {
   const gt = useGT();
   const handoff = resolveLearnAppHandoff({ appId: node.target?.appId, appName: targetApp });
-  if (handoff === undefined) return null;
+  const practiceUrl = resolveLearnPracticeUrl({
+    practiceUrl: node.practiceUrl,
+    target: node.target,
+    targetApp,
+  });
+  if (handoff === undefined) {
+    if (practiceUrl === undefined) return null;
+    return (
+      <div
+        data-testid="learn-app-handoff"
+        className="flex flex-wrap items-center gap-2 rounded-lg border border-border px-3 py-2.5"
+      >
+        {onPracticeHere ? (
+          <Button
+            size="xs"
+            data-testid="learn-practice-here"
+            onClick={() => onPracticeHere(practiceUrl)}
+          >
+            <GlobeIcon />
+            <T>Practice here</T>
+          </Button>
+        ) : null}
+        <Button
+          size="xs"
+          variant={onPracticeHere ? "outline" : "default"}
+          data-testid="learn-app-handoff-web"
+          onClick={() => openOfficialPage(practiceUrl)}
+        >
+          <ExternalLinkIcon />
+          <T>Open in browser</T>
+        </Button>
+      </div>
+    );
+  }
   const app = handoff.fingerprint.displayName;
   const assignedSheet = /\.(?:csv|xlsx?|xlsm|ods)$/i.test(node.exercisePath ?? "");
   const browserFirst = handoff.webNewFileUrl !== undefined;
@@ -72,6 +114,17 @@ export function LearnAppHandoff({
         </details>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
+        {practiceUrl && onPracticeHere && !assignedSheet ? (
+          <Button
+            size="xs"
+            variant={isFigma || browserFirst ? "outline" : "default"}
+            data-testid="learn-practice-here"
+            onClick={() => onPracticeHere(practiceUrl)}
+          >
+            <GlobeIcon />
+            <T>Practice here</T>
+          </Button>
+        ) : null}
         {handoff.webNewFileUrl && !assignedSheet ? (
           <Button
             size="xs"

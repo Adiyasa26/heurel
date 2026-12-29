@@ -94,6 +94,7 @@ export interface AcquiredDesktopTab {
 export function acquireDesktopTab(
   tabId: string,
   serverTab?: { readonly threadId: string; readonly tabId: string },
+  learnerOnly = false,
 ): AcquiredDesktopTab {
   const current =
     leases.get(tabId) ??
@@ -104,7 +105,8 @@ export function acquireDesktopTab(
       ready: enqueueDesktopTabOperation(tabId, async () =>
         previewBridge?.createTab(tabId, {
           ...browserDefaultTabState(await resolveBrowserDefaults()),
-          ...(serverTab === undefined ? {} : { serverTab }),
+          ...(serverTab === undefined || learnerOnly ? {} : { serverTab }),
+          ...(learnerOnly ? { learnerOnly: true } : {}),
         }),
       ),
     } satisfies DesktopTabLease);

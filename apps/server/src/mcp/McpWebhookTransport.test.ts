@@ -8,7 +8,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
-import { isGloballyRoutable } from "../net/publicAddress.ts";
+import { isGloballyRoutable } from "@heurel/shared/publicAddress";
 import * as McpWebhookTransport from "./McpWebhookTransport.ts";
 
 it.each([

@@ -14,7 +14,7 @@ import * as Stream from "effect/Stream";
 
 import packageJson from "../../package.json" with { type: "json" };
 import { HUMAN_CHECK_SCAN_CHARS, isHumanCheck } from "./humanCheck.ts";
-import * as PublicAddress from "./publicAddress.ts";
+import * as PublicAddress from "@heurel/shared/publicAddress";
 
 const MAX_BYTES = 16 * 1024 * 1024;
 const MAX_REDIRECTS = 5;

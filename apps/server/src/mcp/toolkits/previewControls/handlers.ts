@@ -1,3 +1,4 @@
+import { OrchestratorMcpFailure } from "@heurel/contracts/orchestratorMcp";
 import * as Effect from "effect/Effect";
 import * as Preview from "../../../preview/Manager.ts";
 import { requireThreadMcpCapability } from "../../McpInvocationContext.ts";
@@ -15,18 +16,26 @@ export const layer = McpToolAccess.toLayer(PreviewControlsToolkit, {
     Effect.gen(function* () {
       const { scope, manager } = yield* access;
       const result = yield* manager.list({ threadId: scope.thread.threadId });
+      const visibleSessions = result.sessions.filter((session) => session.learnerOnly !== true);
       const start = input.cursor ?? 0;
       const end = start + (input.limit ?? 20);
       return {
         ...result,
-        sessions: result.sessions.slice(start, end),
-        nextCursor: end < result.sessions.length ? end : null,
+        sessions: visibleSessions.slice(start, end),
+        nextCursor: end < visibleSessions.length ? end : null,
       };
     }),
   ),
   heurel_preview_close: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const { scope, manager } = yield* access;
+      if (yield* manager.isLearnerOnlyTab(input.tabId)) {
+        return yield* new OrchestratorMcpFailure({
+          code: "orchestration_error",
+          message:
+            "This browser tab is a learner-only practice tab. Agents cannot view, navigate, or interact with it.",
+        });
+      }
       const { sessions } = yield* manager.list({ threadId: scope.thread.threadId });
       if (
         sessions.some((session) => session.tabId === input.tabId && session.runtime === "server")

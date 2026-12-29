@@ -994,12 +994,15 @@ export const DesktopPreviewCreateTabInputSchema = Schema.Struct({
   serverTab: Schema.optional(
     Schema.Struct({ threadId: TrimmedNonEmptyString, tabId: TrimmedNonEmptyString }),
   ),
+  /** Learner-only Learn practice tab: never attached to DesktopBrowserHost/CdpRelay. */
+  learnerOnly: Schema.optional(Schema.Boolean),
 });
 
 export interface DesktopPreviewTabDefaults {
   readonly zoomFactor?: number | undefined;
   readonly colorScheme?: DesktopPreviewColorScheme | undefined;
   readonly serverTab?: { readonly threadId: string; readonly tabId: string } | undefined;
+  readonly learnerOnly?: boolean | undefined;
 }
 
 export const DesktopPreviewRegisterWebviewInputSchema = Schema.Struct({
@@ -1018,6 +1021,8 @@ export const DesktopPreviewConfigInputSchema = Schema.Struct({
   profileId: Schema.optional(BrowserProfileId),
   /** Carry the partition's loopback traffic to the environment instead of this machine. */
   tunnelLoopback: Schema.optional(Schema.Boolean),
+  /** Learner-only Learn practice tab: dedicated partition without loopback-network + SSRF guard. */
+  learnerOnly: Schema.optional(Schema.Boolean),
 });
 
 export interface DesktopPreviewTunnelAccessRequest {
@@ -2119,6 +2124,7 @@ export interface DesktopPreviewBridge {
     environmentId: EnvironmentId,
     profileId?: string,
     tunnelLoopback?: boolean,
+    learnerOnly?: boolean,
   ) => Promise<DesktopPreviewWebviewConfig>;
   /** Main asks for an environment's tunnel URL once per connection a tunnelled page opens. */
   onTunnelAccessRequest: (

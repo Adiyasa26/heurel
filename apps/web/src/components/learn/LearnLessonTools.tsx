@@ -26,23 +26,33 @@ interface LessonToolsProps {
   readonly environmentId: EnvironmentId | null;
   readonly tutor: LearnTutorController;
   readonly onOpenTutor: () => void;
+  readonly onPracticeHere?: ((url: string) => void) | undefined;
   readonly readLearnContext:
     | (() => Parameters<LearnTutorController["sendToTutor"]>[0]["learnContext"])
     | undefined;
 }
 
 export function LearnLessonTools(props: LessonToolsProps) {
-  const { node, courseTargetApp, environmentId, tutor } = props;
+  const { node, courseTargetApp, environmentId, tutor, onPracticeHere } = props;
   const kind = resolveLearnNodeKind(node);
   if (kind === "quiz" || node.status === "locked") return null;
   const app = node.targetApp ?? courseTargetApp;
   const first = (node.prerequisites?.length ?? 0) === 0;
   const offerHelp =
     tutor.canUseTutor && node.target?.surface !== "concept" && (app || node.target?.appId);
+  const showHandoff =
+    kind === "hands-on"
+      ? !props.inReader && (node.practiceUrl !== undefined || node.target?.surface !== "concept")
+      : node.practiceUrl !== undefined || (node.target?.surface !== "concept" && first);
   return (
     <div className="mx-auto flex w-full max-w-(--learn-measure) flex-col gap-2 empty:hidden">
-      {node.target?.surface !== "concept" && (kind === "hands-on" ? !props.inReader : first) ? (
-        <LearnAppHandoff node={node} targetApp={app} introduction={kind !== "hands-on"} />
+      {showHandoff ? (
+        <LearnAppHandoff
+          node={node}
+          targetApp={app}
+          introduction={kind !== "hands-on"}
+          onPracticeHere={onPracticeHere}
+        />
       ) : null}
       {offerHelp && environmentId !== null ? (
         <ScreenHelp {...props} environmentId={environmentId} />

@@ -110,4 +110,41 @@ describe("LearnHandsOnCard", () => {
       __resetClientSettingsPersistenceForTests();
     }
   });
+
+  it("offers Practice here beside Open in browser when a lesson has a public practiceUrl", async () => {
+    const onPracticeHere = vi.fn();
+    await using _screen = await render(
+      <SharedTooltipProvider>
+        <LearnHandsOnCard
+          node={{
+            ...node(""),
+            fileCheck: undefined,
+            lastCheck: undefined,
+            practiceUrl: "https://excalidraw.com/",
+          }}
+          courseTargetApp={undefined}
+          depth={undefined}
+          workspaceRoot="/workspace/orders"
+          environmentId={null}
+          handsOn={{
+            active: false,
+            activeNodeSlug: null,
+            activeNodeTitle: null,
+            onStart: vi.fn(),
+            onStop: vi.fn(),
+          }}
+          canRunCheck={false}
+          checking={false}
+          onRunCheck={vi.fn()}
+          onPracticeHere={onPracticeHere}
+        />
+      </SharedTooltipProvider>,
+    );
+
+    const practiceButton = page.getByTestId("learn-practice-here");
+    await expect.element(practiceButton).toBeVisible();
+    await expect.element(page.getByTestId("learn-app-handoff-web")).toBeVisible();
+    await userEvent.click(practiceButton);
+    expect(onPracticeHere).toHaveBeenCalledWith("https://excalidraw.com/");
+  });
 });

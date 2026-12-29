@@ -57,6 +57,7 @@ import * as McpProviderSession from "@heurel/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@heurel/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
+import * as LearnRegistryRepository from "../learn/LearnRegistryRepository.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
@@ -350,6 +351,8 @@ function makeThreadCreatedEvent(input: {
   readonly projectId?: ProjectId;
   readonly delegatedBy?: ThreadId;
   readonly toolOverrides?: ThreadToolOverrides;
+  readonly learnTutor?: true;
+  readonly courseCreation?: "open" | "closed";
 }) {
   return Effect.gen(function* () {
     const projectId =
@@ -390,6 +393,8 @@ function makeThreadCreatedEvent(input: {
       settledAt: null,
       lastVisitedAt: null,
       deletedAt: null,
+      ...(input.learnTutor ? { learnTutor: true } : {}),
+      ...(input.courseCreation === undefined ? {} : { courseCreation: input.courseCreation }),
       ...(input.toolOverrides === undefined ? {} : { toolOverrides: input.toolOverrides }),
     };
     return {
@@ -747,6 +752,7 @@ function layerTest(input: {
     readonly resume: Deferred.Deferred<void>;
   };
   readonly serverSettingsLayer?: ReturnType<typeof ServerSettings.layerTest>;
+  readonly learnRegistryLayer?: Layer.Layer<LearnRegistryRepository.LearnRegistryRepository>;
   readonly installationGateLayer?: Layer.Layer<ProviderInstallationGate.ProviderInstallationGate>;
   readonly portDiscoveryLayer?: Layer.Layer<PortScanner.PortDiscovery>;
   readonly commandOutputLayer?: Layer.Layer<CommandOutputHub.CommandOutputHub>;
@@ -888,6 +894,7 @@ function layerTest(input: {
           input.installationGateLayer ?? ProviderInstallationGate.layer,
           ThreadCommandExecutor.layer,
           ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
+          ...(input.learnRegistryLayer === undefined ? [] : [input.learnRegistryLayer]),
           layerTestProjectService,
           ...(input.portDiscoveryLayer === undefined ? [] : [input.portDiscoveryLayer]),
           ...(input.toolCallSweepGate === undefined
@@ -3784,4 +3791,208 @@ it.effect("ProviderSessionManagerV2 sends the feedback mode with every turn it s
       Effect.scoped,
     );
   }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 forces browser: false for Learn tutor threads, courseCreation threads, registered tutors, and their subagents",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const mcpConfigs = yield* Ref.make<
+        ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+      >([]);
+      const projectId = ProjectId.make("project-learn-browser-lock");
+      const registeredTutorId = ThreadId.make("thread-learn-registered-tutor");
+      const learnRegistryLayer = Layer.succeed(LearnRegistryRepository.LearnRegistryRepository, {
+        list: Effect.succeed([
+          {
+            ...LearnRegistryRepository.createLearnRegistryEntry({
+              courseUid: "course-uid-1",
+              courseId: "course-1",
+              workspaceRoot: "/tmp/course-1",
+              at: "2026-12-29T00:00:00.000Z",
+            }),
+            tutorThreadId: registeredTutorId,
+          },
+        ]),
+        modify: () => Effect.die("unused"),
+        markProvisionalThread: () => {},
+        clearProvisionalThread: () => {},
+        isProvisionalThread: () => false,
+        stripProvisional: (entry) => entry,
+        listVisible: Effect.succeed([]),
+      });
+
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        yield* seedBrowserAccessProject(projectId);
+
+        const tutorId = ThreadId.make("thread-learn-tutor");
+        const tutorChildId = ThreadId.make("thread-learn-tutor-child");
+        const tutorGrandchildId = ThreadId.make("thread-learn-tutor-grandchild");
+        const courseCreationId = ThreadId.make("thread-learn-course-creation");
+        const courseCreationChildId = ThreadId.make("thread-learn-course-creation-child");
+        const registeredChildId = ThreadId.make("thread-learn-registered-child");
+        const normalId = ThreadId.make("thread-normal-non-learn");
+
+        yield* eventSink.write({
+          events: [
+            yield* makeThreadCreatedEvent({
+              idAllocator,
+              threadId: tutorId,
+              now,
+              projectId,
+              learnTutor: true,
+            }),
+            yield* makeThreadCreatedEvent({
+              idAllocator,
+              threadId: tutorChildId,
+              now,
+              projectId,
+              delegatedBy: tutorId,
+            }),
+            yield* makeThreadCreatedEvent({
+              idAllocator,
+              threadId: tutorGrandchildId,
+              now,
+              projectId,
+              delegatedBy: tutorChildId,
+            }),
+            yield* makeThreadCreatedEvent({
+              idAllocator,
+              threadId: courseCreationId,
+              now,
+              projectId,
+              courseCreation: "open",
+            }),
+            yield* makeThreadCreatedEvent({
+              idAllocator,
+              threadId: courseCreationChildId,
+              now,
+              projectId,
+              delegatedBy: courseCreationId,
+            }),
+            yield* makeThreadCreatedEvent({
+              idAllocator,
+              threadId: registeredTutorId,
+              now,
+              projectId,
+            }),
+            yield* makeThreadCreatedEvent({
+              idAllocator,
+              threadId: registeredChildId,
+              now,
+              projectId,
+              delegatedBy: registeredTutorId,
+            }),
+            yield* makeThreadCreatedEvent({
+              idAllocator,
+              threadId: normalId,
+              now,
+              projectId,
+            }),
+          ],
+        });
+
+        const openAndCheckBrowser = Effect.fnUntraced(function* (threadId: ThreadId) {
+          const before = (yield* Ref.get(mcpConfigs)).length;
+          const providerSessionId = yield* idAllocator.allocate.providerSession({
+            providerInstanceId: modelSelection.instanceId,
+            threadId,
+          });
+          yield* manager
+            .open({ threadId, providerSessionId, modelSelection, runtimePolicy })
+            .pipe(Effect.ignore);
+          const captured = (yield* Ref.get(mcpConfigs))[before];
+          return captured?.capabilities?.has("preview") === true;
+        });
+
+        assert.isFalse(yield* openAndCheckBrowser(tutorId), "Learn tutor got preview capability");
+        assert.isFalse(
+          yield* openAndCheckBrowser(tutorChildId),
+          "Learn tutor subagent got preview capability",
+        );
+        assert.isFalse(
+          yield* openAndCheckBrowser(tutorGrandchildId),
+          "Learn tutor grandchild subagent got preview capability",
+        );
+        assert.isFalse(
+          yield* openAndCheckBrowser(courseCreationId),
+          "courseCreation thread got preview capability",
+        );
+        assert.isFalse(
+          yield* openAndCheckBrowser(courseCreationChildId),
+          "courseCreation subagent got preview capability",
+        );
+        assert.isFalse(
+          yield* openAndCheckBrowser(registeredTutorId),
+          "registered Learn tutor got preview capability",
+        );
+        assert.isFalse(
+          yield* openAndCheckBrowser(registeredChildId),
+          "registered Learn tutor subagent got preview capability",
+        );
+        assert.isTrue(
+          yield* openAndCheckBrowser(normalId),
+          "normal non-Learn thread should retain preview capability when enabled",
+        );
+
+        // Binding an already-open normal thread as a Learn tutor must revoke its live preview credential on reopen.
+        const normalProviderSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId: normalId,
+        });
+        yield* manager.open({
+          threadId: normalId,
+          providerSessionId: normalProviderSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const normalProjection = yield* (yield* ProjectionStore.ProjectionStoreV2).getThread(
+          normalId,
+        );
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId: normalId }),
+              type: "thread.metadata-updated" as const,
+              threadId: normalId,
+              occurredAt: now,
+              payload: { ...normalProjection, learnTutor: true },
+            },
+          ],
+        });
+        const beforeReopen = (yield* Ref.get(mcpConfigs)).length;
+        yield* manager.open({
+          threadId: normalId,
+          providerSessionId: normalProviderSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const reopenedConfig = (yield* Ref.get(mcpConfigs))[beforeReopen];
+        assert.isFalse(
+          reopenedConfig?.capabilities?.has("preview") === true,
+          "reopening a previously normal thread after tagging learnTutor must strip preview capability",
+        );
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 1_000,
+            mcpConfigs,
+            learnRegistryLayer,
+            serverSettingsLayer: ServerSettings.layerTest({
+              enableAgentBrowserAccess: true,
+              projectSettingsOverrides: {
+                [projectId]: { enableAgentBrowserAccess: true },
+              },
+            }),
+          }),
+        ),
+        Effect.scoped,
+      );
+    }),
 );

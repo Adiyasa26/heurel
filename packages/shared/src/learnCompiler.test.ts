@@ -656,4 +656,38 @@ describe("compileLearnCourseBlueprint", () => {
     );
     expect(scriptOf("cargo test --offline --quiet")).toBeUndefined();
   });
+
+  it("rejects non-public course and lesson practiceUrl values during compile", () => {
+    const report = compileLearnCourseBlueprint(
+      {
+        practiceUrl: "https://excalidraw.com/",
+        target: { surface: "web-app", practiceUrl: "http://127.0.0.1:3000/" },
+        entries: [
+          { slug: "public-lesson", title: "Public", kind: "article" },
+          { slug: "private-lesson", title: "Private", kind: "article" },
+          { slug: "file-lesson", title: "File", kind: "article" },
+          { slug: "mixed-lesson", title: "Mixed", kind: "article" },
+        ],
+      },
+      new Map([
+        ["public-lesson", { practiceUrl: "https://excalidraw.com/" }],
+        ["private-lesson", { practiceUrl: "http://169.254.169.254/latest/meta-data/" }],
+        ["file-lesson", { practiceUrl: "file:///etc/passwd" }],
+        [
+          "mixed-lesson",
+          {
+            practiceUrl: "https://excalidraw.com/",
+            target: { surface: "web-app", practiceUrl: "http://10.0.0.5/" },
+          },
+        ],
+      ]),
+    );
+
+    expect(report.errors.map((issue) => [issue.code, issue.nodeSlug])).toEqual([
+      ["invalid_practice_url", undefined],
+      ["invalid_practice_url", "private-lesson"],
+      ["invalid_practice_url", "file-lesson"],
+      ["invalid_practice_url", "mixed-lesson"],
+    ]);
+  });
 });

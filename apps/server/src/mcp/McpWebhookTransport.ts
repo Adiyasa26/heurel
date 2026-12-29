@@ -3,7 +3,7 @@ import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import * as PublicAddress from "../net/publicAddress.ts";
+import * as PublicAddress from "@heurel/shared/publicAddress";
 
 /**
  * Hosts that may receive webhooks although they are private or plain `http:`, for testing

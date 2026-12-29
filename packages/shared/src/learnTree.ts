@@ -94,6 +94,7 @@ export interface LearnTreeEntry {
   readonly tier?: number | undefined;
   readonly targetApp?: string | undefined;
   readonly target?: LearnTarget | undefined;
+  readonly practiceUrl?: string | undefined;
   readonly verifierKind?: LearnVerifierKind | undefined;
   readonly kind?: LearnAuthoredNodeKind | undefined;
   /** Optional cognitive target (`memory` / `concept` / `procedure` / `design`) for mastery gates. */
@@ -114,6 +115,7 @@ export interface ParsedLearnTree {
   readonly recommendedGoal?: string | undefined;
   readonly targetApp?: string | undefined;
   readonly target?: LearnTarget | undefined;
+  readonly practiceUrl?: string | undefined;
   readonly verifierKind?: LearnVerifierKind | undefined;
   readonly handsOn?: boolean | undefined;
   readonly clusters?: ReadonlyArray<LearnCluster> | undefined;
@@ -193,6 +195,7 @@ export function parseLearningTreeMarkdown(markdown: string): ParsedLearnTree {
   const recommendedGoal = readSlug(data.recommendedGoal);
   const targetApp = readString(data.targetApp);
   const target = readTarget(data.target);
+  const practiceUrl = readString(data.practiceUrl);
   const verifierKind = readVerifierKind(data.verifierKind);
   const handsOn = readBoolean(data.handsOn);
   const clusters = readClusters(data.clusters);
@@ -231,6 +234,7 @@ export function parseLearningTreeMarkdown(markdown: string): ParsedLearnTree {
     ...(recommendedGoal === undefined ? {} : { recommendedGoal }),
     ...(targetApp === undefined ? {} : { targetApp }),
     ...(target === undefined ? {} : { target }),
+    ...(practiceUrl === undefined ? {} : { practiceUrl }),
     ...(verifierKind === undefined ? {} : { verifierKind }),
     ...(handsOn === undefined ? {} : { handsOn }),
     ...(clusters === undefined ? {} : { clusters }),
@@ -260,6 +264,7 @@ export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
       const tier = readNonNegativeInt(item.tier);
       const targetApp = readString(item.targetApp);
       const target = readTarget(item.target);
+      const practiceUrl = readString(item.practiceUrl);
       const verifierKind = readVerifierKind(item.verifierKind);
       const kind = readNodeKind(item.kind);
       const cognitiveType = readCognitiveType(item.cognitiveType);
@@ -280,6 +285,7 @@ export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
         ...(tier === undefined ? {} : { tier }),
         ...(targetApp === undefined ? {} : { targetApp }),
         ...(target === undefined ? {} : { target }),
+        ...(practiceUrl === undefined ? {} : { practiceUrl }),
         ...(verifierKind === undefined ? {} : { verifierKind }),
         ...(kind === undefined ? {} : { kind }),
         ...(cognitiveType === undefined ? {} : { cognitiveType }),
@@ -298,6 +304,7 @@ export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
   const recommendedGoal = readSlug(record.recommendedGoal);
   const targetApp = readString(record.targetApp);
   const target = readTarget(record.target);
+  const practiceUrl = readString(record.practiceUrl);
   const verifierKind = readVerifierKind(record.verifierKind);
   const handsOn = readBoolean(record.handsOn);
   const clusters = readClusters(record.clusters);
@@ -314,6 +321,7 @@ export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
     ...(recommendedGoal === undefined ? {} : { recommendedGoal }),
     ...(targetApp === undefined ? {} : { targetApp }),
     ...(target === undefined ? {} : { target }),
+    ...(practiceUrl === undefined ? {} : { practiceUrl }),
     ...(verifierKind === undefined ? {} : { verifierKind }),
     ...(handsOn === undefined ? {} : { handsOn }),
     ...(clusters === undefined ? {} : { clusters }),
@@ -526,6 +534,8 @@ export interface LearnNodeSource {
   readonly steps?: ReadonlyArray<LearnStepItem> | undefined;
   readonly targetApp?: string | undefined;
   readonly target?: LearnTarget | undefined;
+  /** Frontmatter `practiceUrl`: public http(s) URL for the learner-only practice tab. */
+  readonly practiceUrl?: string | undefined;
   readonly verifierKind?: LearnVerifierKind | undefined;
   readonly kind?: LearnAuthoredNodeKind | undefined;
   /** Frontmatter `cognitiveType`: `memory`, `concept`, `procedure`, or `design`. */
@@ -1117,6 +1127,7 @@ export function parseLearnNodeMarkdown(
   }
   const targetApp = readString(data.targetApp);
   const target = readTarget(data.target);
+  const practiceUrl = readString(data.practiceUrl);
   const verifierKind = readVerifierKind(data.verifierKind);
   const kind = readNodeKind(data.kind);
   const cognitiveType = readCognitiveType(data.cognitiveType);
@@ -1197,6 +1208,7 @@ export function parseLearnNodeMarkdown(
     ...(steps === undefined ? {} : { steps }),
     ...(targetApp === undefined ? {} : { targetApp }),
     ...(target === undefined ? {} : { target }),
+    ...(practiceUrl === undefined ? {} : { practiceUrl }),
     ...(verifierKind === undefined ? {} : { verifierKind }),
     ...(kind === undefined ? {} : { kind }),
     ...(cognitiveType === undefined ? {} : { cognitiveType }),
