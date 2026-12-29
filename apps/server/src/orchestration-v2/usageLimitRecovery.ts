@@ -6,48 +6,50 @@ import type * as ProjectionStore from "./ProjectionStore.ts";
 export const MAX_OVERDUE_ARM_MS = 24 * 60 * 60 * 1000;
 export const LEARN_AUTO_ARM_PREFIX = "learn-auto-arm:";
 
-export interface LearnAutoArmIdentity {
-  readonly bootId?: string | undefined;
-  readonly generation?: number | undefined;
+export interface LearnAutoArmRef {
+  readonly requestId?: string | undefined;
+  readonly learnAutoArm?: { readonly generation: number } | undefined;
 }
 
 export function makeLearnAutoArmCommandId(input: {
-  readonly bootId: string;
   readonly generation: number;
   readonly threadId: string;
   readonly runId: string;
 }): CommandId {
   return CommandId.make(
-    `${LEARN_AUTO_ARM_PREFIX}v2:${input.bootId}:${input.generation}:${input.threadId}:${input.runId}`,
+    `${LEARN_AUTO_ARM_PREFIX}${input.generation}:${input.threadId}:${input.runId}`,
   );
 }
 
-export function parseLearnAutoArmRequestId(
-  requestId: string | undefined,
-): LearnAutoArmIdentity | null {
-  if (typeof requestId !== "string" || !requestId.startsWith(LEARN_AUTO_ARM_PREFIX)) {
-    return null;
+/**
+ * Extracts persisted automatic Learn recovery ownership. Prefers the structured `learnAutoArm`
+ * field (which survives snooze-only updates and delivery requestId rotations), with a fallback
+ * for legacy unversioned `learn-auto-arm:` commandIds. Returns `null` for explicit learner arms.
+ */
+export function readLearnAutoArm(
+  recovery: LearnAutoArmRef | null | undefined,
+): { readonly generation?: number | undefined } | null {
+  if (recovery == null) return null;
+  if (recovery.learnAutoArm !== undefined) {
+    return { generation: recovery.learnAutoArm.generation };
   }
-  const rest = requestId.slice(LEARN_AUTO_ARM_PREFIX.length);
-  if (rest.startsWith("v2:")) {
-    const parts = rest.split(":");
-    const bootId = parts[1];
-    const generation = Number(parts[2]);
-    if (bootId && Number.isInteger(generation) && generation >= 0) {
-      return { bootId, generation };
-    }
+  if (
+    typeof recovery.requestId === "string" &&
+    recovery.requestId.startsWith(LEARN_AUTO_ARM_PREFIX)
+  ) {
+    return {};
   }
-  // Older/unversioned `learn-auto-arm:...` record from before v2 tagging.
-  return {};
+  return null;
 }
 
 /**
  * True when an automatic Learn chapter recovery arm was revoked by turning off automatic next
- * chapters (and general auto-resume is not on to keep it alive). Explicit learner arms do not
- * carry `LEARN_AUTO_ARM_PREFIX` and are never revoked here.
+ * chapters (including across restarts via persisted `autoWriteNextChapterGeneration`), unless the
+ * general auto-resume switch is on to keep it alive. Explicit learner arms have no `learnAutoArm`
+ * ownership and are never revoked here.
  */
 export function isRevokedLearnAutoArm(
-  requestId: string | undefined,
+  recovery: LearnAutoArmRef | null | undefined,
   settings: {
     readonly autoWriteNextChapter: boolean;
     readonly autoResumeLimitedThreads: boolean;
@@ -55,22 +57,16 @@ export function isRevokedLearnAutoArm(
   autoWriteState: {
     readonly enabled: boolean;
     readonly generation: number;
-    readonly bootId: string;
   },
 ): boolean {
-  const parsed = parseLearnAutoArmRequestId(requestId);
-  if (parsed === null) return false;
+  const arm = readLearnAutoArm(recovery);
+  if (arm === null) return false;
   if (settings.autoResumeLimitedThreads) return false;
   if (!settings.autoWriteNextChapter || !autoWriteState.enabled) return true;
-  if (
-    parsed.bootId !== undefined &&
-    parsed.bootId === autoWriteState.bootId &&
-    parsed.generation !== undefined &&
-    parsed.generation < autoWriteState.generation
-  ) {
-    return true;
+  if (arm.generation !== undefined) {
+    return arm.generation < autoWriteState.generation;
   }
-  return false;
+  return autoWriteState.generation > 0;
 }
 
 export function limitRecoveryCommand(

@@ -30,7 +30,7 @@ import { resolveProjectSettings } from "@heurel/shared/projectSettings";
 import {
   exhaustedUsageWindow,
   planUsageWindows,
-  windowLimitsModel,
+  usageWindowAppliesToModel,
 } from "@heurel/shared/usageLimits";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -54,7 +54,7 @@ import {
   isRevokedLearnAutoArm,
   makeLearnAutoArmCommandId,
   MAX_OVERDUE_ARM_MS,
-  parseLearnAutoArmRequestId,
+  readLearnAutoArm,
 } from "../orchestration-v2/usageLimitRecovery.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -99,6 +99,8 @@ interface PendingAutoCheck {
   readonly workspaceRoot: string;
   readonly dueAtMs: number;
   readonly epoch: number;
+  readonly lifecycleEpoch: number;
+  readonly resultRev: number;
 }
 
 interface WaitingAutoWriteRecord {
@@ -107,6 +109,8 @@ interface WaitingAutoWriteRecord {
   readonly autoWrite: LearnAutoWriteWaiting;
   readonly retryAtMs: number | null;
   readonly epoch: number;
+  readonly lifecycleEpoch: number;
+  readonly resultRev: number;
 }
 
 /** True while a chapter write is still open (working or paused) and has not ended or moved. */
@@ -170,6 +174,10 @@ export class LearnChapterWriter extends Context.Service<
     readonly closeForArchive: (courseUid: string) => Effect.Effect<void, LearnError>;
     /** Closes any open chapter writer while the caller already holds `withCourseLock(courseUid)`. */
     readonly closeForArchiveLocked: (courseUid: string) => Effect.Effect<void, LearnError>;
+    /** Establishes a deletion guard under `withCourseLock` and clears pending automatic work. */
+    readonly beginDelete: (courseUid: string) => Effect.Effect<void>;
+    /** Releases the deletion guard registered by `beginDelete`. */
+    readonly endDelete: (courseUid: string) => Effect.Effect<void>;
     /** Marks any open chapter writer closed before `deleteCourse` waits for its chat to stop. */
     readonly markClosedForDelete: (courseUid: string) => Effect.Effect<void, LearnError>;
     /** Publishes `Removed` after a course is deleted from the registry. */
@@ -210,15 +218,26 @@ const make = Effect.gen(function* () {
   const pendingAutoChecks = new Map<string, PendingAutoCheck>();
   const pendingSaveWaiters = new Set<string>();
   const waitingAutoWrite = new Map<string, WaitingAutoWriteRecord>();
-  const courseAutoEpoch = new Map<string, number>();
-  const suppressedAutoStages = new Map<string, string>();
+  const courseLifecycleEpoch = new Map<string, number>();
+  const courseResultRev = new Map<string, number>();
+  const deletingCourseCount = new Map<string, number>();
   let activeSweeps = 0;
   let sweepChangeVersion = 0;
   let providerUsageVersion = 0;
   let checkedProviderUsageVersion = 0;
-  const getCourseAutoEpoch = (courseUid: string) => courseAutoEpoch.get(courseUid) ?? 0;
-  const bumpCourseAutoEpoch = (courseUid: string) => {
-    courseAutoEpoch.set(courseUid, getCourseAutoEpoch(courseUid) + 1);
+  const getCourseLifecycleEpoch = (courseUid: string) => courseLifecycleEpoch.get(courseUid) ?? 0;
+  const bumpCourseLifecycleEpoch = (courseUid: string) => {
+    courseLifecycleEpoch.set(courseUid, getCourseLifecycleEpoch(courseUid) + 1);
+  };
+  const nextCourseResultRev = (courseUid: string) => {
+    const next = (courseResultRev.get(courseUid) ?? 0) + 1;
+    courseResultRev.set(courseUid, next);
+    return next;
+  };
+  const isDeletingCourse = (courseUid: string) => (deletingCourseCount.get(courseUid) ?? 0) > 0;
+  const hasNewerPendingDebounce = (courseUid: string, resultRev: number, nowMs: number) => {
+    const pending = pendingAutoChecks.get(courseUid);
+    return pending !== undefined && pending.resultRev > resultRev && pending.dueAtMs > nowMs;
   };
   // Retains recent writer thread -> chapter slugs in memory after `entry.writing` clears so
   // replayed or racing `run.updated(completed)` events still pass `chapterSlugs` to Git saves.
@@ -255,7 +274,14 @@ const make = Effect.gen(function* () {
     entry: WaitingAutoWriteRecord,
   ) {
     const state = serverSettings.readAutoWriteState();
-    if (!state.enabled || entry.epoch !== state.generation) return;
+    if (
+      !state.enabled ||
+      entry.epoch !== state.generation ||
+      entry.lifecycleEpoch !== getCourseLifecycleEpoch(entry.courseUid) ||
+      isDeletingCourse(entry.courseUid)
+    ) {
+      return;
+    }
     const previous = waitingAutoWrite.get(entry.courseUid);
     waitingAutoWrite.set(entry.courseUid, entry);
     const movedWorkspace =
@@ -509,7 +535,6 @@ const make = Effect.gen(function* () {
     const autoWriteState = serverSettings.readAutoWriteState();
     if (latestSettings?.autoWriteNextChapter !== true || !autoWriteState.enabled) return;
     const commandId = makeLearnAutoArmCommandId({
-      bootId: autoWriteState.bootId,
       generation: autoWriteState.generation,
       threadId,
       runId: run.id,
@@ -519,6 +544,7 @@ const make = Effect.gen(function* () {
       resetAt,
       autoResume: true,
       snooze: latestSettings.snoozeLimitedThreads && resetMs > nowMs,
+      learnAutoArm: { generation: autoWriteState.generation },
     } as const;
     const logArmFailure = (cause: unknown) =>
       Effect.logWarning("learn chapter writer could not arm auto-resume for paused chapter", {
@@ -953,9 +979,19 @@ const make = Effect.gen(function* () {
     options?: {
       readonly startedBy?: "learner" | "heurel" | undefined;
       readonly autoWriteEpoch?: number | undefined;
+      readonly lifecycleEpoch?: number | undefined;
+      readonly resultRev?: number | undefined;
       readonly deferOnPendingSave?: boolean | undefined;
     },
   ) {
+    if (isDeletingCourse(input.courseUid)) {
+      return options?.startedBy === "heurel"
+        ? ({ _tag: "Stale" } as const)
+        : yield* new LearnChapterWriteConflictError({
+            courseUid: input.courseUid,
+            reason: "tutor-stopping",
+          });
+    }
     const workspace = yield* overlay.resolveWorkspace(input.workspaceRoot).pipe(
       Effect.catchTags({
         LearnWorkspaceInvalidError: (error) =>
@@ -993,6 +1029,16 @@ const make = Effect.gen(function* () {
 
       const step: LockStep = yield* withCourseLock(input.courseUid)(
         Effect.gen(function* () {
+          if (isDeletingCourse(input.courseUid)) {
+            if (options?.startedBy === "heurel") {
+              yield* clearWaitingAutoWrite(input.courseUid);
+              return { _tag: "Done", result: { _tag: "Stale" } } as const;
+            }
+            return yield* new LearnChapterWriteConflictError({
+              courseUid: input.courseUid,
+              reason: "tutor-stopping",
+            });
+          }
           if (yield* history.hasPendingSave(workspace.root)) {
             return options?.deferOnPendingSave
               ? ({ _tag: "DeferredSave" } as const)
@@ -1069,24 +1115,31 @@ const make = Effect.gen(function* () {
               : ({ _tag: "WaitSave" } as const);
           }
 
-          // For automatic launches, re-verify the setting and generation inside the locked step.
+          // For automatic launches, re-verify the setting, generation, lifecycle, and debounce revision.
           if (options?.startedBy === "heurel") {
             const latestSettings = Option.getOrUndefined(
               yield* serverSettings.getSettings.pipe(Effect.option),
             );
             const autoWriteState = serverSettings.readAutoWriteState();
+            const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
             if (
               latestSettings?.autoWriteNextChapter !== true ||
               !autoWriteState.enabled ||
+              isDeletingCourse(entry.courseUid) ||
               (options.autoWriteEpoch !== undefined &&
-                options.autoWriteEpoch !== autoWriteState.generation)
+                options.autoWriteEpoch !== autoWriteState.generation) ||
+              (options.lifecycleEpoch !== undefined &&
+                options.lifecycleEpoch !== getCourseLifecycleEpoch(entry.courseUid))
             ) {
               yield* clearWaitingAutoWrite(entry.courseUid);
               return { _tag: "Done", result: { _tag: "Stale" } } as const;
             }
-          } else {
-            // An explicit learner click clears any prior pre-chat automatic failure suppression.
-            suppressedAutoStages.delete(entry.courseUid);
+            if (
+              options.resultRev !== undefined &&
+              hasNewerPendingDebounce(entry.courseUid, options.resultRev, nowMs)
+            ) {
+              return { _tag: "Done", result: { _tag: "Stale" } } as const;
+            }
           }
 
           // Step 5: refuse if any tutor or background task works anywhere in this course's project.
@@ -1140,7 +1193,7 @@ const make = Effect.gen(function* () {
           }
 
           if (options?.startedBy === "heurel") {
-            if (suppressedAutoStages.get(entry.courseUid) === nextStage) {
+            if (entry.suppressedAutoStage === nextStage) {
               yield* clearWaitingAutoWrite(entry.courseUid);
               return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
             }
@@ -1193,6 +1246,13 @@ const make = Effect.gen(function* () {
               reason: "no-tutor",
             });
           }
+          const effectiveEpoch =
+            options?.autoWriteEpoch ?? serverSettings.readAutoWriteState().generation;
+          const effectiveLifecycleEpoch =
+            options?.lifecycleEpoch ?? getCourseLifecycleEpoch(entry.courseUid);
+          const effectiveResultRev =
+            options?.resultRev ?? courseResultRev.get(entry.courseUid) ?? 0;
+
           if (options?.startedBy === "heurel") {
             const knownLimit = yield* findKnownTutorLimit(
               runtime.modelSelection,
@@ -1204,7 +1264,9 @@ const make = Effect.gen(function* () {
                 workspaceRoot: workspace.root,
                 autoWrite: { limitUntil: knownLimit.limitUntil },
                 retryAtMs: knownLimit.retryAtMs,
-                epoch: options.autoWriteEpoch ?? serverSettings.readAutoWriteState().generation,
+                epoch: effectiveEpoch,
+                lifecycleEpoch: effectiveLifecycleEpoch,
+                resultRev: effectiveResultRev,
               });
               return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
             }
@@ -1263,47 +1325,75 @@ const make = Effect.gen(function* () {
             return !latestUid.isUnreadable && latestUid.courseUid === entry.courseUid;
           });
 
+          // Run expensive disk/tree/duplicate revalidation OUTSIDE the global settings write
+          // semaphore so a slow course never stalls unrelated settings updates (R5 lock-contention).
+          if (options?.startedBy === "heurel") {
+            if (!(yield* verifyDiskCourseIdentity())) {
+              yield* clearWaitingAutoWrite(entry.courseUid);
+              return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
+            }
+            const freshTree = yield* learn
+              .getTree({ workspaceRoot: workspace.root, showsResultsIssue: true })
+              .pipe(Effect.option);
+            if (Option.isNone(freshTree)) {
+              yield* clearWaitingAutoWrite(entry.courseUid);
+              return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
+            }
+            const fresh = freshTree.value;
+            const freshProgress = learnStagedProgress(fresh.nodes, fresh.clusters ?? []);
+            const freshStage = freshProgress === null ? null : learnStagedStageKey(freshProgress);
+            const freshPlan = learnAutoWritePlan(fresh.nodes, fresh.clusters ?? []);
+            if (
+              fresh.resultsIssue !== undefined ||
+              (fresh.courseUid !== undefined && fresh.courseUid !== entry.courseUid) ||
+              freshStage !== nextStage ||
+              freshPlan.kind !== "ready" ||
+              freshPlan.stage !== nextStage
+            ) {
+              yield* clearWaitingAutoWrite(entry.courseUid);
+              return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
+            }
+            if (yield* isDuplicateCourse(entry, workspace.root)) {
+              yield* clearWaitingAutoWrite(entry.courseUid);
+              return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
+            }
+          }
+
+          // Short, fast critical section serialized against settings writes (R4 H1/H2/H4, R5 H2/H3/M2).
           const reserveWriter = Effect.fnUntraced(function* (finalSettings?: ServerSettingsValue) {
             if (options?.startedBy === "heurel") {
               const autoWriteState = serverSettings.readAutoWriteState();
-              const expectedEpoch = options.autoWriteEpoch ?? autoWriteState.generation;
+              const now = yield* DateTime.now;
+              const nowMs = DateTime.toEpochMillis(now);
               if (
                 finalSettings?.autoWriteNextChapter !== true ||
                 !autoWriteState.enabled ||
-                expectedEpoch !== autoWriteState.generation ||
-                suppressedAutoStages.get(entry.courseUid) === nextStage
+                isDeletingCourse(entry.courseUid) ||
+                effectiveEpoch !== autoWriteState.generation ||
+                effectiveLifecycleEpoch !== getCourseLifecycleEpoch(entry.courseUid)
               ) {
                 yield* clearWaitingAutoWrite(entry.courseUid);
                 return { _tag: "Stale" as const };
               }
+              if (hasNewerPendingDebounce(entry.courseUid, effectiveResultRev, nowMs)) {
+                return { _tag: "Stale" as const };
+              }
+              // Recheck pending Git save and chosen tutor's usage limit immediately before committing
+              // reservation, after all slow disk/project/tree reads (R5 H3).
               if (yield* history.hasPendingSave(workspace.root)) {
                 return { _tag: "DeferredSave" as const };
               }
-              // Revalidate disk identity, tree eligibility, and active tutor/questions AFTER slow
-              // tutor selection, project creation, and reservation lock waits (R4 H5, H6).
-              if (!(yield* verifyDiskCourseIdentity())) {
-                yield* clearWaitingAutoWrite(entry.courseUid);
-                return { _tag: "Stale" as const };
-              }
-              const freshTree = yield* learn
-                .getTree({ workspaceRoot: workspace.root, showsResultsIssue: true })
-                .pipe(Effect.option);
-              if (Option.isNone(freshTree)) {
-                yield* clearWaitingAutoWrite(entry.courseUid);
-                return { _tag: "Stale" as const };
-              }
-              const fresh = freshTree.value;
-              const freshProgress = learnStagedProgress(fresh.nodes, fresh.clusters ?? []);
-              const freshStage = freshProgress === null ? null : learnStagedStageKey(freshProgress);
-              const freshPlan = learnAutoWritePlan(fresh.nodes, fresh.clusters ?? []);
-              if (
-                fresh.resultsIssue !== undefined ||
-                (fresh.courseUid !== undefined && fresh.courseUid !== entry.courseUid) ||
-                freshStage !== nextStage ||
-                freshPlan.kind !== "ready" ||
-                freshPlan.stage !== nextStage
-              ) {
-                yield* clearWaitingAutoWrite(entry.courseUid);
+              const latestLimit = yield* findKnownTutorLimit(runtime.modelSelection, now);
+              if (latestLimit !== null) {
+                yield* setWaitingAutoWrite({
+                  courseUid: entry.courseUid,
+                  workspaceRoot: workspace.root,
+                  autoWrite: { limitUntil: latestLimit.limitUntil },
+                  retryAtMs: latestLimit.retryAtMs,
+                  epoch: effectiveEpoch,
+                  lifecycleEpoch: effectiveLifecycleEpoch,
+                  resultRev: effectiveResultRev,
+                });
                 return { _tag: "Stale" as const };
               }
               const busyNow = yield* isLearnCourseWriting(
@@ -1326,7 +1416,9 @@ const make = Effect.gen(function* () {
                   workspaceRoot: workspace.root,
                   autoWrite: "tutor-busy",
                   retryAtMs: null,
-                  epoch: expectedEpoch,
+                  epoch: effectiveEpoch,
+                  lifecycleEpoch: effectiveLifecycleEpoch,
+                  resultRev: effectiveResultRev,
                 });
                 return { _tag: "Stale" as const };
               }
@@ -1342,12 +1434,10 @@ const make = Effect.gen(function* () {
                   workspaceRoot: workspace.root,
                   autoWrite: "other-course",
                   retryAtMs: null,
-                  epoch: expectedEpoch,
+                  epoch: effectiveEpoch,
+                  lifecycleEpoch: effectiveLifecycleEpoch,
+                  resultRev: effectiveResultRev,
                 });
-                return { _tag: "Stale" as const };
-              }
-              if (yield* isDuplicateCourse(entry, workspace.root)) {
-                yield* clearWaitingAutoWrite(entry.courseUid);
                 return { _tag: "Stale" as const };
               }
             }
@@ -1372,11 +1462,15 @@ const make = Effect.gen(function* () {
                   }),
                 );
               }
-              if (options?.startedBy === "heurel" && found.writing !== undefined) {
+              if (
+                options?.startedBy === "heurel" &&
+                (found.writing !== undefined || found.suppressedAutoStage === nextStage)
+              ) {
                 return Effect.succeed({ next: entries, result: undefined });
               }
+              const { suppressedAutoStage: _clearedSuppression, ...withoutSuppression } = found;
               const nextEntry: LearnRegistryRepository.LearnRegistryEntry = {
-                ...found,
+                ...withoutSuppression,
                 projectId,
                 writing,
                 authoringThreadIds: [
@@ -1395,7 +1489,13 @@ const make = Effect.gen(function* () {
               return { _tag: "Stale" as const };
             }
             rememberThreadChapter(threadId, writing.slugs);
-            pendingAutoChecks.delete(entry.courseUid);
+            const currentPending = pendingAutoChecks.get(entry.courseUid);
+            if (
+              currentPending !== undefined &&
+              (options?.startedBy !== "heurel" || currentPending.resultRev <= effectiveResultRev)
+            ) {
+              pendingAutoChecks.delete(entry.courseUid);
+            }
             yield* clearWaitingAutoWrite(entry.courseUid);
             yield* publishUpsert(savedEntry);
             return { _tag: "Reserved" as const };
@@ -1423,19 +1523,29 @@ const make = Effect.gen(function* () {
             return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
           }
 
-          // Final canonical workspace & UID check immediately before handing off to the launcher;
-          // roll back the unused reservation on mismatch (R4 H6).
-          if (options?.startedBy === "heurel" && !(yield* verifyDiskCourseIdentity())) {
-            recentThreadChapters.delete(threadId);
-            yield* clearWritingInRegistry(
-              entry.courseUid,
-              (current) => current.writing?.threadId === threadId,
-              threadId,
-            ).pipe(
-              Effect.tap(() => Effect.sync(() => recentThreadChapters.delete(threadId))),
-              Effect.ignore,
-            );
-            return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
+          // Final canonical workspace, UID, deletion, lifecycle, and committed settings generation
+          // check immediately before handing off to the launcher; roll back on mismatch (R4 H6, R5 H2/H3).
+          if (options?.startedBy === "heurel") {
+            const diskOk = yield* verifyDiskCourseIdentity();
+            const postDiskState = serverSettings.readAutoWriteState();
+            const stillAuthorized =
+              diskOk &&
+              postDiskState.enabled &&
+              postDiskState.generation === effectiveEpoch &&
+              !isDeletingCourse(entry.courseUid) &&
+              effectiveLifecycleEpoch === getCourseLifecycleEpoch(entry.courseUid);
+            if (!stillAuthorized) {
+              recentThreadChapters.delete(threadId);
+              yield* clearWritingInRegistry(
+                entry.courseUid,
+                (current) => current.writing?.threadId === threadId,
+                threadId,
+              ).pipe(
+                Effect.tap(() => Effect.sync(() => recentThreadChapters.delete(threadId))),
+                Effect.ignore,
+              );
+              return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
+            }
           }
 
           const threadTitle =
@@ -1487,24 +1597,48 @@ const make = Effect.gen(function* () {
                 return { _tag: "Started", writing } as const;
               }
               recentThreadChapters.delete(threadId);
-              if (options?.startedBy === "heurel") {
-                // Keep orphan rollback while suppressing further automatic retries until a learner click (Case #31).
-                suppressedAutoStages.set(entry.courseUid, nextStage);
-              }
-              yield* clearWritingInRegistry(
-                entry.courseUid,
-                (current) => current.writing?.threadId === threadId,
-                threadId,
-              ).pipe(
-                Effect.tap(() => Effect.sync(() => recentThreadChapters.delete(threadId))),
-                Effect.catch((cause) =>
-                  Effect.logWarning("learn chapter writer could not roll back unlaunched record", {
-                    courseUid: entry.courseUid,
-                    threadId,
-                    cause,
-                  }),
-                ),
-              );
+              const rollbackAt = yield* nowIso;
+              yield* registry
+                .modify((entries) => {
+                  const found = entries.find((item) => item.courseUid === entry.courseUid);
+                  if (found === undefined || found.writing?.threadId !== threadId) {
+                    return Effect.succeed({ next: entries, result: undefined });
+                  }
+                  const { writing: _removedWriting, ...rest } = found;
+                  const updated: LearnRegistryRepository.LearnRegistryEntry = {
+                    ...rest,
+                    authoringThreadIds: found.authoringThreadIds.filter((id) => id !== threadId),
+                    // Keep orphan rollback while durably suppressing automatic retries until a learner click (Case #31, R5 M3).
+                    ...(options?.startedBy === "heurel" ? { suppressedAutoStage: nextStage } : {}),
+                    updatedAt: rollbackAt,
+                  };
+                  return Effect.succeed({
+                    next: entries.map((item) => (item === found ? updated : item)),
+                    result: updated,
+                  });
+                })
+                .pipe(
+                  Effect.tap((updated) =>
+                    updated === undefined
+                      ? Effect.void
+                      : publishRemoved(updated.courseUid, updated.workspaceRoot).pipe(
+                          Effect.andThen(
+                            options?.startedBy === "heurel" ? notifyAutoWriteChanged : Effect.void,
+                          ),
+                        ),
+                  ),
+                  Effect.tap(() => Effect.sync(() => recentThreadChapters.delete(threadId))),
+                  Effect.catch((cause) =>
+                    Effect.logWarning(
+                      "learn chapter writer could not roll back unlaunched record",
+                      {
+                        courseUid: entry.courseUid,
+                        threadId,
+                        cause,
+                      },
+                    ),
+                  ),
+                );
               if (Cause.hasInterruptsOnly(exit.cause)) return yield* Effect.interrupt;
               const error = Cause.findErrorOption(exit.cause);
               const errVal = Option.getOrUndefined(error);
@@ -1622,7 +1756,7 @@ const make = Effect.gen(function* () {
   const closeForArchiveLocked: LearnChapterWriter["Service"]["closeForArchiveLocked"] = Effect.fn(
     "LearnChapterWriter.closeForArchiveLocked",
   )(function* (courseUid) {
-    bumpCourseAutoEpoch(courseUid);
+    bumpCourseLifecycleEpoch(courseUid);
     pendingAutoChecks.delete(courseUid);
     yield* clearWaitingAutoWrite(courseUid);
     const entry = (yield* registry.list).find((item) => item.courseUid === courseUid);
@@ -1650,10 +1784,34 @@ const make = Effect.gen(function* () {
     yield* withCourseLock(courseUid)(closeForArchiveLocked(courseUid));
   });
 
+  const beginDelete: LearnChapterWriter["Service"]["beginDelete"] = Effect.fn(
+    "LearnChapterWriter.beginDelete",
+  )(function* (courseUid) {
+    // Signal deletion immediately so any in-flight `startInternal` holding `withCourseLock`
+    // aborts before reservation/launch, then wait on `withCourseLock` to drain it cleanly.
+    deletingCourseCount.set(courseUid, (deletingCourseCount.get(courseUid) ?? 0) + 1);
+    bumpCourseLifecycleEpoch(courseUid);
+    pendingAutoChecks.delete(courseUid);
+    yield* clearWaitingAutoWrite(courseUid);
+    yield* withCourseLock(courseUid)(
+      Effect.gen(function* () {
+        pendingAutoChecks.delete(courseUid);
+        yield* clearWaitingAutoWrite(courseUid);
+      }),
+    ).pipe(Effect.onInterrupt(() => endDelete(courseUid)));
+  });
+
+  const endDelete: LearnChapterWriter["Service"]["endDelete"] = (courseUid) =>
+    Effect.sync(() => {
+      const next = (deletingCourseCount.get(courseUid) ?? 0) - 1;
+      if (next <= 0) deletingCourseCount.delete(courseUid);
+      else deletingCourseCount.set(courseUid, next);
+    });
+
   const markClosedForDelete: LearnChapterWriter["Service"]["markClosedForDelete"] = Effect.fn(
     "LearnChapterWriter.markClosedForDelete",
   )(function* (courseUid) {
-    bumpCourseAutoEpoch(courseUid);
+    bumpCourseLifecycleEpoch(courseUid);
     pendingAutoChecks.delete(courseUid);
     yield* clearWaitingAutoWrite(courseUid);
     yield* withCourseLock(courseUid)(
@@ -1741,7 +1899,7 @@ const make = Effect.gen(function* () {
           if (
             thread?.limitRecovery?.autoResume === true &&
             isRevokedLearnAutoArm(
-              thread.limitRecovery.requestId,
+              thread.limitRecovery,
               settings,
               serverSettings.readAutoWriteState(),
             )
@@ -1834,8 +1992,8 @@ const make = Effect.gen(function* () {
     }
 
     // Mirror DelegateLaunches.reconcileQuota: only a full non-partial probe checked after a chat
-    // failure that affirmatively covers `selection.model`'s pool (not a sparse token tick or a
-    // report containing only windows for unrelated models/upstreams) can clear chat-derived holds.
+    // failure that affirmatively covers `selection.model`'s driver-specific usage pool (shared
+    // with `exhaustedUsageWindow` via `usageWindowAppliesToModel`) can clear chat-derived holds.
     const reportAffirmativelyCoversModel = (
       report: (typeof reports)[number],
       model: string,
@@ -1860,28 +2018,7 @@ const make = Effect.gen(function* () {
       if (reportLimits.unavailable !== undefined) return false;
       const windows = planUsageWindows(report.driver, reportLimits.windows);
       if (windows.length === 0) return false;
-      return windows.some((window) => {
-        if (!windowLimitsModel(window, model)) return false;
-        if (window.modelIds !== undefined && !window.modelIds.includes(model)) return false;
-        if (
-          window.providerIds !== undefined &&
-          !window.providerIds.includes(upstream ?? model.split("/")[0] ?? "")
-        ) {
-          return false;
-        }
-        // OpenCode routes `provider/model` names to separate upstream credentials; an unscoped
-        // console window only covers `opencode/*` or unprefixed models, not another upstream.
-        if (
-          report.driver === "opencode" &&
-          upstream !== undefined &&
-          upstream !== "opencode" &&
-          window.modelIds === undefined &&
-          window.providerIds === undefined
-        ) {
-          return false;
-        }
-        return true;
-      });
+      return windows.some((window) => usageWindowAppliesToModel(report, window, model));
     };
 
     let confirmedProbeAtMs = Number.NEGATIVE_INFINITY;
@@ -1937,9 +2074,7 @@ const make = Effect.gen(function* () {
           );
           if (
             candidateExhausted !== undefined &&
-            (!windowLimitsModel(candidateExhausted, selection.model) ||
-              (candidateExhausted.modelIds !== undefined &&
-                !candidateExhausted.modelIds.includes(selection.model)))
+            !usageWindowAppliesToModel(confirmedProbeReport, candidateExhausted, selection.model)
           ) {
             continue;
           }
@@ -1958,19 +2093,27 @@ const make = Effect.gen(function* () {
 
   /**
    * Defers a course whose Git save is in flight without holding `autoWriteGate` so unrelated
-   * courses can evaluate and launch immediately. Keyed by `(epoch, courseEpoch, courseUid)` so an
-   * expired waiter from an earlier enabled period or before archive/delete never suppresses or
-   * revives work, and preserves any newer result's 5-second debounce deadline.
+   * courses can evaluate and launch immediately. Keyed by `(epoch, lifecycleEpoch, courseUid)` so
+   * an expired waiter from an earlier enabled period or before archive/delete never suppresses or
+   * revives work, and preserves any newer result's revision and 5-second debounce deadline.
    */
   const deferPendingSave = Effect.fnUntraced(function* (
     courseUid: string,
     workspaceRoot: string,
     epoch: number,
+    lifecycleEpoch: number,
+    resultRev: number,
   ) {
     const initialState = serverSettings.readAutoWriteState();
-    if (!initialState.enabled || epoch !== initialState.generation) return;
-    const courseEpoch = getCourseAutoEpoch(courseUid);
-    const waiterKey = `${epoch}\u0000${courseEpoch}\u0000${courseUid}`;
+    if (
+      !initialState.enabled ||
+      epoch !== initialState.generation ||
+      lifecycleEpoch !== getCourseLifecycleEpoch(courseUid) ||
+      isDeletingCourse(courseUid)
+    ) {
+      return;
+    }
+    const waiterKey = `${epoch}\u0000${lifecycleEpoch}\u0000${courseUid}`;
     if (pendingSaveWaiters.has(waiterKey)) return;
     pendingSaveWaiters.add(waiterKey);
     yield* FiberSet.run(background)(
@@ -1985,18 +2128,34 @@ const make = Effect.gen(function* () {
                     !settings.autoWriteNextChapter ||
                     !latestState.enabled ||
                     epoch !== latestState.generation ||
-                    courseEpoch !== getCourseAutoEpoch(courseUid)
+                    lifecycleEpoch !== getCourseLifecycleEpoch(courseUid) ||
+                    isDeletingCourse(courseUid)
                   ) {
                     return;
                   }
                   const existing = pendingAutoChecks.get(courseUid);
+                  if (
+                    existing !== undefined &&
+                    existing.epoch === epoch &&
+                    existing.lifecycleEpoch === lifecycleEpoch &&
+                    existing.resultRev > resultRev
+                  ) {
+                    yield* autoWriteDue.invalidate;
+                    return;
+                  }
                   const dueAtMs =
-                    existing !== undefined && existing.epoch === epoch ? existing.dueAtMs : 0;
+                    existing !== undefined &&
+                    existing.epoch === epoch &&
+                    existing.lifecycleEpoch === lifecycleEpoch
+                      ? existing.dueAtMs
+                      : 0;
                   pendingAutoChecks.set(courseUid, {
                     courseUid,
                     workspaceRoot,
                     dueAtMs,
                     epoch,
+                    lifecycleEpoch,
+                    resultRev,
                   });
                   yield* autoWriteDue.invalidate;
                 }),
@@ -2030,10 +2189,21 @@ const make = Effect.gen(function* () {
     workspaceRoot: string,
     expectedCourseUid: string,
     epoch: number,
+    lifecycleEpoch: number,
+    resultRev: number,
   ) {
     const entryState = serverSettings.readAutoWriteState();
-    if (!entryState.enabled || epoch !== entryState.generation) {
+    const entryNowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    if (
+      !entryState.enabled ||
+      epoch !== entryState.generation ||
+      lifecycleEpoch !== getCourseLifecycleEpoch(expectedCourseUid) ||
+      isDeletingCourse(expectedCourseUid)
+    ) {
       yield* clearWaitingAutoWrite(expectedCourseUid);
+      return;
+    }
+    if (hasNewerPendingDebounce(expectedCourseUid, resultRev, entryNowMs)) {
       return;
     }
     const resolved = yield* overlay.resolveWorkspace(workspaceRoot).pipe(Effect.option);
@@ -2059,7 +2229,9 @@ const make = Effect.gen(function* () {
     if (
       initialSettings?.autoWriteNextChapter !== true ||
       !preGateState.enabled ||
-      epoch !== preGateState.generation
+      epoch !== preGateState.generation ||
+      lifecycleEpoch !== getCourseLifecycleEpoch(courseUid) ||
+      isDeletingCourse(courseUid)
     ) {
       yield* clearWaitingAutoWrite(courseUid);
       return;
@@ -2067,7 +2239,7 @@ const make = Effect.gen(function* () {
 
     // Never block `autoWriteGate` on one course's pending Git save.
     if (yield* history.hasPendingSave(root)) {
-      yield* deferPendingSave(courseUid, root, epoch);
+      yield* deferPendingSave(courseUid, root, epoch, lifecycleEpoch, resultRev);
       return;
     }
 
@@ -2081,7 +2253,9 @@ const make = Effect.gen(function* () {
         if (
           settings?.autoWriteNextChapter !== true ||
           !gateState.enabled ||
-          epoch !== gateState.generation
+          epoch !== gateState.generation ||
+          lifecycleEpoch !== getCourseLifecycleEpoch(courseUid) ||
+          isDeletingCourse(courseUid)
         ) {
           yield* clearWaitingAutoWrite(courseUid);
           return;
@@ -2089,8 +2263,18 @@ const make = Effect.gen(function* () {
         const decision = yield* withCourseLock(courseUid)(
           Effect.gen(function* () {
             const lockState = serverSettings.readAutoWriteState();
-            if (!lockState.enabled || epoch !== lockState.generation) {
+            const lockNow = yield* DateTime.now;
+            const lockNowMs = DateTime.toEpochMillis(lockNow);
+            if (
+              !lockState.enabled ||
+              epoch !== lockState.generation ||
+              lifecycleEpoch !== getCourseLifecycleEpoch(courseUid) ||
+              isDeletingCourse(courseUid)
+            ) {
               yield* clearWaitingAutoWrite(courseUid);
+              return null;
+            }
+            if (hasNewerPendingDebounce(courseUid, resultRev, lockNowMs)) {
               return null;
             }
             if (yield* history.hasPendingSave(root)) {
@@ -2114,7 +2298,7 @@ const make = Effect.gen(function* () {
 
             // Preconditions 2 & 3: next stage is an unbegun chapter, newest written chapter >= half + practice.
             const plan = learnAutoWritePlan(tree.nodes, tree.clusters ?? []);
-            if (plan.kind !== "ready" || suppressedAutoStages.get(courseUid) === plan.stage) {
+            if (plan.kind !== "ready") {
               yield* clearWaitingAutoWrite(courseUid);
               return null;
             }
@@ -2137,7 +2321,11 @@ const make = Effect.gen(function* () {
               return null;
             }
             const entry = entryOption.value;
-            if (entry.archivedAt !== undefined || (yield* isDuplicateCourse(entry, root))) {
+            if (
+              entry.archivedAt !== undefined ||
+              entry.suppressedAutoStage === plan.stage ||
+              (yield* isDuplicateCourse(entry, root))
+            ) {
               yield* clearWaitingAutoWrite(courseUid);
               return null;
             }
@@ -2170,6 +2358,8 @@ const make = Effect.gen(function* () {
                 autoWrite: "tutor-busy",
                 retryAtMs: null,
                 epoch,
+                lifecycleEpoch,
+                resultRev,
               });
               return null;
             }
@@ -2188,6 +2378,8 @@ const make = Effect.gen(function* () {
                 autoWrite: "other-course",
                 retryAtMs: null,
                 epoch,
+                lifecycleEpoch,
+                resultRev,
               });
               return null;
             }
@@ -2198,8 +2390,7 @@ const make = Effect.gen(function* () {
               yield* clearWaitingAutoWrite(courseUid);
               return null;
             }
-            const now = yield* DateTime.now;
-            const knownLimit = yield* findKnownTutorLimit(runtime.modelSelection, now);
+            const knownLimit = yield* findKnownTutorLimit(runtime.modelSelection, lockNow);
             if (knownLimit !== null) {
               yield* setWaitingAutoWrite({
                 courseUid,
@@ -2207,6 +2398,8 @@ const make = Effect.gen(function* () {
                 autoWrite: { limitUntil: knownLimit.limitUntil },
                 retryAtMs: knownLimit.retryAtMs,
                 epoch,
+                lifecycleEpoch,
+                resultRev,
               });
               return null;
             }
@@ -2225,7 +2418,13 @@ const make = Effect.gen(function* () {
         // yields the gate immediately instead of blocking unrelated courses.
         const outcome = yield* startInternal(
           { workspaceRoot: root, courseUid, stage: decision.stage },
-          { startedBy: "heurel", autoWriteEpoch: epoch, deferOnPendingSave: true },
+          {
+            startedBy: "heurel",
+            autoWriteEpoch: epoch,
+            lifecycleEpoch,
+            resultRev,
+            deferOnPendingSave: true,
+          },
         ).pipe(
           Effect.catchTags({
             LearnChapterWriteConflictError: (error) =>
@@ -2236,6 +2435,8 @@ const make = Effect.gen(function* () {
                     autoWrite: "tutor-busy",
                     retryAtMs: null,
                     epoch,
+                    lifecycleEpoch,
+                    resultRev,
                   }).pipe(Effect.as(undefined))
                 : clearWaitingAutoWrite(courseUid).pipe(Effect.as(undefined)),
           }),
@@ -2254,7 +2455,7 @@ const make = Effect.gen(function* () {
     );
 
     if (shouldDeferSave) {
-      yield* deferPendingSave(courseUid, root, epoch);
+      yield* deferPendingSave(courseUid, root, epoch, lifecycleEpoch, resultRev);
     }
   });
 
@@ -2267,15 +2468,20 @@ const make = Effect.gen(function* () {
         if (
           !event.autoWriteEligible ||
           !state.enabled ||
-          event.autoWriteGeneration !== state.generation
+          event.autoWriteGeneration !== state.generation ||
+          isDeletingCourse(event.courseUid)
         ) {
           return;
         }
+        const lifecycleEpoch = getCourseLifecycleEpoch(event.courseUid);
+        const resultRev = nextCourseResultRev(event.courseUid);
         pendingAutoChecks.set(event.courseUid, {
           courseUid: event.courseUid,
           workspaceRoot: event.workspaceRoot,
           dueAtMs: event.savedAtMs + AUTO_WRITE_DEBOUNCE_MS,
           epoch: event.autoWriteGeneration,
+          lifecycleEpoch,
+          resultRev,
         });
         yield* autoWriteDue.invalidate;
       }),
@@ -2316,14 +2522,11 @@ const make = Effect.gen(function* () {
             .findThread(writing.threadId)
             .pipe(Effect.orElseSucceed(() => null));
           if (thread === null || thread.limitRecovery?.autoResume !== true) return;
-          const autoArm = parseLearnAutoArmRequestId(thread.limitRecovery.requestId);
-          // Preserve an explicit learner re-enablement (no `learn-auto-arm:` prefix).
+          const autoArm = readLearnAutoArm(thread.limitRecovery);
+          // Preserve an explicit learner re-enablement (no `learnAutoArm` ownership).
           if (autoArm === null) return;
-          const currentState = serverSettings.readAutoWriteState();
           const armedBeforeRevocation =
-            autoArm.bootId === undefined ||
-            autoArm.bootId !== currentState.bootId ||
-            (autoArm.generation !== undefined && autoArm.generation < revokedGeneration);
+            autoArm.generation === undefined || autoArm.generation < revokedGeneration;
           if (latestSettings?.autoWriteNextChapter === true && !armedBeforeRevocation) {
             return;
           }
@@ -2424,11 +2627,17 @@ const make = Effect.gen(function* () {
         readonly workspaceRoot: string;
         readonly courseUid: string;
         readonly epoch: number;
+        readonly lifecycleEpoch: number;
+        readonly resultRev: number;
       }> = [];
       const seenUids = new Set<string>();
 
       for (const [courseUid, item] of pendingAutoChecks) {
-        if (item.epoch !== currentState.generation) {
+        if (
+          item.epoch !== currentState.generation ||
+          item.lifecycleEpoch !== getCourseLifecycleEpoch(courseUid) ||
+          isDeletingCourse(courseUid)
+        ) {
           pendingAutoChecks.delete(courseUid);
           continue;
         }
@@ -2440,13 +2649,21 @@ const make = Effect.gen(function* () {
               workspaceRoot: item.workspaceRoot,
               courseUid: item.courseUid,
               epoch: item.epoch,
+              lifecycleEpoch: item.lifecycleEpoch,
+              resultRev: item.resultRev,
             });
           }
         }
       }
 
       for (const waiting of waitingAutoWrite.values()) {
-        if (waiting.epoch !== currentState.generation) continue;
+        if (
+          waiting.epoch !== currentState.generation ||
+          waiting.lifecycleEpoch !== getCourseLifecycleEpoch(waiting.courseUid) ||
+          isDeletingCourse(waiting.courseUid)
+        ) {
+          continue;
+        }
         if (seenUids.has(waiting.courseUid)) continue;
         // Respect a newer qualifying result's unexpired 5-second debounce window (R4 M4).
         if (pendingAutoChecks.has(waiting.courseUid)) continue;
@@ -2464,11 +2681,19 @@ const make = Effect.gen(function* () {
           workspaceRoot: waiting.workspaceRoot,
           courseUid: waiting.courseUid,
           epoch: waiting.epoch,
+          lifecycleEpoch: waiting.lifecycleEpoch,
+          resultRev: waiting.resultRev,
         });
       }
 
       for (const item of toCheck) {
-        yield* evaluateAutoWriteForWorkspace(item.workspaceRoot, item.courseUid, item.epoch);
+        yield* evaluateAutoWriteForWorkspace(
+          item.workspaceRoot,
+          item.courseUid,
+          item.epoch,
+          item.lifecycleEpoch,
+          item.resultRev,
+        );
       }
 
       if (sweepChangeVersion !== startChangeVersion) {
@@ -2543,8 +2768,7 @@ const make = Effect.gen(function* () {
   const notifyCourseRemoved: LearnChapterWriter["Service"]["notifyCourseRemoved"] = Effect.fn(
     "LearnChapterWriter.notifyCourseRemoved",
   )(function* (courseUid, workspaceRoot) {
-    bumpCourseAutoEpoch(courseUid);
-    suppressedAutoStages.delete(courseUid);
+    bumpCourseLifecycleEpoch(courseUid);
     pendingAutoChecks.delete(courseUid);
     yield* clearWaitingAutoWrite(courseUid);
     yield* publishRemoved(courseUid, workspaceRoot);
@@ -2562,6 +2786,8 @@ const make = Effect.gen(function* () {
     finishMovedCourse,
     closeForArchive,
     closeForArchiveLocked,
+    beginDelete,
+    endDelete,
     markClosedForDelete,
     notifyCourseRemoved,
     sweepAutoWrite,

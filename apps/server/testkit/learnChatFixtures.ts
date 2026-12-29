@@ -35,6 +35,7 @@ interface FakeChat {
     readonly resetAt: string;
     readonly autoResume: boolean;
     readonly snooze?: boolean | undefined;
+    readonly learnAutoArm?: { readonly generation: number } | undefined;
     readonly requestId?: string | undefined;
   } | null;
   isDeleted: boolean;
@@ -126,18 +127,29 @@ export const makeLearnChatFixtures = () => {
         case "thread.metadata.update":
           if (command.closeCourseCreation) target.isClosed = true;
           if (command.limitRecovery !== undefined) {
-            target.limitRecovery =
-              command.limitRecovery === null
-                ? null
-                : {
-                    runId: command.limitRecovery.runId,
-                    resetAt: command.limitRecovery.resetAt,
-                    autoResume: command.limitRecovery.autoResume ?? false,
-                    ...(command.limitRecovery.snooze === undefined
-                      ? {}
-                      : { snooze: command.limitRecovery.snooze }),
-                    requestId: command.commandId,
-                  };
+            if (command.limitRecovery === null) {
+              target.limitRecovery = null;
+            } else {
+              const previousRecovery =
+                target.limitRecovery?.runId === command.limitRecovery.runId &&
+                target.limitRecovery?.resetAt === command.limitRecovery.resetAt
+                  ? target.limitRecovery
+                  : null;
+              const learnAutoArm =
+                command.limitRecovery.autoResume === undefined
+                  ? previousRecovery?.learnAutoArm
+                  : command.limitRecovery.learnAutoArm;
+              const snooze = command.limitRecovery.snooze ?? previousRecovery?.snooze;
+              target.limitRecovery = {
+                runId: command.limitRecovery.runId,
+                resetAt: command.limitRecovery.resetAt,
+                autoResume:
+                  command.limitRecovery.autoResume ?? previousRecovery?.autoResume ?? false,
+                ...(snooze === undefined ? {} : { snooze }),
+                ...(learnAutoArm === undefined ? {} : { learnAutoArm }),
+                requestId: command.commandId,
+              };
+            }
           }
           return;
         case "thread.stop":

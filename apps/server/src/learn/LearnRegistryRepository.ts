@@ -30,6 +30,8 @@ export const LearnRegistryEntry = Schema.Struct({
   forkedFrom: Schema.optional(LearnCourseUid),
   archivedAt: Schema.optional(IsoDateTime),
   writing: Schema.optional(LearnChapterWriting),
+  /** Stage suppressed from automatic retries after a pre-chat automatic launch failure (Case #31). */
+  suppressedAutoStage: Schema.optional(Schema.String),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });

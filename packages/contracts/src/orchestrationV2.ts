@@ -521,12 +521,20 @@ export const OrchestrationV2ProviderCapabilities = Schema.Struct({
 });
 export type OrchestrationV2ProviderCapabilities = typeof OrchestrationV2ProviderCapabilities.Type;
 
+export const OrchestrationV2LearnAutoArm = Schema.Struct({
+  /** Monotonic `autoWriteNextChapterGeneration` active when Learn automatically armed this run. */
+  generation: NonNegativeInt,
+});
+export type OrchestrationV2LearnAutoArm = typeof OrchestrationV2LearnAutoArm.Type;
+
 export const OrchestrationV2LimitRecovery = Schema.Struct({
   requestId: Schema.optional(CommandId),
   runId: RunId,
   resetAt: IsoDateTime,
   autoResume: Schema.Boolean,
   snooze: Schema.optional(Schema.Boolean),
+  /** Persisted automatic Learn recovery ownership; preserved across snooze-only updates and delivery rotations. */
+  learnAutoArm: Schema.optional(OrchestrationV2LearnAutoArm),
 });
 export type OrchestrationV2LimitRecovery = typeof OrchestrationV2LimitRecovery.Type;
 
@@ -535,6 +543,7 @@ export const OrchestrationV2LimitRecoveryUpdate = Schema.Struct({
   resetAt: IsoDateTime,
   autoResume: Schema.optional(Schema.Boolean),
   snooze: Schema.optional(Schema.Boolean),
+  learnAutoArm: Schema.optional(OrchestrationV2LearnAutoArm),
 }).check(
   Schema.makeFilter(
     (update) =>

@@ -4,7 +4,7 @@ import * as NodeFS from "node:fs";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { CommandId, ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
+import { CommandId, ProjectId, RunId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import type { OrchestrationV2DomainEvent } from "@heurel/contracts/orchestrationV2";
 import type { Project } from "@heurel/contracts/project";
@@ -32,6 +32,7 @@ import * as PublicPage from "../net/PublicPage.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import {
   isRevokedLearnAutoArm,
   makeLearnAutoArmCommandId,
@@ -2979,51 +2980,54 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
   );
 
   it.effect(
-    "enforces synchronous OFF/ON generation, revokes learn-auto-arm on switch-off/startup, blocks mid-flight archive/tutor-busy, respects unrelated-model probes, pre-chat suppression, debounce, and archive key cleanup (R4 H2–H5, M2, M4, M5, L1)",
+    "enforces synchronous OFF/ON generation, durable learnAutoArm revocation, mid-flight tutor-busy, unrelated-model probes, pre-chat suppression, and archive cleanup (R4 H2/H5/M2/M5/L1)",
     () =>
       withBaseDir((baseDir) =>
         Effect.gen(function* () {
-          // R4 H3: verify `isRevokedLearnAutoArm` matrix (OFF, rapid OFF/ON, global exception,
-          // explicit learner arm, and cross-boot restart).
+          // R4 H3 + R5 H1: verify `isRevokedLearnAutoArm` matrix with structured `learnAutoArm`
+          // ownership (survives snooze-only requestId replacement and restarts).
           const armCmd = makeLearnAutoArmCommandId({
-            bootId: "boot-a",
             generation: 0,
             threadId: "t1",
             runId: "r1",
           });
+          const structuredArm = {
+            requestId: "snooze-only-cmd-from-ui",
+            learnAutoArm: { generation: 0 },
+          };
           expect(
             isRevokedLearnAutoArm(
-              armCmd,
+              structuredArm,
               { autoWriteNextChapter: false, autoResumeLimitedThreads: false },
-              { enabled: false, generation: 1, bootId: "boot-a" },
+              { enabled: false, generation: 1 },
             ),
           ).toBe(true);
           expect(
             isRevokedLearnAutoArm(
-              armCmd,
+              structuredArm,
               { autoWriteNextChapter: true, autoResumeLimitedThreads: false },
-              { enabled: true, generation: 1, bootId: "boot-a" },
+              { enabled: true, generation: 1 },
             ),
           ).toBe(true);
           expect(
             isRevokedLearnAutoArm(
-              armCmd,
+              structuredArm,
               { autoWriteNextChapter: false, autoResumeLimitedThreads: true },
-              { enabled: false, generation: 1, bootId: "boot-a" },
+              { enabled: false, generation: 1 },
             ),
           ).toBe(false);
           expect(
             isRevokedLearnAutoArm(
-              "learner-explicit-arm",
+              { requestId: "learner-explicit-arm" },
               { autoWriteNextChapter: false, autoResumeLimitedThreads: false },
-              { enabled: false, generation: 1, bootId: "boot-a" },
+              { enabled: false, generation: 1 },
             ),
           ).toBe(false);
           expect(
             isRevokedLearnAutoArm(
-              armCmd,
+              { requestId: armCmd, learnAutoArm: { generation: 0 } },
               { autoWriteNextChapter: true, autoResumeLimitedThreads: false },
-              { enabled: true, generation: 0, bootId: "boot-b" },
+              { enabled: true, generation: 0 },
             ),
           ).toBe(false);
 
@@ -3328,6 +3332,347 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             expect(started._tag).toBe("Started");
             expect(launchAttempts).toBe(2);
           }).pipe(Effect.provide(failLaunchHarness.layer));
+        }),
+      ),
+  );
+
+  it.effect(
+    "preserves learnAutoArm through snooze-only updates, blocks launch under deletion guard or newly known limit, respects Antigravity pool boundaries, isolates mid-sweep revisions/archive, and persists pre-chat failure suppression across restart (R5 H1–H3, M1–M3, L1)",
+    () =>
+      withBaseDir((baseDir) =>
+        Effect.gen(function* () {
+          // R5 H1: snooze-only update preserves `learnAutoArm` ownership so switch-off still disarms.
+          const snoozeBase = `${baseDir}/snooze-own`;
+          const rootSnooze = `${snoozeBase}/courses/snooze-own`;
+          writeThreeChapterCourse(rootSnooze, {
+            courseUid: "uid-snooze-own",
+            courseId: "snooze-own",
+          });
+          const snoozeHarness = makeHarness(snoozeBase, { autoWriteNextChapter: true });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            const settings = yield* ServerSettings.ServerSettingsService;
+            const threads = yield* ThreadManagementService.ThreadManagementService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+
+            yield* learn.markRead({ workspaceRoot: rootSnooze, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootSnooze,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(snoozeHarness.launches).toHaveLength(1);
+            const threadId = snoozeHarness.launches[0]!.threadId;
+            const resetAt = "2026-12-28T15:00:00.000Z";
+            snoozeHarness.chats.endRun(threadId, "failed", {
+              class: "usage_limit",
+              message: "Limit reached",
+              resetAt,
+            });
+            yield* writer.follow(threadId);
+            expect(snoozeHarness.chats.chat(threadId).limitRecovery?.autoResume).toBe(true);
+            expect(snoozeHarness.chats.chat(threadId).limitRecovery?.learnAutoArm).toEqual({
+              generation: 0,
+            });
+
+            // Learner chooses "Snooze until reset" (omits `autoResume`, replaces `requestId`).
+            yield* threads.dispatch({
+              type: "thread.metadata.update",
+              commandId: CommandId.make("ui-snooze-only-click"),
+              threadId,
+              limitRecovery: {
+                runId: RunId.make(snoozeHarness.chats.chat(threadId).limitRecovery!.runId),
+                resetAt,
+                snooze: true,
+              },
+            });
+            expect(snoozeHarness.chats.chat(threadId).limitRecovery?.autoResume).toBe(true);
+            expect(snoozeHarness.chats.chat(threadId).limitRecovery?.learnAutoArm).toEqual({
+              generation: 0,
+            });
+
+            // Turning automatic chapters OFF must STILL disarm it despite the snooze-only update!
+            yield* settings.updateSettings({ autoWriteNextChapter: false });
+            yield* Effect.yieldNow;
+            expect(snoozeHarness.chats.chat(threadId).limitRecovery?.autoResume).toBe(false);
+          }).pipe(Effect.provide(snoozeHarness.layer));
+
+          // R5 H2: deletion guard (`beginDelete`) cancels pending automatic work and blocks launch.
+          const delBase = `${baseDir}/del-guard`;
+          const rootDel = `${delBase}/courses/del-guard`;
+          writeThreeChapterCourse(rootDel, { courseUid: "uid-del-guard", courseId: "del-guard" });
+          const delHarness = makeHarness(delBase, { autoWriteNextChapter: true });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+
+            yield* learn.markRead({ workspaceRoot: rootDel, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootDel,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* writer.beginDelete("uid-del-guard");
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(delHarness.launches).toHaveLength(0);
+            yield* writer.endDelete("uid-del-guard");
+          }).pipe(Effect.provide(delHarness.layer));
+
+          // R5 H3: newly known usage limit arriving mid-`startInternal` aborts reservation.
+          const limitRaceBase = `${baseDir}/limit-race`;
+          const rootLimitRace = `${limitRaceBase}/courses/limit-race`;
+          writeThreeChapterCourse(rootLimitRace, {
+            courseUid: "uid-limit-race",
+            courseId: "limit-race",
+          });
+          const limitEntered = yield* Deferred.make<void>();
+          const limitRelease = yield* Deferred.make<void>();
+          let limitPicks = 0;
+          const limitRaceHarness = makeHarness(limitRaceBase, {
+            autoWriteNextChapter: true,
+            beforeGetInstance: () =>
+              Effect.gen(function* () {
+                limitPicks += 1;
+                if (limitPicks === 3) {
+                  yield* Deferred.succeed(limitEntered, undefined);
+                  yield* Deferred.await(limitRelease);
+                }
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+
+            yield* learn.markRead({ workspaceRoot: rootLimitRace, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootLimitRace,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            const sweepFiber = yield* writer.sweepAutoWrite.pipe(Effect.forkChild);
+            yield* Deferred.await(limitEntered);
+            // Another chat on the same tutor hits a usage limit BEFORE reservation commits.
+            limitRaceHarness.chats.add(ThreadId.make("mid-limit-chat"), {
+              projectId: ProjectId.make("proj-other"),
+              modelSelection: defaultModel,
+            });
+            limitRaceHarness.chats.endRun(ThreadId.make("mid-limit-chat"), "failed", {
+              class: "usage_limit",
+              message: "Limit reached",
+              resetAt: "2026-12-28T15:00:00.000Z",
+            });
+            yield* Deferred.succeed(limitRelease, undefined);
+            yield* Fiber.join(sweepFiber);
+            expect(limitRaceHarness.launches).toHaveLength(0);
+          }).pipe(Effect.provide(limitRaceHarness.layer));
+
+          // R5 M1: Antigravity Claude model + healthy `gemini-5h` window does NOT clear Claude hold.
+          const agyBase = `${baseDir}/agy-pool`;
+          const rootAgy = `${agyBase}/courses/agy-pool`;
+          writeThreeChapterCourse(rootAgy, { courseUid: "uid-agy-pool", courseId: "agy-pool" });
+          const agyClaudeModel: ModelSelection = {
+            instanceId: ProviderInstanceId.make("antigravity"),
+            model: "claude-sonnet-4-6",
+          };
+          const agyHarness = makeHarness(agyBase, {
+            autoWriteNextChapter: true,
+            defaultModelSelection: agyClaudeModel,
+            agents: [
+              {
+                instanceId: "antigravity",
+                driver: "antigravity",
+                models: ["claude-sonnet-4-6", "gemini-4-neon"],
+                usageLimits: {
+                  checkedAt: "2026-12-28T10:00:05.000Z",
+                  windows: [
+                    {
+                      id: "gemini-5h",
+                      kind: "session",
+                      label: "Gemini 5-hour",
+                      usedPercent: 10,
+                      resetsAt: "2026-12-28T15:00:00.000Z",
+                    },
+                  ],
+                },
+              },
+            ],
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T09:30:00.000Z"));
+            yield* Effect.yieldNow;
+            agyHarness.chats.add(ThreadId.make("agy-claude-limited"), {
+              projectId: ProjectId.make("proj-agy"),
+              modelSelection: agyClaudeModel,
+            });
+            agyHarness.chats.endRun(ThreadId.make("agy-claude-limited"), "failed", {
+              class: "usage_limit",
+              message: "Claude pool exhausted",
+              resetAt: "2026-12-28T15:00:00.000Z",
+            });
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* learn.markRead({ workspaceRoot: rootAgy, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootAgy,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(agyHarness.launches).toHaveLength(0);
+          }).pipe(Effect.provide(agyHarness.layer));
+
+          // R5 M2: Already-selected Course B in `toCheck` respects a newer 5-second debounce AND
+          // aborts if archived mid-sweep while Course A is blocked.
+          const midSweepBase = `${baseDir}/mid-sweep`;
+          const rootSweepA = `${midSweepBase}/courses/sweep-a`;
+          const rootSweepB = `${midSweepBase}/courses/sweep-b`;
+          const rootSweepC = `${midSweepBase}/courses/sweep-c`;
+          writeThreeChapterCourse(rootSweepA, { courseUid: "uid-sweep-a", courseId: "sweep-a" });
+          writeThreeChapterCourse(rootSweepB, { courseUid: "uid-sweep-b", courseId: "sweep-b" });
+          writeThreeChapterCourse(rootSweepC, { courseUid: "uid-sweep-c", courseId: "sweep-c" });
+          const sweepEntered = yield* Deferred.make<void>();
+          const sweepRelease = yield* Deferred.make<void>();
+          let sweepPicks = 0;
+          const midSweepHarness = makeHarness(midSweepBase, {
+            autoWriteNextChapter: true,
+            beforeGetInstance: () =>
+              Effect.gen(function* () {
+                sweepPicks += 1;
+                if (sweepPicks === 3) {
+                  yield* Deferred.succeed(sweepEntered, undefined);
+                  yield* Deferred.await(sweepRelease);
+                }
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+
+            for (const root of [rootSweepA, rootSweepB, rootSweepC]) {
+              yield* learn.markRead({ workspaceRoot: root, nodeSlug: "v1" });
+              yield* learn.recordExternalCheck({
+                workspaceRoot: root,
+                nodeSlug: "v3",
+                passed: true,
+                summary: "Passed",
+                verifier: "quiz",
+                score: 1,
+              });
+            }
+            yield* TestClock.adjust("6 seconds");
+            const sweepFiber = yield* writer.sweepAutoWrite.pipe(Effect.forkChild);
+            yield* Deferred.await(sweepEntered);
+
+            // While A is mid-evaluation (and B + C are already in `toCheck`):
+            // - Save a new result in B (resets B's 5s debounce to T+5s)
+            // - Archive C (bumps C's lifecycleEpoch)
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootSweepB,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Newer save",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* writer.closeForArchive("uid-sweep-c");
+            // Cancel A mid-flight via `beginDelete` (forked while A holds course lock) so A aborts
+            // cleanly and B/C aren't blocked by other-course.
+            const deleteAFiber = yield* writer.beginDelete("uid-sweep-a").pipe(Effect.forkChild);
+            yield* Effect.yieldNow;
+            yield* Deferred.succeed(sweepRelease, undefined);
+            yield* Fiber.join(deleteAFiber);
+            yield* Fiber.join(sweepFiber);
+            // Neither B (newer 5s debounce) nor C (archived mid-sweep) may launch yet!
+            expect(midSweepHarness.launches).toHaveLength(0);
+            // After B's newer 5s debounce elapses, ONLY B launches (never C)!
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(midSweepHarness.launches).toHaveLength(1);
+            expect(midSweepHarness.launches[0]!.message).toContain("Course sweep-b");
+          }).pipe(Effect.provide(midSweepHarness.layer));
+
+          // R5 M3: Pre-chat automatic launch failure persists `suppressedAutoStage` in registry and
+          // still suppresses retries after a simulated server restart!
+          const persistFailBase = `${baseDir}/persist-fail`;
+          const rootPersistFail = `${persistFailBase}/courses/persist-fail`;
+          writeThreeChapterCourse(rootPersistFail, {
+            courseUid: "uid-persist-fail",
+            courseId: "persist-fail",
+          });
+          const boot1Harness = makeHarness(persistFailBase, {
+            autoWriteNextChapter: true,
+            onLaunch: () =>
+              new LearnStorageError({
+                operation: "write",
+                path: rootPersistFail,
+                cause: "pre-chat failure on boot 1",
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+            yield* learn.markRead({ workspaceRoot: rootPersistFail, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootPersistFail,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(boot1Harness.launches).toHaveLength(0);
+          }).pipe(Effect.provide(boot1Harness.layer));
+
+          // Simulated server restart: fresh `LearnChapterWriter` layer on the same persisted state!
+          const boot2Harness = makeHarness(persistFailBase, { autoWriteNextChapter: true });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:05:00.000Z"));
+            yield* Effect.yieldNow;
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootPersistFail,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed after restart",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            // Durable `suppressedAutoStage` in registry still prevents automatic retry after restart!
+            expect(boot2Harness.launches).toHaveLength(0);
+          }).pipe(Effect.provide(boot2Harness.layer));
         }),
       ),
   );

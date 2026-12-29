@@ -6617,16 +6617,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             thread.limitRecovery?.resetAt === command.limitRecovery?.resetAt
               ? thread.limitRecovery
               : null;
+          const nextLearnAutoArm =
+            command.limitRecovery === undefined || command.limitRecovery === null
+              ? undefined
+              : command.limitRecovery.autoResume === undefined
+                ? previousRecovery?.learnAutoArm
+                : command.limitRecovery.learnAutoArm;
           const limitRecovery =
             command.limitRecovery === undefined
               ? thread.limitRecovery
               : command.limitRecovery === null
                 ? null
                 : {
-                    ...command.limitRecovery,
+                    runId: command.limitRecovery.runId,
+                    resetAt: command.limitRecovery.resetAt,
                     autoResume:
                       command.limitRecovery.autoResume ?? previousRecovery?.autoResume ?? false,
                     snooze: command.limitRecovery.snooze ?? previousRecovery?.snooze ?? false,
+                    ...(nextLearnAutoArm === undefined ? {} : { learnAutoArm: nextLearnAutoArm }),
                     requestId: command.commandId,
                   };
           return {
@@ -9121,7 +9129,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const now = yield* DateTime.now;
       const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
       const revokedLearnAutoArm = isRevokedLearnAutoArm(
-        recovery?.requestId,
+        recovery,
         settings,
         serverSettings.readAutoWriteState(),
       );
@@ -21708,7 +21716,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
           if (
             input.limitRecovery.autoResume === true &&
-            isRevokedLearnAutoArm(input.commandId, settings, serverSettings.readAutoWriteState())
+            isRevokedLearnAutoArm(
+              {
+                requestId: input.commandId,
+                learnAutoArm: input.limitRecovery.learnAutoArm,
+              },
+              settings,
+              serverSettings.readAutoWriteState(),
+            )
           ) {
             return;
           }
