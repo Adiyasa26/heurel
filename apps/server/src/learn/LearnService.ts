@@ -2183,7 +2183,9 @@ const make = Effect.gen(function* () {
   const save = Effect.fn("LearnService.save")(function* <A>(
     state: Assembled,
     change: (latest: Assembled) => Result.Result<ProgressChange<A>, LearnError>,
-    options?: { readonly trackAutoWriteRevision?: boolean | undefined },
+    options?: {
+      readonly trackAutoWriteRevision?: boolean | ((value: A) => boolean) | undefined;
+    },
   ) {
     const saved = yield* results.save(
       state.results,
@@ -2899,7 +2901,7 @@ const make = Effect.gen(function* () {
                   value: true,
                 };
               }),
-            { trackAutoWriteRevision: true },
+            { trackAutoWriteRevision: (changed) => changed },
           );
           return {
             tree: yield* snapshot(saved.state),
@@ -3609,7 +3611,7 @@ const make = Effect.gen(function* () {
               value: testedOutSlugs,
             });
           },
-          { trackAutoWriteRevision: true },
+          { trackAutoWriteRevision: (slugs) => slugs.length > 0 },
         );
         return {
           result: {
@@ -3668,18 +3670,20 @@ const make = Effect.gen(function* () {
                         },
                       }),
                 },
-                value: undefined,
+                value: testedOut.size > 0,
               });
             },
-            { trackAutoWriteRevision: true },
+            { trackAutoWriteRevision: (changed) => changed },
           );
           return {
             tree: yield* snapshot(saved.state),
-            committedResult: saved.committedResult,
+            committedResult: saved.value ? saved.committedResult : undefined,
           };
         }),
       );
-      yield* notifyResultSaved({ ...outcome.committedResult, invalidateOnly: true });
+      if (outcome.committedResult !== undefined) {
+        yield* notifyResultSaved({ ...outcome.committedResult, invalidateOnly: true });
+      }
       return outcome.tree;
     },
   );

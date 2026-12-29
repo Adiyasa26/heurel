@@ -750,13 +750,13 @@ const make = Effect.gen(function* () {
       if (input.archived) {
         yield* chapterWriter.closeForArchiveLocked(input.courseUid);
       }
-      return entry;
+      return registry.stripProvisional(entry);
     });
     const entry = input.archived
       ? yield* chapterWriter.withCourseLock(input.courseUid)(applyArchive)
       : yield* applyArchive;
     const latest =
-      (yield* registry.list).find((item) => item.courseUid === entry.courseUid) ?? entry;
+      (yield* registry.listVisible).find((item) => item.courseUid === entry.courseUid) ?? entry;
     // The folder carries the archive too, so it survives a move to another machine.
     yield* Effect.gen(function* () {
       if ((yield* findInFolder(latest)) !== "this-course") return;

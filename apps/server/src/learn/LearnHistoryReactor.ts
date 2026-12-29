@@ -107,16 +107,29 @@ const make = Effect.gen(function* () {
             follow(event.threadId).pipe(Effect.andThen(chapterWriter.notifyAutoWriteChanged)),
           );
         }
+        if (
+          event.payload.status === "preparing" ||
+          (event.payload.status === "queued" && event.payload.queueHeld !== true)
+        ) {
+          return chapterWriter.notifyAutoWriteChanged;
+        }
         return isTurningPoint(event.payload)
-          ? reactions.run(
-              event.threadId,
-              onCourseRun(event.threadId, event.payload).pipe(
-                logged("learn course history after a turn failed", event.threadId),
-                Effect.andThen(follow(event.threadId)),
-                Effect.andThen(
-                  isTerminalLearnRunStatus(event.payload.status)
-                    ? chapterWriter.notifyAutoWriteChanged
-                    : Effect.void,
+          ? (isTerminalLearnRunStatus(event.payload.status)
+              ? Effect.void
+              : chapterWriter.notifyAutoWriteChanged
+            ).pipe(
+              Effect.andThen(
+                reactions.run(
+                  event.threadId,
+                  onCourseRun(event.threadId, event.payload).pipe(
+                    logged("learn course history after a turn failed", event.threadId),
+                    Effect.andThen(follow(event.threadId)),
+                    Effect.andThen(
+                      isTerminalLearnRunStatus(event.payload.status)
+                        ? chapterWriter.notifyAutoWriteChanged
+                        : Effect.void,
+                    ),
+                  ),
                 ),
               ),
             )

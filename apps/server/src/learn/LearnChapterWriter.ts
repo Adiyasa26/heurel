@@ -391,6 +391,7 @@ const make = Effect.gen(function* () {
     removeThreadId?: ThreadId,
     options?: {
       readonly suppressAutoStage?: string | undefined;
+      readonly clearSuppressedAutoStage?: boolean | undefined;
       readonly retainActiveAutoThreadId?: ThreadId | undefined;
     },
   ) {
@@ -400,10 +401,21 @@ const make = Effect.gen(function* () {
       if (found === undefined || !predicate(found)) {
         return Effect.succeed({ next: entries, result: undefined });
       }
-      const { writing: removedWriting, activeAutoThreadId: _clearedActiveAuto, ...rest } = found;
+      const {
+        writing: removedWriting,
+        activeAutoThreadId: _clearedActiveAuto,
+        suppressedAutoStage: existingSuppressed,
+        ...rest
+      } = found;
       if (removedWriting !== undefined) {
         rememberThreadChapter(removedWriting.threadId, removedWriting.slugs);
       }
+      const nextSuppressedAutoStage =
+        options?.suppressAutoStage !== undefined
+          ? options.suppressAutoStage
+          : options?.clearSuppressedAutoStage === true
+            ? undefined
+            : existingSuppressed;
       const updated: LearnRegistryRepository.LearnRegistryEntry = {
         ...rest,
         ...(removeThreadId === undefined
@@ -414,9 +426,9 @@ const make = Effect.gen(function* () {
         ...(options?.retainActiveAutoThreadId === undefined
           ? {}
           : { activeAutoThreadId: options.retainActiveAutoThreadId }),
-        ...(options?.suppressAutoStage === undefined
+        ...(nextSuppressedAutoStage === undefined
           ? {}
-          : { suppressedAutoStage: options.suppressAutoStage }),
+          : { suppressedAutoStage: nextSuppressedAutoStage }),
         updatedAt: at,
       };
       return Effect.succeed({
@@ -659,12 +671,12 @@ const make = Effect.gen(function* () {
             ) {
               return;
             }
-            // Persist retry suppression atomically when moving an unfinished automatic writer (Case #31, R7 M5).
-            const suppressAutoStage =
-              writing.startedBy === "heurel" &&
-              !(yield* areStageSlugsReady(latest.workspaceRoot, latest.courseUid, writing.slugs))
-                ? writing.stage
-                : undefined;
+            // Persist retry suppression atomically when moving an unfinished writer of either origin (§7 precondition 4, R11 M4).
+            const ready = yield* areStageSlugsReady(
+              latest.workspaceRoot,
+              latest.courseUid,
+              writing.slugs,
+            );
             const retainActiveAutoThreadId =
               writing.startedBy === "heurel" && (yield* isAutoFamilyBusy(moved.threadId))
                 ? moved.threadId
@@ -674,7 +686,9 @@ const make = Effect.gen(function* () {
               (entry) => entry.writing?.threadId === moved.threadId && entry.writing.moved === true,
               undefined,
               {
-                ...(suppressAutoStage === undefined ? {} : { suppressAutoStage }),
+                ...(ready
+                  ? { clearSuppressedAutoStage: true }
+                  : { suppressAutoStage: writing.stage }),
                 ...(retainActiveAutoThreadId === undefined ? {} : { retainActiveAutoThreadId }),
               },
             );
@@ -829,7 +843,10 @@ const make = Effect.gen(function* () {
           entry.courseUid,
           (current) => current.writing?.threadId === threadId,
           chat._tag === "Gone" ? threadId : undefined,
-          retainActiveAutoThreadId === undefined ? undefined : { retainActiveAutoThreadId },
+          {
+            clearSuppressedAutoStage: true,
+            ...(retainActiveAutoThreadId === undefined ? {} : { retainActiveAutoThreadId }),
+          },
         );
         return;
       }
@@ -842,9 +859,9 @@ const make = Effect.gen(function* () {
           entry.courseUid,
           (current) => current.writing?.threadId === threadId,
           threadId,
-          // Stage is unfinished (checked right above); preserve suppression for automatic writers (Case #31, R6 M3).
+          // Stage is unfinished (checked right above); preserve suppression for writers of either origin (§7 precondition 4, R11 M4).
           {
-            ...(writing.startedBy === "heurel" ? { suppressAutoStage: writing.stage } : {}),
+            suppressAutoStage: writing.stage,
             ...(retainActiveAutoThreadId === undefined ? {} : { retainActiveAutoThreadId }),
           },
         );
@@ -897,9 +914,7 @@ const make = Effect.gen(function* () {
           (current) => current.writing?.threadId === threadId,
           threadId,
           {
-            ...(!ready && writing.startedBy === "heurel"
-              ? { suppressAutoStage: writing.stage }
-              : {}),
+            ...(ready ? { clearSuppressedAutoStage: true } : { suppressAutoStage: writing.stage }),
             ...(retainActiveAutoThreadId === undefined ? {} : { retainActiveAutoThreadId }),
           },
         );
@@ -916,7 +931,10 @@ const make = Effect.gen(function* () {
             entry.courseUid,
             (current) => current.writing?.threadId === threadId,
             undefined,
-            retainActiveAutoThreadId === undefined ? undefined : { retainActiveAutoThreadId },
+            {
+              clearSuppressedAutoStage: true,
+              ...(retainActiveAutoThreadId === undefined ? {} : { retainActiveAutoThreadId }),
+            },
           );
           return;
         }
@@ -1872,6 +1890,8 @@ const make = Effect.gen(function* () {
           type LaunchBoundaryDecision =
             | "ok"
             | "disk-mismatch"
+            | "stale-plan"
+            | "tutor-busy"
             | "deferred-save"
             | "revoked"
             | "superseded"
@@ -1879,8 +1899,52 @@ const make = Effect.gen(function* () {
 
           const checkLaunchBoundary = Effect.fnUntraced(
             function* (): Effect.fn.Return<LaunchBoundaryDecision> {
+              // Recheck course occupancy (excluding this provisional writer) so workspace preparation
+              // retries or released queued runs never race an automatic launch (R11 H2).
+              const busyAtBoundary = yield* isLearnCourseWriting(
+                {
+                  ...entry,
+                  workspaceRoot: workspace.root,
+                  projectId,
+                },
+                {
+                  includeChildren: true,
+                  includePendingRequests: true,
+                  excludeRootThreadIds: [threadId],
+                },
+              ).pipe(
+                Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+                Effect.orElseSucceed(() => true),
+              );
+              if (busyAtBoundary) return "tutor-busy";
               if (!(yield* verifyDiskCourseIdentity())) return "disk-mismatch";
-              // Zero-await synchronous checks immediately after the final disk identity read (R9 H1, R10 H2, M2).
+              // Revalidate staged plan right before launch so a partially written chapter never starts (Case #32, R11 H1).
+              const boundaryTree = yield* learn
+                .getTree({ workspaceRoot: workspace.root, showsResultsIssue: true })
+                .pipe(Effect.option);
+              if (Option.isNone(boundaryTree)) return "stale-plan";
+              const boundaryFresh = boundaryTree.value;
+              const boundaryProgress = learnStagedProgress(
+                boundaryFresh.nodes,
+                boundaryFresh.clusters ?? [],
+              );
+              const boundaryStage =
+                boundaryProgress === null ? null : learnStagedStageKey(boundaryProgress);
+              const boundaryPlan = learnAutoWritePlan(
+                boundaryFresh.nodes,
+                boundaryFresh.clusters ?? [],
+              );
+              if (
+                boundaryFresh.resultsIssue !== undefined ||
+                (boundaryFresh.courseUid !== undefined &&
+                  boundaryFresh.courseUid !== entry.courseUid) ||
+                boundaryStage !== nextStage ||
+                boundaryPlan.kind !== "ready" ||
+                boundaryPlan.stage !== nextStage
+              ) {
+                return "stale-plan";
+              }
+              // Zero-await synchronous checks immediately after the final disk read (R9 H1, R10 H2, M2).
               if (history.hasPendingSaveSync(workspace.root)) return "deferred-save";
               const launchState = serverSettings.readAutoWriteState();
               if (
@@ -1918,6 +1982,18 @@ const make = Effect.gen(function* () {
             yield* rollbackUnusedReservation;
             if (decision === "deferred-save") {
               return { _tag: "DeferredSave" } as const;
+            }
+            if (decision === "tutor-busy") {
+              yield* setWaitingAutoWrite({
+                courseUid: entry.courseUid,
+                workspaceRoot: workspace.root,
+                autoWrite: "tutor-busy",
+                retryAtMs: null,
+                epoch: effectiveEpoch,
+                lifecycleEpoch: effectiveLifecycleEpoch,
+                resultRev: effectiveResultRev,
+              });
+              return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
             }
             if (decision === "superseded") {
               yield* clearWaitingAutoWriteIfRev(entry.courseUid, effectiveResultRev);
@@ -2027,8 +2103,7 @@ const make = Effect.gen(function* () {
                   checkLaunchBoundary().pipe(
                     Effect.map((decision) => {
                       if (decision === "ok") {
-                        // Reveal the reservation immediately before `thread.create` claims the thread (R10 H2).
-                        registry.clearProvisionalThread(threadId);
+                        // Keep `threadId` provisional until launch succeeds or thread existence is confirmed (R11 M1).
                         return true;
                       }
                       beforeClaimRejection = decision;
@@ -2112,8 +2187,8 @@ const make = Effect.gen(function* () {
                   const updated: LearnRegistryRepository.LearnRegistryEntry = {
                     ...rest,
                     authoringThreadIds: found.authoringThreadIds.filter((id) => id !== threadId),
-                    // Keep orphan rollback while durably suppressing automatic retries until a learner click (Case #31, R5 M3).
-                    ...(options?.startedBy === "heurel" ? { suppressedAutoStage: nextStage } : {}),
+                    // Keep orphan rollback while durably suppressing automatic retries until a learner click (§7 precondition 4, R11 M4).
+                    suppressedAutoStage: nextStage,
                     updatedAt: rollbackAt,
                   };
                   return Effect.succeed({
@@ -2432,9 +2507,9 @@ const make = Effect.gen(function* () {
             (current) => current.writing?.threadId === threadId,
             threadId,
             {
-              ...(!ready && writing.startedBy === "heurel"
-                ? { suppressAutoStage: writing.stage }
-                : {}),
+              ...(ready
+                ? { clearSuppressedAutoStage: true }
+                : { suppressAutoStage: writing.stage }),
               ...(retainActiveAutoThreadId === undefined ? {} : { retainActiveAutoThreadId }),
             },
           ),

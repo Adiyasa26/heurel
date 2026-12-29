@@ -4619,8 +4619,8 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             expect(afterSwapRollback?.writing).toBeUndefined();
           }).pipe(Effect.provide(postResHarness.layer));
 
-          // R10 H1: Ordinary navigation (`recordOpened`, `setDepth`) after a qualifying result
-          // (both before debounce expiry AND while waiting on `tutor-busy`) must NOT cancel launch!
+          // R10 H1 + R11 L1: Ordinary navigation (`recordOpened`, `setDepth`) after a qualifying
+          // result (both before debounce expiry AND while waiting on `tutor-busy`) must NOT cancel launch!
           const navBase = `${baseDir}/nav-keeps-eligibility`;
           const rootNav = `${navBase}/courses/nav-course`;
           writeThreeChapterCourse(rootNav, { courseUid: "uid-nav-course", courseId: "nav-course" });
@@ -4628,8 +4628,22 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
           yield* Effect.gen(function* () {
             const writer = yield* LearnChapterWriter.LearnChapterWriter;
             const learn = yield* LearnService.LearnService;
+            const projects = yield* ProjectService.ProjectService;
             yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
             yield* Effect.yieldNow;
+            const navProjectId = ProjectId.make("proj-nav-course");
+            yield* projects.create({
+              commandId: CommandId.make("cmd-proj-nav"),
+              projectId: navProjectId,
+              title: "Course nav-course",
+              workspaceRoot: rootNav,
+            });
+            const busyNavChat = ThreadId.make("nav-busy-tutor");
+            navHarness.chats.add(busyNavChat, {
+              projectId: navProjectId,
+              modelSelection: defaultModel,
+              initialStatus: "running",
+            });
             yield* learn.markRead({ workspaceRoot: rootNav, nodeSlug: "v1" });
             yield* learn.recordExternalCheck({
               workspaceRoot: rootNav,
@@ -4639,10 +4653,19 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
               verifier: "quiz",
               score: 1,
             });
-            // Navigate and change depth within the 5-second debounce window!
+            // 1. Navigate and change depth within the 5-second debounce window!
             yield* learn.recordOpened({ workspaceRoot: rootNav, nodeSlug: "v2" });
             yield* learn.setDepth({ workspaceRoot: rootNav, depth: "guided" });
             yield* TestClock.adjust("6 seconds");
+            // Busy tutor puts the qualifying result into `tutor-busy` waiting state.
+            yield* writer.sweepAutoWrite;
+            expect(navHarness.launches).toHaveLength(0);
+            // 2. Navigate and change depth again while waiting on `tutor-busy`!
+            yield* learn.recordOpened({ workspaceRoot: rootNav, nodeSlug: "v1" });
+            yield* learn.setDepth({ workspaceRoot: rootNav, depth: "fast-track" });
+            // Finish the busy tutor -> waiting course wakes and launches cleanly!
+            navHarness.chats.endRun(busyNavChat, "completed");
+            yield* writer.notifyAutoWriteChanged;
             yield* writer.sweepAutoWrite;
             expect(navHarness.launches).toHaveLength(1);
           }).pipe(Effect.provide(navHarness.layer));
@@ -4983,6 +5006,280 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             yield* writer.sweepAutoWrite;
             expect(stepBM2Harness.launches).toHaveLength(1);
           }).pipe(Effect.provide(stepBM2Harness.layer));
+        }),
+      ),
+  );
+
+  it.effect(
+    "PR 6 round 11 regressions: partial chapter at claim, preparing tutor at claim, provisional marker through onLaunch, no-op testOut/redo, and deleted manual writer suppression",
+    () =>
+      withBaseDir((baseDir) =>
+        Effect.gen(function* () {
+          // R11 H1 (Case #32): If the next chapter becomes partially written during launch
+          // preparation (without changing UID or progress), `beforeClaim` detects the stale plan
+          // and rolls back cleanly without suppressing future retries.
+          const partialBase = `${baseDir}/partial-at-claim`;
+          const rootPartial = `${partialBase}/courses/partial-course`;
+          writeThreeChapterCourse(rootPartial, {
+            courseUid: "uid-partial-course",
+            courseId: "partial-course",
+          });
+          const partialHarness = makeHarness(partialBase, {
+            autoWriteNextChapter: true,
+            beforeLaunchClaim: () =>
+              Effect.sync(() => {
+                NodeFS.mkdirSync(`${rootPartial}/course/nodes/f1`, { recursive: true });
+                NodeFS.writeFileSync(
+                  `${rootPartial}/course/nodes/f1/material.md`,
+                  "---\ntitle: f1\nkind: article\n---\n\n# f1\n\nAuthored during prep.\n",
+                );
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+            yield* learn.markRead({ workspaceRoot: rootPartial, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootPartial,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(partialHarness.launches).toHaveLength(0);
+            const entry = (yield* registry.list).find(
+              (item) => item.courseUid === "uid-partial-course",
+            );
+            expect(entry?.writing).toBeUndefined();
+            expect(entry?.suppressedAutoStage).toBeUndefined();
+          }).pipe(Effect.provide(partialHarness.layer));
+
+          // R11 H2: A competing chat entering `preparing` in the same course project during
+          // launch preparation causes `beforeClaim` to defer as `tutor-busy` instead of launching,
+          // and launches cleanly once that competing run finishes.
+          const prepBusyBase = `${baseDir}/prep-busy-at-claim`;
+          const rootPrepBusy = `${prepBusyBase}/courses/prep-busy`;
+          writeThreeChapterCourse(rootPrepBusy, {
+            courseUid: "uid-prep-busy",
+            courseId: "prep-busy",
+          });
+          const prepBusyProjectId = ProjectId.make("proj-prep-busy");
+          const competingThreadId = ThreadId.make("competing-prep-chat");
+          let injectedPreparing = false;
+          const prepBusyHarness = makeHarness(prepBusyBase, {
+            autoWriteNextChapter: true,
+            beforeLaunchClaim: () =>
+              Effect.sync(() => {
+                if (injectedPreparing) return;
+                injectedPreparing = true;
+                prepBusyHarness.chats.add(competingThreadId, {
+                  projectId: prepBusyProjectId,
+                  modelSelection: defaultModel,
+                  initialStatus: "preparing",
+                });
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            const projects = yield* ProjectService.ProjectService;
+            const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+            yield* projects.create({
+              commandId: CommandId.make("cmd-proj-prep-busy"),
+              projectId: prepBusyProjectId,
+              title: "Course prep-busy",
+              workspaceRoot: rootPrepBusy,
+            });
+            yield* learn.markRead({ workspaceRoot: rootPrepBusy, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootPrepBusy,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(injectedPreparing).toBe(true);
+            expect(prepBusyHarness.launches).toHaveLength(0);
+            const entryDuringWait = (yield* registry.list).find(
+              (item) => item.courseUid === "uid-prep-busy",
+            );
+            expect(entryDuringWait?.writing).toBeUndefined();
+            expect(entryDuringWait?.suppressedAutoStage).toBeUndefined();
+
+            // Finish the competing preparing run -> automatic writer wakes and launches!
+            prepBusyHarness.chats.endRun(competingThreadId, "completed");
+            yield* writer.notifyAutoWriteChanged;
+            yield* writer.sweepAutoWrite;
+            expect(prepBusyHarness.launches).toHaveLength(1);
+          }).pipe(Effect.provide(prepBusyHarness.layer));
+
+          // R11 M1: Provisional marker stays active through `onLaunch` (AFTER `beforeClaim`
+          // succeeds) so a failed `thread.create` never leaks a non-existent thread ID to
+          // `getTree` or `listLibrary`.
+          const provLaunchBase = `${baseDir}/provisional-on-launch`;
+          const rootProvLaunch = `${provLaunchBase}/courses/prov-launch`;
+          writeThreeChapterCourse(rootProvLaunch, {
+            courseUid: "uid-prov-launch",
+            courseId: "prov-launch",
+          });
+          const onLaunchEntered = yield* Deferred.make<ThreadId>();
+          const onLaunchRelease = yield* Deferred.make<void>();
+          const provLaunchHarness = makeHarness(provLaunchBase, {
+            autoWriteNextChapter: true,
+            onLaunch: ({ threadId }) =>
+              Effect.gen(function* () {
+                yield* Deferred.succeed(onLaunchEntered, threadId);
+                yield* Deferred.await(onLaunchRelease);
+                return yield* new LearnStorageError({
+                  operation: "write",
+                  path: threadId,
+                  cause: "Simulated thread.create failure after beforeClaim",
+                });
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+            yield* learn.markRead({ workspaceRoot: rootProvLaunch, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootProvLaunch,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            const sweepFiber = yield* writer.sweepAutoWrite.pipe(Effect.forkChild);
+            const ghostThreadId = yield* Deferred.await(onLaunchEntered);
+            // `beforeClaim` has already succeeded and `onLaunch` is in flight: thread MUST still be provisional!
+            expect(writer.isProvisionalThread(ghostThreadId)).toBe(true);
+            const treeWhileLaunching = yield* learn.getTree({ workspaceRoot: rootProvLaunch });
+            expect(treeWhileLaunching.authoringThreadIds).not.toContain(ghostThreadId);
+            const visibleWhileLaunching = (yield* registry.listVisible).find(
+              (item) => item.courseUid === "uid-prov-launch",
+            );
+            expect(visibleWhileLaunching?.writing).toBeUndefined();
+            expect(visibleWhileLaunching?.authoringThreadIds ?? []).not.toContain(ghostThreadId);
+
+            // Fail `onLaunch` -> rolls back cleanly and clears provisional marker!
+            yield* Deferred.succeed(onLaunchRelease, undefined);
+            yield* Fiber.join(sweepFiber);
+            expect(provLaunchHarness.launches).toHaveLength(0);
+            expect(writer.isProvisionalThread(ghostThreadId)).toBe(false);
+            const afterFail = (yield* registry.list).find(
+              (item) => item.courseUid === "uid-prov-launch",
+            );
+            expect(afterFail?.writing).toBeUndefined();
+            expect(afterFail?.authoringThreadIds).not.toContain(ghostThreadId);
+          }).pipe(Effect.provide(provLaunchHarness.layer));
+
+          // R11 M3 (Cases #27/#36): A passing `testOutCluster` that tests out zero lessons or a
+          // `redoCluster` that resets zero tested-out lessons during debounce must NOT cancel an
+          // already-queued qualifying automatic chapter.
+          const noopResultBase = `${baseDir}/noop-testout-redo`;
+          const rootNoopResult = `${noopResultBase}/courses/noop-result`;
+          writeThreeChapterCourse(rootNoopResult, {
+            courseUid: "uid-noop-result",
+            courseId: "noop-result",
+          });
+          const noopResultHarness = makeHarness(noopResultBase, { autoWriteNextChapter: true });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+            // Qualify Chapter 1 (`vars`) and capture the committed result revision.
+            yield* learn.markRead({ workspaceRoot: rootNoopResult, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootNoopResult,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Quiz passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            const revAfterQualify = learn.currentResultRevision("uid-noop-result");
+            // During debounce: run no-op `markRead` (already read), no-op `testOutCluster`
+            // (0 eligible slugs on planned `fns`), and no-op `redoCluster` (0 tested-out slugs on `vars`).
+            yield* learn.markRead({ workspaceRoot: rootNoopResult, nodeSlug: "v1" });
+            const testOutOutcome = yield* learn.testOutCluster({
+              workspaceRoot: rootNoopResult,
+              clusterId: "fns",
+              score: 1,
+              unassisted: true,
+            });
+            expect(testOutOutcome.testedOutSlugs).toEqual([]);
+            yield* learn.redoCluster({ workspaceRoot: rootNoopResult, clusterId: "vars" });
+            expect(learn.currentResultRevision("uid-noop-result")).toBe(revAfterQualify);
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(noopResultHarness.launches).toHaveLength(1);
+          }).pipe(Effect.provide(noopResultHarness.layer));
+
+          // R11 M4 (§7 precondition 4): Stopping a MANUALLY started chapter writer before any
+          // lesson is written and deleting its chat still persists `suppressedAutoStage`, so
+          // saving another qualifying result does NOT retry automatically without a learner click.
+          const manualDelBase = `${baseDir}/manual-stopped-deleted`;
+          const rootManualDel = `${manualDelBase}/courses/manual-del`;
+          writeThreeChapterCourse(rootManualDel, {
+            courseUid: "uid-manual-del",
+            courseId: "manual-del",
+          });
+          const manualDelHarness = makeHarness(manualDelBase, { autoWriteNextChapter: true });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+            // Learner clicks "Write now" manually!
+            const started = yield* writer.start({
+              courseUid: "uid-manual-del",
+              workspaceRoot: rootManualDel,
+              stage: "continue:f1,f2",
+            });
+            expect(started._tag).toBe("Started");
+            expect(manualDelHarness.launches).toHaveLength(1);
+            const manualThreadId = manualDelHarness.launches[0]!.threadId;
+            // Learner stops the writer before any lesson is written, then deletes its chat.
+            yield* writer.stop({ courseUid: "uid-manual-del", workspaceRoot: rootManualDel });
+            manualDelHarness.chats.chat(manualThreadId).isDeleted = true;
+            yield* writer.follow(manualThreadId);
+            const afterDel = (yield* registry.list).find(
+              (item) => item.courseUid === "uid-manual-del",
+            );
+            expect(afterDel?.writing).toBeUndefined();
+            expect(afterDel?.suppressedAutoStage).toBe("continue:f1,f2");
+
+            // Saving a qualifying quiz result must NOT automatically retry the stopped stage!
+            yield* learn.markRead({ workspaceRoot: rootManualDel, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootManualDel,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(manualDelHarness.launches).toHaveLength(1);
+          }).pipe(Effect.provide(manualDelHarness.layer));
         }),
       ),
   );

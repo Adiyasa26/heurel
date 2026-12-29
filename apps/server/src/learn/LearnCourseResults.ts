@@ -141,7 +141,9 @@ export class LearnCourseResults extends Context.Service<
       state: LearnCourseState,
       course: LearnCourseMap,
       change: (current: LearnCourseState) => Result.Result<LearnCourseChange<A>, LearnError>,
-      options?: { readonly trackAutoWriteRevision?: boolean | undefined },
+      options?: {
+        readonly trackAutoWriteRevision?: boolean | ((value: A) => boolean) | undefined;
+      },
     ) => Effect.Effect<
       {
         readonly value: A;
@@ -650,7 +652,9 @@ const make = Effect.gen(function* () {
       state: LearnCourseState,
       course: LearnCourseMap,
       change: (current: LearnCourseState) => Result.Result<LearnCourseChange<A>, LearnError>,
-      options?: { readonly trackAutoWriteRevision?: boolean | undefined },
+      options?: {
+        readonly trackAutoWriteRevision?: boolean | ((value: A) => boolean) | undefined;
+      },
     ) {
       if (state.issue !== undefined) return yield* refuse(state.issue);
       let found = state.found;
@@ -702,10 +706,14 @@ const make = Effect.gen(function* () {
       // before post-commit identity file writes or safety-copy scheduling. Only eligibility-affecting
       // operations advance the revision so ordinary navigation (`recordOpened`, `setDepth`, etc.)
       // never cancels a qualifying automatic chapter (R10 H1).
+      const trackRevision =
+        typeof options?.trackAutoWriteRevision === "function"
+          ? options.trackAutoWriteRevision(saved.value)
+          : options?.trackAutoWriteRevision === true;
       const committedResult = yield* captureCommittedResult(
         after.workspace.root,
         saved.head.uid,
-        options?.trackAutoWriteRevision === true,
+        trackRevision,
       );
       yield* finishIdentity(after, saved.head);
       yield* copies.copyInBackground(toCourseFile(after));
