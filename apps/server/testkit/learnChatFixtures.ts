@@ -139,13 +139,13 @@ export const makeLearnChatFixtures = () => {
                 command.limitRecovery.autoResume === undefined
                   ? previousRecovery?.learnAutoArm
                   : command.limitRecovery.learnAutoArm;
-              const snooze = command.limitRecovery.snooze ?? previousRecovery?.snooze;
+              const snooze = command.limitRecovery.snooze ?? previousRecovery?.snooze ?? false;
               target.limitRecovery = {
                 runId: command.limitRecovery.runId,
                 resetAt: command.limitRecovery.resetAt,
                 autoResume:
                   command.limitRecovery.autoResume ?? previousRecovery?.autoResume ?? false,
-                ...(snooze === undefined ? {} : { snooze }),
+                snooze,
                 ...(learnAutoArm === undefined ? {} : { learnAutoArm }),
                 requestId: command.commandId,
               };

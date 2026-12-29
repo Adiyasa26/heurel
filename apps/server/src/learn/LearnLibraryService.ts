@@ -992,137 +992,138 @@ const make = Effect.gen(function* () {
       }
       return { entry, allDrafts, resolvedProjectId };
     });
-    // Establish the course-locked deletion guard before inspecting or closing chats so no automatic
+    // Establish the interrupt-safe deletion guard before inspecting or closing chats so no automatic
     // chapter writer can reserve or launch while deletion is inspecting, keeping results, or removing files.
-    yield* chapterWriter.beginDelete(input.courseUid);
-    yield* Effect.gen(function* () {
-      let checked = yield* inspect;
-      const threadsToClose = new Set<ThreadId>(checked.entry.authoringThreadIds);
-      if (checked.entry.writing !== undefined) threadsToClose.add(checked.entry.writing.threadId);
-      if (threadsToClose.size > 0) {
-        const before = checked.entry;
-        if (
-          (yield* classifyLearnCourseFolder(before.workspaceRoot).pipe(
-            Effect.provideService(ServerConfig.ServerConfig, config),
-            Effect.provideService(FileSystem.FileSystem, fileSystem),
-            Effect.provideService(Path.Path, path),
-          )).status === "outside"
-        ) {
-          return yield* new LearnCourseConflictError({
-            courseUid: input.courseUid,
-            reason: "not-deletable",
-          });
-        }
-        if (before.writing !== undefined && before.writing.closedAt === undefined) {
-          yield* chapterWriter.markClosedForDelete(before.courseUid);
-        }
-        for (const threadId of threadsToClose) {
-          if (!(yield* chats.close(threadId))) {
+    yield* chapterWriter.withDeleteGuard(input.courseUid)(
+      Effect.gen(function* () {
+        let checked = yield* inspect;
+        const threadsToClose = new Set<ThreadId>(checked.entry.authoringThreadIds);
+        if (checked.entry.writing !== undefined) threadsToClose.add(checked.entry.writing.threadId);
+        if (threadsToClose.size > 0) {
+          const before = checked.entry;
+          if (
+            (yield* classifyLearnCourseFolder(before.workspaceRoot).pipe(
+              Effect.provideService(ServerConfig.ServerConfig, config),
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+              Effect.provideService(Path.Path, path),
+            )).status === "outside"
+          ) {
+            return yield* new LearnCourseConflictError({
+              courseUid: input.courseUid,
+              reason: "not-deletable",
+            });
+          }
+          if (before.writing !== undefined && before.writing.closedAt === undefined) {
+            yield* chapterWriter.markClosedForDelete(before.courseUid);
+          }
+          for (const threadId of threadsToClose) {
+            if (!(yield* chats.close(threadId))) {
+              return yield* new LearnCourseConflictError({
+                courseUid: input.courseUid,
+                reason: "live-run",
+              });
+            }
+          }
+          // A new writer or a different folder can appear while old helpers are stopping.
+          checked = yield* inspect;
+          if (
+            checked.entry.workspaceRoot !== before.workspaceRoot ||
+            checked.entry.courseId !== before.courseId ||
+            checked.entry.authoringThreadIds.some((id) => !threadsToClose.has(id)) ||
+            (checked.entry.writing !== undefined &&
+              !threadsToClose.has(checked.entry.writing.threadId))
+          ) {
             return yield* new LearnCourseConflictError({
               courseUid: input.courseUid,
               reason: "live-run",
             });
           }
         }
-        // A new writer or a different folder can appear while old helpers are stopping.
-        checked = yield* inspect;
-        if (
-          checked.entry.workspaceRoot !== before.workspaceRoot ||
-          checked.entry.courseId !== before.courseId ||
-          checked.entry.authoringThreadIds.some((id) => !threadsToClose.has(id)) ||
-          (checked.entry.writing !== undefined &&
-            !threadsToClose.has(checked.entry.writing.threadId))
-        ) {
-          return yield* new LearnCourseConflictError({
-            courseUid: input.courseUid,
-            reason: "live-run",
-          });
-        }
-      }
-      const deleted = yield* chapterWriter.withCourseLock(input.courseUid)(
-        Effect.gen(function* () {
-          const finalChecked = yield* inspect;
-          const { entry, allDrafts, resolvedProjectId } = finalChecked;
-          yield* removeLearnCourseStorage({
-            courseUid: entry.courseUid,
-            workspaceRoot: entry.workspaceRoot,
-            projectId: resolvedProjectId,
-            commandId: CommandId.make(`learn-course-delete:${entry.courseUid}:${yield* uuid}`),
-            prepareFolder: Effect.gen(function* () {
-              // The library gives an entry the course id that it finds in the folder. When that is a new
-              // one, the learner has not seen yet what is there now.
-              const isSeen = listed === undefined || listed.courseId === entry.courseId;
-              const inFolder = yield* findInFolder(entry, isSeen);
-              if (inFolder === "unreadable") {
-                return yield* new LearnResultsIssueError({ issue: "results-missing" });
-              }
-              if (inFolder === "other-course") return "other-course";
-              yield* learn.keepResults({ workspaceRoot: entry.workspaceRoot });
-              return "remove";
-            }),
-            afterFolderRemoved: materials.removeOwner({
-              _tag: "Course",
+        const deleted = yield* chapterWriter.withCourseLock(input.courseUid)(
+          Effect.gen(function* () {
+            const finalChecked = yield* inspect;
+            const { entry, allDrafts, resolvedProjectId } = finalChecked;
+            yield* removeLearnCourseStorage({
               courseUid: entry.courseUid,
-            }),
-            mode: "strict",
-            logLabel: "learn course delete",
-            logContext: { courseUid: entry.courseUid },
-          }).pipe(
-            Effect.provideService(ServerConfig.ServerConfig, config),
-            Effect.provideService(FileSystem.FileSystem, fileSystem),
-            Effect.provideService(Path.Path, path),
-            Effect.provideService(ProjectService.ProjectService, projects),
-            Effect.provideService(LearnRegistryRepository, registry),
-          );
-          return { entry, allDrafts };
-        }),
-      );
-      const { entry, allDrafts } = deleted;
-      yield* chapterWriter.notifyCourseRemoved(entry.courseUid, entry.workspaceRoot);
-      yield* shelf.removeKey(entry.courseUid).pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning("learn course delete could not remove shelf key", {
-            courseUid: entry.courseUid,
-            cause,
+              workspaceRoot: entry.workspaceRoot,
+              projectId: resolvedProjectId,
+              commandId: CommandId.make(`learn-course-delete:${entry.courseUid}:${yield* uuid}`),
+              prepareFolder: Effect.gen(function* () {
+                // The library gives an entry the course id that it finds in the folder. When that is a new
+                // one, the learner has not seen yet what is there now.
+                const isSeen = listed === undefined || listed.courseId === entry.courseId;
+                const inFolder = yield* findInFolder(entry, isSeen);
+                if (inFolder === "unreadable") {
+                  return yield* new LearnResultsIssueError({ issue: "results-missing" });
+                }
+                if (inFolder === "other-course") return "other-course";
+                yield* learn.keepResults({ workspaceRoot: entry.workspaceRoot });
+                return "remove";
+              }),
+              afterFolderRemoved: materials.removeOwner({
+                _tag: "Course",
+                courseUid: entry.courseUid,
+              }),
+              mode: "strict",
+              logLabel: "learn course delete",
+              logContext: { courseUid: entry.courseUid },
+            }).pipe(
+              Effect.provideService(ServerConfig.ServerConfig, config),
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+              Effect.provideService(Path.Path, path),
+              Effect.provideService(ProjectService.ProjectService, projects),
+              Effect.provideService(LearnRegistryRepository, registry),
+            );
+            return { entry, allDrafts };
           }),
-        ),
-      );
-      for (const draft of allDrafts) {
-        if (draft.phase !== "ready" || draft.destination?.courseUid !== entry.courseUid) continue;
-        yield* drafts
-          .withLock(draft.id)(
-            drafts
-              .get(draft.id)
-              .pipe(
-                Effect.flatMap((current) =>
-                  current !== undefined &&
-                  current.phase === "ready" &&
-                  current.destination?.courseUid === entry.courseUid
-                    ? drafts.remove(current.id)
-                    : Effect.void,
+        );
+        const { entry, allDrafts } = deleted;
+        yield* chapterWriter.notifyCourseRemoved(entry.courseUid, entry.workspaceRoot);
+        yield* shelf.removeKey(entry.courseUid).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("learn course delete could not remove shelf key", {
+              courseUid: entry.courseUid,
+              cause,
+            }),
+          ),
+        );
+        for (const draft of allDrafts) {
+          if (draft.phase !== "ready" || draft.destination?.courseUid !== entry.courseUid) continue;
+          yield* drafts
+            .withLock(draft.id)(
+              drafts
+                .get(draft.id)
+                .pipe(
+                  Effect.flatMap((current) =>
+                    current !== undefined &&
+                    current.phase === "ready" &&
+                    current.destination?.courseUid === entry.courseUid
+                      ? drafts.remove(current.id)
+                      : Effect.void,
+                  ),
                 ),
+            )
+            .pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning("learn course delete could not remove ready draft", {
+                  courseUid: entry.courseUid,
+                  draftId: draft.id,
+                  cause,
+                }),
               ),
-          )
-          .pipe(
+            );
+          yield* shelf.removeKey(draft.id).pipe(
             Effect.catch((cause) =>
-              Effect.logWarning("learn course delete could not remove ready draft", {
+              Effect.logWarning("learn course delete could not remove draft shelf key", {
                 courseUid: entry.courseUid,
                 draftId: draft.id,
                 cause,
               }),
             ),
           );
-        yield* shelf.removeKey(draft.id).pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("learn course delete could not remove draft shelf key", {
-              courseUid: entry.courseUid,
-              draftId: draft.id,
-              cause,
-            }),
-          ),
-        );
-      }
-    }).pipe(Effect.ensuring(chapterWriter.endDelete(input.courseUid)));
+        }
+      }),
+    );
   });
 
   const canGenerateTextWith = Effect.fnUntraced(function* (

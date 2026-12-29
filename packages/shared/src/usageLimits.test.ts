@@ -20,6 +20,7 @@ import {
   paceOf,
   paceRemainingPercent,
   usageLimitDisplayPercent,
+  usageWindowAppliesToModel,
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
 } from "./usageLimits.ts";
@@ -1364,4 +1365,83 @@ describe("external usage links", () => {
     expect(collectExternalUsageLinks(presentations)).toHaveLength(links);
     expect(collectLimitNotices(presentations)).toHaveLength(notices);
   });
+});
+
+describe("usageWindowAppliesToModel", () => {
+  const mkWindow = (id: string, extra: Partial<typeof window> = {}) => ({
+    ...window,
+    id,
+    usedPercent: 10,
+    ...extra,
+  });
+  const mkProvider = (
+    driver: string,
+    windows: ReadonlyArray<ReturnType<typeof mkWindow>>,
+    models: ReadonlyArray<{ readonly slug: string; readonly aliases?: ReadonlyArray<string> }> = [],
+  ) =>
+    ({
+      driver: ProviderDriverKind.make(driver),
+      models,
+      usageLimits: { checkedAt: "2026-09-03T12:00:00.000Z", windows },
+    }) as unknown as ServerProvider;
+
+  it.each([
+    // Cursor single-pool and split-pool combinations (R6 M5)
+    ["cursor", ["apiPercentUsed"], "apiPercentUsed", "claude-sonnet-4-6", true],
+    ["cursor", ["apiPercentUsed"], "apiPercentUsed", "auto", true],
+    ["cursor", ["autoPercentUsed"], "autoPercentUsed", "claude-sonnet-4-6", false],
+    ["cursor", ["autoPercentUsed"], "autoPercentUsed", "auto", true],
+    ["cursor", ["autoPercentUsed"], "autoPercentUsed", "composer-1", true],
+    ["cursor", ["totalPercentUsed"], "totalPercentUsed", "claude-sonnet-4-6", true],
+    ["cursor", ["totalPercentUsed"], "totalPercentUsed", "auto", true],
+    [
+      "cursor",
+      ["totalPercentUsed", "apiPercentUsed", "autoPercentUsed"],
+      "totalPercentUsed",
+      "claude-sonnet-4-6",
+      false,
+    ],
+    [
+      "cursor",
+      ["totalPercentUsed", "apiPercentUsed", "autoPercentUsed"],
+      "apiPercentUsed",
+      "claude-sonnet-4-6",
+      true,
+    ],
+    [
+      "cursor",
+      ["totalPercentUsed", "apiPercentUsed", "autoPercentUsed"],
+      "autoPercentUsed",
+      "claude-sonnet-4-6",
+      false,
+    ],
+    [
+      "cursor",
+      ["totalPercentUsed", "apiPercentUsed", "autoPercentUsed"],
+      "autoPercentUsed",
+      "auto",
+      true,
+    ],
+    // Antigravity gemini vs 3p pools
+    ["antigravity", ["gemini-5h"], "gemini-5h", "claude-sonnet-4-6", false],
+    ["antigravity", ["gemini-5h"], "gemini-5h", "gemini-4-neon", true],
+    ["antigravity", ["3p-5h"], "3p-5h", "claude-sonnet-4-6", true],
+    ["antigravity", ["3p-5h"], "3p-5h", "gemini-4-neon", false],
+    // OpenCode go_ and upstream pools
+    ["opencode", ["go_5h"], "go_5h", "opencode-go/model", true],
+    ["opencode", ["go_5h"], "go_5h", "anthropic/claude-sonnet", false],
+    ["opencode", ["console_5h"], "console_5h", "anthropic/claude-sonnet", false],
+    ["opencode", ["console_5h"], "console_5h", "opencode/big-pickle", true],
+    // Claude scoped weekly windows and monthly_spend fallback
+    ["claudeAgent", ["seven_day_sonnet"], "seven_day_sonnet", "claude-opus-4-6", false],
+    ["claudeAgent", ["seven_day_sonnet"], "seven_day_sonnet", "claude-sonnet-4-6", true],
+    ["claudeAgent", ["five_hour", "monthly_spend"], "monthly_spend", "claude-sonnet-4-6", false],
+  ] as const)(
+    "%s with windows %j checks %s for %s -> %s",
+    (driver, windowIds, targetId, model, expected) => {
+      const windows = windowIds.map((id) => mkWindow(id));
+      const target = windows.find((w) => w.id === targetId)!;
+      expect(usageWindowAppliesToModel(mkProvider(driver, windows), target, model)).toBe(expected);
+    },
+  );
 });

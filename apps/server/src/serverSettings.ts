@@ -1940,7 +1940,38 @@ const make = Effect.gen(function* () {
   const revalidateAndEmit = writeSemaphore.withPermits(1)(
     Effect.gen(function* () {
       settingsLoadRevision += 1;
-      const { settings } = yield* reloadSettings;
+      const { settings, parseFailure, skippedProviderInstances } = yield* reloadSettings;
+      const prevEnabled = autoWriteInitialized ? autoWriteState.enabled : false;
+      const nextGen =
+        autoWriteInitialized && prevEnabled && !settings.autoWriteNextChapter
+          ? Math.max(autoWriteState.generation, settings.autoWriteNextChapterGeneration) + 1
+          : Math.max(autoWriteState.generation, settings.autoWriteNextChapterGeneration);
+      let effectiveSource = settings;
+      // Persist watcher-observed disablement generations so revocations survive restarts without
+      // causing feedback loops (the follow-up watch sees `nextGen === stored`).
+      if (Option.isNone(parseFailure) && nextGen > settings.autoWriteNextChapterGeneration) {
+        const bumped = yield* normalizeServerSettings({
+          ...settings,
+          autoWriteNextChapterGeneration: nextGen,
+        }).pipe(Effect.option);
+        if (Option.isSome(bumped)) {
+          const persisted = yield* writeSettingsAtomically(
+            bumped.value,
+            skippedProviderInstances,
+          ).pipe(
+            Effect.as(true),
+            Effect.orElseSucceed(() => false),
+          );
+          if (persisted) {
+            effectiveSource = bumped.value;
+            yield* Cache.set(settingsCache, cacheKey, {
+              settings: bumped.value,
+              parseFailure: Option.none(),
+              skippedProviderInstances,
+            });
+          }
+        }
+      }
       const value = yield* getMaterializedSettings.pipe(
         Effect.catch((error) =>
           Effect.logWarning("failed to materialize settings secrets", {
@@ -1948,7 +1979,7 @@ const make = Effect.gen(function* () {
             providerInstanceId: error.providerInstanceId,
             environmentVariable: error.environmentVariable,
             cause: error.cause,
-          }).pipe(Effect.as(toEffective(settings))),
+          }).pipe(Effect.as(toEffective(effectiveSource))),
         ),
       );
       syncAutoWriteState(value);

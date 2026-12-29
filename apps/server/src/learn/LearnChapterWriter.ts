@@ -174,10 +174,10 @@ export class LearnChapterWriter extends Context.Service<
     readonly closeForArchive: (courseUid: string) => Effect.Effect<void, LearnError>;
     /** Closes any open chapter writer while the caller already holds `withCourseLock(courseUid)`. */
     readonly closeForArchiveLocked: (courseUid: string) => Effect.Effect<void, LearnError>;
-    /** Establishes a deletion guard under `withCourseLock` and clears pending automatic work. */
-    readonly beginDelete: (courseUid: string) => Effect.Effect<void>;
-    /** Releases the deletion guard registered by `beginDelete`. */
-    readonly endDelete: (courseUid: string) => Effect.Effect<void>;
+    /** Runs `effect` under an interrupt-safe deletion guard that drains `withCourseLock` and clears pending automatic work. */
+    readonly withDeleteGuard: (
+      courseUid: string,
+    ) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
     /** Marks any open chapter writer closed before `deleteCourse` waits for its chat to stop. */
     readonly markClosedForDelete: (courseUid: string) => Effect.Effect<void, LearnError>;
     /** Publishes `Removed` after a course is deleted from the registry. */
@@ -221,6 +221,8 @@ const make = Effect.gen(function* () {
   const courseLifecycleEpoch = new Map<string, number>();
   const courseResultRev = new Map<string, number>();
   const deletingCourseCount = new Map<string, number>();
+  /** Automatic writer threads whose chats are closing (or failed to stop); retain occupancy until quiet (Case #30). */
+  const closingAutoThreads = new Map<ThreadId, string>();
   let activeSweeps = 0;
   let sweepChangeVersion = 0;
   let providerUsageVersion = 0;
@@ -345,6 +347,7 @@ const make = Effect.gen(function* () {
     courseUid: string,
     predicate: (entry: LearnRegistryRepository.LearnRegistryEntry) => boolean,
     removeThreadId?: ThreadId,
+    options?: { readonly suppressAutoStage?: string | undefined },
   ) {
     const at = yield* nowIso;
     const cleared = yield* registry.modify((entries) => {
@@ -363,6 +366,9 @@ const make = Effect.gen(function* () {
           : {
               authoringThreadIds: found.authoringThreadIds.filter((id) => id !== removeThreadId),
             }),
+        ...(options?.suppressAutoStage === undefined
+          ? {}
+          : { suppressedAutoStage: options.suppressAutoStage }),
         updatedAt: at,
       };
       return Effect.succeed({
@@ -375,6 +381,78 @@ const make = Effect.gen(function* () {
       if (cleared.hadAutoWriter) yield* notifyAutoWriteChanged;
     }
     return cleared?.updated;
+  });
+
+  const closeWriterChatInBackground = Effect.fnUntraced(function* (
+    courseUid: string,
+    threadId: ThreadId,
+    startedBy: LearnChapterWriting["startedBy"] | undefined,
+  ) {
+    if (startedBy !== "heurel") {
+      yield* chats.closeInBackground(threadId);
+      return;
+    }
+    closingAutoThreads.set(threadId, courseUid);
+    yield* FiberSet.run(
+      background,
+      Effect.gen(function* () {
+        const quiet = yield* chats.close(threadId);
+        if (quiet) {
+          closingAutoThreads.delete(threadId);
+          yield* notifyAutoWriteChanged;
+        }
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("learn automatic chapter writer close-in-background failed", {
+            courseUid,
+            threadId,
+            cause,
+          }),
+        ),
+      ),
+      { startImmediately: true },
+    );
+  });
+
+  /**
+   * True while another course has an open automatic writer OR an automatic writer whose chat
+   * family is still stopping / failed to close (Case #30 one-at-a-time guarantee).
+   */
+  const hasOtherAutoWriterRunning = Effect.fnUntraced(function* (excludeCourseUid: string) {
+    for (const [, ownerUid] of closingAutoThreads) {
+      if (ownerUid !== excludeCourseUid) return true;
+    }
+    const entries = yield* registry.list;
+    for (const item of entries) {
+      if (item.courseUid === excludeCourseUid) continue;
+      const otherWriting = item.writing;
+      if (otherWriting?.startedBy !== "heurel") continue;
+      const isClosedOrMoved = otherWriting.closedAt !== undefined || otherWriting.moved === true;
+      const otherThreadId = otherWriting.threadId;
+      if (isLearnChapterWritingOpen(otherWriting)) return true;
+      if (isClosedOrMoved) {
+        const chat = yield* chats
+          .read(otherThreadId)
+          .pipe(Effect.orElseSucceed(() => ({ _tag: "Working" as const })));
+        if (chat._tag === "Working" || chat._tag === "Waiting") return true;
+        const otherProjectId = yield* findLearnCourseProjectId({
+          projectId: item.projectId,
+          workspaceRoot: item.workspaceRoot,
+        }).pipe(
+          Effect.provideService(ProjectService.ProjectService, projects),
+          Effect.orElseSucceed(() => undefined),
+        );
+        const stillBusy = yield* isLearnCourseWriting(
+          { ...item, projectId: otherProjectId },
+          { includeChildren: true },
+        ).pipe(
+          Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+          Effect.orElseSucceed(() => true),
+        );
+        if (stillBusy) return true;
+      }
+    }
+    return false;
   });
 
   const updateWritingInRegistry = Effect.fnUntraced(function* (
@@ -402,9 +480,12 @@ const make = Effect.gen(function* () {
         next: entries.map((item) => (item === found ? nextEntry : item)),
         result: {
           updated: nextEntry,
+          // Only wake waiting courses immediately when the writer ended on its own (not while
+          // closing asynchronously — `closeWriterChatInBackground` wakes them once quiet).
           autoWriterStopped:
             found.writing?.startedBy === "heurel" &&
             isLearnChapterWritingOpen(found.writing) &&
+            nextWriting?.closedAt === undefined &&
             !isLearnChapterWritingOpen(nextEntry.writing),
         },
       });
@@ -448,17 +529,24 @@ const make = Effect.gen(function* () {
     "LearnChapterWriter.finishMovedCourse",
   )(function* (moved) {
     yield* publishRemoved(moved.courseUid, moved.oldWorkspaceRoot);
+    const currentEntry = (yield* registry.list).find((item) => item.courseUid === moved.courseUid);
+    const isAuto = currentEntry?.writing?.startedBy === "heurel";
+    if (isAuto) {
+      closingAutoThreads.set(moved.threadId, moved.courseUid);
+    }
     yield* FiberSet.run(
       background,
       Effect.gen(function* () {
         const quiet = yield* chats.close(moved.threadId);
         if (!quiet) return;
+        closingAutoThreads.delete(moved.threadId);
         yield* withCourseLock(moved.courseUid)(
           clearWritingInRegistry(
             moved.courseUid,
             (entry) => entry.writing?.threadId === moved.threadId && entry.writing.moved === true,
           ),
         );
+        if (isAuto) yield* notifyAutoWriteChanged;
       }).pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("learn chapter writer could not finish closing a moved course chat", {
@@ -604,10 +692,13 @@ const make = Effect.gen(function* () {
         return;
       }
       if (chat._tag === "Gone") {
+        closingAutoThreads.delete(threadId);
         yield* clearWritingInRegistry(
           entry.courseUid,
           (current) => current.writing?.threadId === threadId,
           threadId,
+          // Stage is unfinished (checked right above); preserve suppression for automatic writers (Case #31, R6 M3).
+          writing.startedBy === "heurel" ? { suppressAutoStage: writing.stage } : undefined,
         );
         return;
       }
@@ -644,10 +735,19 @@ const make = Effect.gen(function* () {
         return;
       }
       case "Gone": {
+        closingAutoThreads.delete(threadId);
+        const ready = yield* areStageSlugsReady(
+          entry.workspaceRoot,
+          entry.courseUid,
+          writing.slugs,
+        );
         yield* clearWritingInRegistry(
           entry.courseUid,
           (current) => current.writing?.threadId === threadId,
           threadId,
+          !ready && writing.startedBy === "heurel"
+            ? { suppressAutoStage: writing.stage }
+            : undefined,
         );
         return;
       }
@@ -1325,9 +1425,24 @@ const make = Effect.gen(function* () {
             return !latestUid.isUnreadable && latestUid.courseUid === entry.courseUid;
           });
 
-          // Run expensive disk/tree/duplicate revalidation OUTSIDE the global settings write
-          // semaphore so a slow course never stalls unrelated settings updates (R5 lock-contention).
+          // Step A: validate disk/tree/duplicate/blockers and reserve in registry WITHOUT holding
+          // `serverSettings.withSettingsSnapshot` across slow I/O, SQL, or registry persistence (R6 M1).
           if (options?.startedBy === "heurel") {
+            const preState = serverSettings.readAutoWriteState();
+            const preNow = yield* DateTime.now;
+            const preNowMs = DateTime.toEpochMillis(preNow);
+            if (
+              !preState.enabled ||
+              isDeletingCourse(entry.courseUid) ||
+              effectiveEpoch !== preState.generation ||
+              effectiveLifecycleEpoch !== getCourseLifecycleEpoch(entry.courseUid)
+            ) {
+              yield* clearWaitingAutoWrite(entry.courseUid);
+              return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
+            }
+            if (hasNewerPendingDebounce(entry.courseUid, effectiveResultRev, preNowMs)) {
+              return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
+            }
             if (!(yield* verifyDiskCourseIdentity())) {
               yield* clearWaitingAutoWrite(entry.courseUid);
               return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
@@ -1357,195 +1472,217 @@ const make = Effect.gen(function* () {
               yield* clearWaitingAutoWrite(entry.courseUid);
               return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
             }
-          }
-
-          // Short, fast critical section serialized against settings writes (R4 H1/H2/H4, R5 H2/H3/M2).
-          const reserveWriter = Effect.fnUntraced(function* (finalSettings?: ServerSettingsValue) {
-            if (options?.startedBy === "heurel") {
-              const autoWriteState = serverSettings.readAutoWriteState();
-              const now = yield* DateTime.now;
-              const nowMs = DateTime.toEpochMillis(now);
-              if (
-                finalSettings?.autoWriteNextChapter !== true ||
-                !autoWriteState.enabled ||
-                isDeletingCourse(entry.courseUid) ||
-                effectiveEpoch !== autoWriteState.generation ||
-                effectiveLifecycleEpoch !== getCourseLifecycleEpoch(entry.courseUid)
-              ) {
-                yield* clearWaitingAutoWrite(entry.courseUid);
-                return { _tag: "Stale" as const };
-              }
-              if (hasNewerPendingDebounce(entry.courseUid, effectiveResultRev, nowMs)) {
-                return { _tag: "Stale" as const };
-              }
-              // Recheck pending Git save and chosen tutor's usage limit immediately before committing
-              // reservation, after all slow disk/project/tree reads (R5 H3).
-              if (yield* history.hasPendingSave(workspace.root)) {
-                return { _tag: "DeferredSave" as const };
-              }
-              const latestLimit = yield* findKnownTutorLimit(runtime.modelSelection, now);
-              if (latestLimit !== null) {
-                yield* setWaitingAutoWrite({
-                  courseUid: entry.courseUid,
-                  workspaceRoot: workspace.root,
-                  autoWrite: { limitUntil: latestLimit.limitUntil },
-                  retryAtMs: latestLimit.retryAtMs,
-                  epoch: effectiveEpoch,
-                  lifecycleEpoch: effectiveLifecycleEpoch,
-                  resultRev: effectiveResultRev,
-                });
-                return { _tag: "Stale" as const };
-              }
-              const busyNow = yield* isLearnCourseWriting(
-                {
-                  ...entry,
-                  workspaceRoot: workspace.root,
-                  projectId,
-                },
-                {
-                  includeChildren: true,
-                  includePendingRequests: true,
-                },
-              ).pipe(
-                Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
-                Effect.orElseSucceed(() => true),
-              );
-              if (busyNow) {
-                yield* setWaitingAutoWrite({
-                  courseUid: entry.courseUid,
-                  workspaceRoot: workspace.root,
-                  autoWrite: "tutor-busy",
-                  retryAtMs: null,
-                  epoch: effectiveEpoch,
-                  lifecycleEpoch: effectiveLifecycleEpoch,
-                  resultRev: effectiveResultRev,
-                });
-                return { _tag: "Stale" as const };
-              }
-              const otherAutoRunning = (yield* registry.list).some(
-                (item) =>
-                  item.courseUid !== entry.courseUid &&
-                  item.writing?.startedBy === "heurel" &&
-                  isLearnChapterWritingOpen(item.writing),
-              );
-              if (otherAutoRunning) {
-                yield* setWaitingAutoWrite({
-                  courseUid: entry.courseUid,
-                  workspaceRoot: workspace.root,
-                  autoWrite: "other-course",
-                  retryAtMs: null,
-                  epoch: effectiveEpoch,
-                  lifecycleEpoch: effectiveLifecycleEpoch,
-                  resultRev: effectiveResultRev,
-                });
-                return { _tag: "Stale" as const };
-              }
-            }
-
-            const savedEntry = yield* registry.modify<
-              LearnRegistryRepository.LearnRegistryEntry | undefined,
-              LearnError,
-              never
-            >((entries) => {
-              const found = entries.find((item) => item.courseUid === entry.courseUid);
-              if (
-                found === undefined ||
-                LearnRegistryRepository.learnRegistryPathKey(found.workspaceRoot) !== targetPathKey
-              ) {
-                return Effect.fail(new LearnOtherCourseError({ workspaceRoot: workspace.root }));
-              }
-              if (found.archivedAt !== undefined) {
-                return Effect.fail(
-                  new LearnChapterWriteConflictError({
-                    courseUid: entry.courseUid,
-                    reason: "archived",
-                  }),
-                );
-              }
-              if (
-                options?.startedBy === "heurel" &&
-                (found.writing !== undefined || found.suppressedAutoStage === nextStage)
-              ) {
-                return Effect.succeed({ next: entries, result: undefined });
-              }
-              const { suppressedAutoStage: _clearedSuppression, ...withoutSuppression } = found;
-              const nextEntry: LearnRegistryRepository.LearnRegistryEntry = {
-                ...withoutSuppression,
-                projectId,
-                writing,
-                authoringThreadIds: [
-                  ...found.authoringThreadIds.filter((id) => id !== threadId),
-                  threadId,
-                ],
-                updatedAt: startedAt,
-              };
-              return Effect.succeed({
-                next: entries.map((item) => (item === found ? nextEntry : item)),
-                result: nextEntry,
+            if (yield* hasOtherAutoWriterRunning(entry.courseUid)) {
+              yield* setWaitingAutoWrite({
+                courseUid: entry.courseUid,
+                workspaceRoot: workspace.root,
+                autoWrite: "other-course",
+                retryAtMs: null,
+                epoch: effectiveEpoch,
+                lifecycleEpoch: effectiveLifecycleEpoch,
+                resultRev: effectiveResultRev,
               });
-            });
-            if (savedEntry === undefined) {
-              yield* clearWaitingAutoWrite(entry.courseUid);
-              return { _tag: "Stale" as const };
+              return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
             }
-            rememberThreadChapter(threadId, writing.slugs);
-            const currentPending = pendingAutoChecks.get(entry.courseUid);
-            if (
-              currentPending !== undefined &&
-              (options?.startedBy !== "heurel" || currentPending.resultRev <= effectiveResultRev)
-            ) {
-              pendingAutoChecks.delete(entry.courseUid);
-            }
-            yield* clearWaitingAutoWrite(entry.courseUid);
-            yield* publishUpsert(savedEntry);
-            return { _tag: "Reserved" as const };
-          });
-
-          const reservation =
-            options?.startedBy === "heurel"
-              ? yield* serverSettings
-                  .withSettingsSnapshot((finalSettings) =>
-                    autoWriteSettingsLock.withPermits(1)(reserveWriter(finalSettings)),
-                  )
-                  .pipe(
-                    Effect.catchTags({
-                      ServerSettingsError: () =>
-                        clearWaitingAutoWrite(entry.courseUid).pipe(
-                          Effect.as({ _tag: "Stale" as const }),
-                        ),
-                    }),
-                  )
-              : yield* reserveWriter();
-          if (reservation._tag === "DeferredSave") {
-            return { _tag: "DeferredSave" } as const;
           }
-          if (reservation._tag === "Stale") {
+
+          const savedEntry = yield* registry.modify<
+            LearnRegistryRepository.LearnRegistryEntry | undefined,
+            LearnError,
+            never
+          >((entries) => {
+            const found = entries.find((item) => item.courseUid === entry.courseUid);
+            if (
+              found === undefined ||
+              LearnRegistryRepository.learnRegistryPathKey(found.workspaceRoot) !== targetPathKey
+            ) {
+              return Effect.fail(new LearnOtherCourseError({ workspaceRoot: workspace.root }));
+            }
+            if (found.archivedAt !== undefined) {
+              return Effect.fail(
+                new LearnChapterWriteConflictError({
+                  courseUid: entry.courseUid,
+                  reason: "archived",
+                }),
+              );
+            }
+            if (
+              options?.startedBy === "heurel" &&
+              (found.writing !== undefined || found.suppressedAutoStage === nextStage)
+            ) {
+              return Effect.succeed({ next: entries, result: undefined });
+            }
+            const { suppressedAutoStage: _clearedSuppression, ...withoutSuppression } = found;
+            const nextEntry: LearnRegistryRepository.LearnRegistryEntry = {
+              ...withoutSuppression,
+              projectId,
+              writing,
+              authoringThreadIds: [
+                ...found.authoringThreadIds.filter((id) => id !== threadId),
+                threadId,
+              ],
+              updatedAt: startedAt,
+            };
+            return Effect.succeed({
+              next: entries.map((item) => (item === found ? nextEntry : item)),
+              result: nextEntry,
+            });
+          });
+          if (savedEntry === undefined) {
+            yield* clearWaitingAutoWrite(entry.courseUid);
             return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
           }
 
-          // Final canonical workspace, UID, deletion, lifecycle, and committed settings generation
-          // check immediately before handing off to the launcher; roll back on mismatch (R4 H6, R5 H2/H3).
+          const rollbackUnusedReservation = Effect.gen(function* () {
+            recentThreadChapters.delete(threadId);
+            const at = yield* nowIso;
+            yield* registry
+              .modify((entries) => {
+                const found = entries.find((item) => item.courseUid === entry.courseUid);
+                if (found === undefined || found.writing?.threadId !== threadId) {
+                  return Effect.succeed({ next: entries, result: undefined });
+                }
+                const { writing: _removedWriting, ...rest } = found;
+                const updated: LearnRegistryRepository.LearnRegistryEntry = {
+                  ...rest,
+                  authoringThreadIds: found.authoringThreadIds.filter((id) => id !== threadId),
+                  updatedAt: at,
+                };
+                return Effect.succeed({
+                  next: entries.map((item) => (item === found ? updated : item)),
+                  result: updated,
+                });
+              })
+              .pipe(Effect.ignore);
+          });
+
           if (options?.startedBy === "heurel") {
+            // Step B: final identity read, followed by final blocker validation (limit, tutor,
+            // other-course, Git save) AFTER disk verification, then a pure in-memory O(1)
+            // critical check inside `withSettingsSnapshot` -> `autoWriteSettingsLock` (R6 H3, M1, M2).
             const diskOk = yield* verifyDiskCourseIdentity();
-            const postDiskState = serverSettings.readAutoWriteState();
-            const stillAuthorized =
-              diskOk &&
-              postDiskState.enabled &&
-              postDiskState.generation === effectiveEpoch &&
-              !isDeletingCourse(entry.courseUid) &&
-              effectiveLifecycleEpoch === getCourseLifecycleEpoch(entry.courseUid);
-            if (!stillAuthorized) {
-              recentThreadChapters.delete(threadId);
-              yield* clearWritingInRegistry(
-                entry.courseUid,
-                (current) => current.writing?.threadId === threadId,
-                threadId,
-              ).pipe(
-                Effect.tap(() => Effect.sync(() => recentThreadChapters.delete(threadId))),
-                Effect.ignore,
-              );
+            if (!diskOk) {
+              yield* rollbackUnusedReservation;
+              yield* clearWaitingAutoWrite(entry.courseUid);
               return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
             }
+            const preFinalChangeVersion = sweepChangeVersion;
+            const finalNow = yield* DateTime.now;
+            const latestLimit = yield* findKnownTutorLimit(runtime.modelSelection, finalNow);
+            if (latestLimit !== null) {
+              yield* rollbackUnusedReservation;
+              yield* setWaitingAutoWrite({
+                courseUid: entry.courseUid,
+                workspaceRoot: workspace.root,
+                autoWrite: { limitUntil: latestLimit.limitUntil },
+                retryAtMs: latestLimit.retryAtMs,
+                epoch: effectiveEpoch,
+                lifecycleEpoch: effectiveLifecycleEpoch,
+                resultRev: effectiveResultRev,
+              });
+              return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
+            }
+            const busyNow = yield* isLearnCourseWriting(
+              {
+                ...entry,
+                workspaceRoot: workspace.root,
+                projectId,
+              },
+              {
+                includeChildren: true,
+                includePendingRequests: true,
+                excludeRootThreadIds: [threadId],
+              },
+            ).pipe(
+              Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+              Effect.orElseSucceed(() => true),
+            );
+            if (busyNow) {
+              yield* rollbackUnusedReservation;
+              yield* setWaitingAutoWrite({
+                courseUid: entry.courseUid,
+                workspaceRoot: workspace.root,
+                autoWrite: "tutor-busy",
+                retryAtMs: null,
+                epoch: effectiveEpoch,
+                lifecycleEpoch: effectiveLifecycleEpoch,
+                resultRev: effectiveResultRev,
+              });
+              return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
+            }
+            if (yield* hasOtherAutoWriterRunning(entry.courseUid)) {
+              yield* rollbackUnusedReservation;
+              yield* setWaitingAutoWrite({
+                courseUid: entry.courseUid,
+                workspaceRoot: workspace.root,
+                autoWrite: "other-course",
+                retryAtMs: null,
+                epoch: effectiveEpoch,
+                lifecycleEpoch: effectiveLifecycleEpoch,
+                resultRev: effectiveResultRev,
+              });
+              return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
+            }
+            if (yield* history.hasPendingSave(workspace.root)) {
+              yield* rollbackUnusedReservation;
+              return { _tag: "DeferredSave" } as const;
+            }
+
+            // Pure in-memory critical check serialized against settings writes (zero I/O inside semaphore).
+            const finalDecision = yield* serverSettings
+              .withSettingsSnapshot((finalSettings) =>
+                autoWriteSettingsLock.withPermits(1)(
+                  Effect.gen(function* () {
+                    const postState = serverSettings.readAutoWriteState();
+                    const checkNowMs = DateTime.toEpochMillis(yield* DateTime.now);
+                    if (
+                      !finalSettings.autoWriteNextChapter ||
+                      !postState.enabled ||
+                      postState.generation !== effectiveEpoch ||
+                      isDeletingCourse(entry.courseUid) ||
+                      effectiveLifecycleEpoch !== getCourseLifecycleEpoch(entry.courseUid)
+                    ) {
+                      return { _tag: "Revoked" as const };
+                    }
+                    if (hasNewerPendingDebounce(entry.courseUid, effectiveResultRev, checkNowMs)) {
+                      return { _tag: "Superseded" as const };
+                    }
+                    if (sweepChangeVersion !== preFinalChangeVersion) {
+                      yield* autoWriteDue.invalidate;
+                      return { _tag: "Changed" as const };
+                    }
+                    const currentPending = pendingAutoChecks.get(entry.courseUid);
+                    if (
+                      currentPending !== undefined &&
+                      currentPending.resultRev <= effectiveResultRev
+                    ) {
+                      pendingAutoChecks.delete(entry.courseUid);
+                    }
+                    return { _tag: "Authorized" as const };
+                  }),
+                ),
+              )
+              .pipe(
+                Effect.catchTags({
+                  ServerSettingsError: () => Effect.succeed({ _tag: "Revoked" as const }),
+                }),
+              );
+
+            if (finalDecision._tag !== "Authorized") {
+              yield* rollbackUnusedReservation;
+              if (finalDecision._tag === "Revoked") {
+                yield* clearWaitingAutoWrite(entry.courseUid);
+              }
+              return { _tag: "Done", result: { _tag: "Stale", nextStage } } as const;
+            }
+            rememberThreadChapter(threadId, writing.slugs);
+            yield* clearWaitingAutoWrite(entry.courseUid);
+            yield* publishUpsert(savedEntry);
+          } else {
+            rememberThreadChapter(threadId, writing.slugs);
+            pendingAutoChecks.delete(entry.courseUid);
+            yield* clearWaitingAutoWrite(entry.courseUid);
+            yield* publishUpsert(savedEntry);
           }
 
           const threadTitle =
@@ -1733,7 +1870,11 @@ const make = Effect.gen(function* () {
               : current.writing,
           );
           if (updated?.writing?.closedAt !== undefined) {
-            yield* chats.closeInBackground(threadId);
+            yield* closeWriterChatInBackground(
+              entry.courseUid,
+              threadId,
+              updated.writing.startedBy,
+            );
           }
           const visible = visibleLearnChapterWriting(updated?.writing ?? entry.writing);
           return visible === undefined ? {} : { writing: visible };
@@ -1775,7 +1916,7 @@ const make = Effect.gen(function* () {
         };
       });
     }
-    yield* chats.closeInBackground(threadId);
+    yield* closeWriterChatInBackground(courseUid, threadId, writing.startedBy);
   });
 
   const closeForArchive: LearnChapterWriter["Service"]["closeForArchive"] = Effect.fn(
@@ -1784,29 +1925,35 @@ const make = Effect.gen(function* () {
     yield* withCourseLock(courseUid)(closeForArchiveLocked(courseUid));
   });
 
-  const beginDelete: LearnChapterWriter["Service"]["beginDelete"] = Effect.fn(
-    "LearnChapterWriter.beginDelete",
-  )(function* (courseUid) {
-    // Signal deletion immediately so any in-flight `startInternal` holding `withCourseLock`
-    // aborts before reservation/launch, then wait on `withCourseLock` to drain it cleanly.
-    deletingCourseCount.set(courseUid, (deletingCourseCount.get(courseUid) ?? 0) + 1);
-    bumpCourseLifecycleEpoch(courseUid);
-    pendingAutoChecks.delete(courseUid);
-    yield* clearWaitingAutoWrite(courseUid);
-    yield* withCourseLock(courseUid)(
-      Effect.gen(function* () {
-        pendingAutoChecks.delete(courseUid);
-        yield* clearWaitingAutoWrite(courseUid);
-      }),
-    ).pipe(Effect.onInterrupt(() => endDelete(courseUid)));
-  });
-
-  const endDelete: LearnChapterWriter["Service"]["endDelete"] = (courseUid) =>
-    Effect.sync(() => {
-      const next = (deletingCourseCount.get(courseUid) ?? 0) - 1;
-      if (next <= 0) deletingCourseCount.delete(courseUid);
-      else deletingCourseCount.set(courseUid, next);
-    });
+  const withDeleteGuard: LearnChapterWriter["Service"]["withDeleteGuard"] =
+    (courseUid) => (effect) =>
+      Effect.acquireUseRelease(
+        Effect.sync(() => {
+          // Uninterruptible acquire: signal deletion immediately so any in-flight `startInternal`
+          // holding `withCourseLock` aborts before launch, and guarantee release on any exit.
+          deletingCourseCount.set(courseUid, (deletingCourseCount.get(courseUid) ?? 0) + 1);
+          bumpCourseLifecycleEpoch(courseUid);
+          pendingAutoChecks.delete(courseUid);
+        }),
+        () =>
+          clearWaitingAutoWrite(courseUid).pipe(
+            Effect.andThen(
+              withCourseLock(courseUid)(
+                Effect.gen(function* () {
+                  pendingAutoChecks.delete(courseUid);
+                  yield* clearWaitingAutoWrite(courseUid);
+                }),
+              ),
+            ),
+            Effect.andThen(effect),
+          ),
+        () =>
+          Effect.sync(() => {
+            const next = (deletingCourseCount.get(courseUid) ?? 0) - 1;
+            if (next <= 0) deletingCourseCount.delete(courseUid);
+            else deletingCourseCount.set(courseUid, next);
+          }),
+      );
 
   const markClosedForDelete: LearnChapterWriter["Service"]["markClosedForDelete"] = Effect.fn(
     "LearnChapterWriter.markClosedForDelete",
@@ -1853,11 +2000,19 @@ const make = Effect.gen(function* () {
         if (writing.closedAt !== undefined) {
           yield* chats.finishClosing(threadId);
         }
+        const ready = yield* areStageSlugsReady(
+          entry.workspaceRoot,
+          entry.courseUid,
+          writing.slugs,
+        );
         yield* withCourseLock(entry.courseUid)(
           clearWritingInRegistry(
             entry.courseUid,
             (current) => current.writing?.threadId === threadId,
             threadId,
+            !ready && writing.startedBy === "heurel"
+              ? { suppressAutoStage: writing.stage }
+              : undefined,
           ),
         );
         return;
@@ -1873,7 +2028,11 @@ const make = Effect.gen(function* () {
         });
       }
       if (writing.closedAt !== undefined) {
-        yield* chats.finishClosing(threadId);
+        if (writing.startedBy === "heurel") {
+          yield* closeWriterChatInBackground(entry.courseUid, threadId, writing.startedBy);
+        } else {
+          yield* chats.finishClosing(threadId);
+        }
       }
       yield* withCourseLock(entry.courseUid)(
         Effect.gen(function* () {
@@ -2364,14 +2523,8 @@ const make = Effect.gen(function* () {
               return null;
             }
 
-            // Precondition 6: no other automatic chapter is currently open on this computer.
-            const otherAutoRunning = (yield* registry.list).some(
-              (item) =>
-                item.courseUid !== courseUid &&
-                item.writing?.startedBy === "heurel" &&
-                isLearnChapterWritingOpen(item.writing),
-            );
-            if (otherAutoRunning) {
+            // Precondition 6: no other automatic chapter is currently open or still stopping on this computer.
+            if (yield* hasOtherAutoWriterRunning(courseUid)) {
               yield* setWaitingAutoWrite({
                 courseUid,
                 workspaceRoot: root,
@@ -2769,6 +2922,9 @@ const make = Effect.gen(function* () {
     "LearnChapterWriter.notifyCourseRemoved",
   )(function* (courseUid, workspaceRoot) {
     bumpCourseLifecycleEpoch(courseUid);
+    for (const [threadId, ownerUid] of closingAutoThreads) {
+      if (ownerUid === courseUid) closingAutoThreads.delete(threadId);
+    }
     pendingAutoChecks.delete(courseUid);
     yield* clearWaitingAutoWrite(courseUid);
     yield* publishRemoved(courseUid, workspaceRoot);
@@ -2786,8 +2942,7 @@ const make = Effect.gen(function* () {
     finishMovedCourse,
     closeForArchive,
     closeForArchiveLocked,
-    beginDelete,
-    endDelete,
+    withDeleteGuard,
     markClosedForDelete,
     notifyCourseRemoved,
     sweepAutoWrite,

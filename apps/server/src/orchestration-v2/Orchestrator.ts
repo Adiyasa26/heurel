@@ -20247,6 +20247,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           .getMessagesById(command.threadId, [command.messageId])
           .pipe(mapDispatchError(command))).has(command.messageId)
       ) {
+        const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+        const revokedLearnAutoArm = isRevokedLearnAutoArm(
+          recovery,
+          settings,
+          serverSettings.readAutoWriteState(),
+        );
         const rotateCommandId = yield* idAllocator.allocate
           .command({ fixtureName: "usage-limit-recovery", commandName: "rotate-archive" })
           .pipe(mapDispatchError(command));
@@ -20257,8 +20263,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           limitRecovery: {
             runId: recovery.runId,
             resetAt: recovery.resetAt,
-            autoResume: true,
+            autoResume: !revokedLearnAutoArm,
             snooze: false,
+            ...(!revokedLearnAutoArm && recovery.learnAutoArm !== undefined
+              ? { learnAutoArm: recovery.learnAutoArm }
+              : {}),
           },
         }).pipe(Effect.ignore);
       }

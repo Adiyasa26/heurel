@@ -6965,6 +6965,195 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
       }
     }),
   );
+
+  it.effect(
+    "preserves learnAutoArm through snooze-only updates and receipt replay rotation, then refuses and disarms after switch-off (R6 H1)",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const events = yield* EventSink.EventSinkV2;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const threadId = ThreadId.make("learn-auto-arm-receipt-replay");
+        const projectId = ProjectId.make("learn-auto-arm-receipt-replay:project");
+
+        yield* settings.updateSettings({
+          autoWriteNextChapter: true,
+          autoResumeLimitedThreads: false,
+        });
+        yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+        yield* seedProject({
+          projectId,
+          title: "Learn receipt replay project",
+          workspaceRoot: process.cwd(),
+          defaultModelSelection: modelSelection,
+          createdAt: DateTime.formatIso(yield* DateTime.now),
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`${threadId}:create`),
+          threadId,
+          projectId,
+          title: "Learn chapter",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`${threadId}:msg`),
+          threadId,
+          messageId: MessageId.make(`${threadId}:msg`),
+          text: "Write next chapter.",
+          attachments: [],
+          dispatchMode: { type: "defer_start" },
+          createdBy: "user",
+          creationSource: "server",
+        });
+
+        const source = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+        const resetAt = DateTime.formatIso(DateTime.add(yield* DateTime.now, { minutes: 1 }));
+        const now = yield* DateTime.now;
+        yield* events.write({
+          events: [
+            {
+              id: EventId.make(`${threadId}:run`),
+              type: "run.updated",
+              threadId,
+              runId: source.id,
+              occurredAt: now,
+              payload: { ...source, status: "failed", startedAt: now, completedAt: now },
+            },
+            {
+              id: EventId.make(`${threadId}:err`),
+              type: "turn-item.updated",
+              threadId,
+              occurredAt: now,
+              payload: {
+                id: TurnItemId.make(`${threadId}:err`),
+                type: "error",
+                threadId,
+                runId: source.id,
+                nodeId: source.rootNodeId,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 2,
+                status: "failed",
+                title: "Usage limit reached",
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+                failure: {
+                  class: "usage_limit",
+                  message: "Plan limit reached.",
+                  code: "usageLimitExceeded",
+                  retryable: null,
+                  resetAt,
+                },
+              },
+            },
+          ],
+        });
+
+        const armedGen = settings.readAutoWriteState().generation;
+        yield* orchestrator.autoArmLimitRecovery({
+          commandId: CommandId.make(`learn-auto-arm:${armedGen}:${threadId}:${source.id}`),
+          threadId,
+          limitRecovery: {
+            runId: source.id,
+            resetAt,
+            autoResume: true,
+            snooze: false,
+            learnAutoArm: { generation: armedGen },
+          },
+        });
+
+        // 1) Snooze-only metadata update replaces requestId while preserving learnAutoArm.
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make(`${threadId}:snooze-only`),
+          threadId,
+          limitRecovery: { runId: source.id, resetAt, snooze: true },
+        });
+        const afterSnooze = (yield* orchestrator.getThreadProjection(threadId)).thread
+          .limitRecovery;
+        assert.strictEqual(afterSnooze?.autoResume, true);
+        assert.deepStrictEqual(afterSnooze?.learnAutoArm, { generation: armedGen });
+
+        // 2) Archive-refused continuation receipt replay rotates requestId AND preserves learnAutoArm.
+        yield* orchestrator.dispatch({
+          type: "thread.archive",
+          commandId: CommandId.make(`${threadId}:archive`),
+          threadId,
+        });
+        yield* TestClock.adjust("2 minutes");
+        const firstContCmd = {
+          type: "message.dispatch" as const,
+          commandId: CommandId.make(`${threadId}:cont-1`),
+          messageId: MessageId.make(`${threadId}:cont-1`),
+          threadId,
+          usageLimitContinuationOfRunId: source.id,
+          usageLimitRecoveryRequestId: afterSnooze!.requestId!,
+          text: "Continue where you left off.",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" as const },
+          createdBy: "agent" as const,
+          creationSource: "server" as const,
+        };
+        yield* orchestrator.dispatch(firstContCmd);
+        yield* orchestrator.dispatch({
+          type: "thread.unarchive",
+          commandId: CommandId.make(`${threadId}:unarchive`),
+          threadId,
+        });
+        // Re-set requestId to match the stored archive-refusal receipt so replay triggers rotate-archive.
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: afterSnooze!.requestId!,
+          threadId,
+          limitRecovery: {
+            runId: source.id,
+            resetAt,
+            autoResume: true,
+            snooze: false,
+            learnAutoArm: { generation: armedGen },
+          },
+        });
+        // Replay receipt with missing message -> rotate-archive must preserve learnAutoArm!
+        yield* orchestrator.dispatch(firstContCmd);
+        const afterRotate = (yield* orchestrator.getThreadProjection(threadId)).thread
+          .limitRecovery;
+        assert.strictEqual(afterRotate?.autoResume, true);
+        assert.deepStrictEqual(afterRotate?.learnAutoArm, { generation: armedGen });
+
+        // 3) Turning automatic chapters OFF causes continuation dispatch to refuse AND disarm!
+        yield* settings.updateSettings({ autoWriteNextChapter: false });
+        const [cand] = yield* projections.getLimitRecoveryCandidates({
+          threadId,
+          now: yield* DateTime.now,
+          autoResume: false,
+          snooze: false,
+        });
+        const resumeCmd =
+          cand === undefined
+            ? null
+            : limitRecoveryCommand(cand, false, DateTime.toEpochMillis(yield* DateTime.now), false);
+        assert.isNotNull(resumeCmd);
+        assert.strictEqual(resumeCmd!.type, "message.dispatch");
+        yield* orchestrator.dispatch(resumeCmd!);
+        const finalProj = yield* orchestrator.getThreadProjection(threadId);
+        assert.isUndefined(
+          finalProj.runs.find((run) => run.usageLimitContinuationOfRunId === source.id),
+        );
+        assert.strictEqual(finalProj.thread.limitRecovery?.autoResume, false);
+      }),
+  );
 });
 
 const queueResumeDisabledInstanceProjectId = ProjectId.make(

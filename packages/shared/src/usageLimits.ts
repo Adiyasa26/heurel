@@ -83,20 +83,14 @@ export function usageWindowAppliesToModel(
       return windowLimitsModel(window, model);
     }
     case "cursor": {
-      const hasSplitPools =
-        windows.some(({ id }) => id === "apiPercentUsed") &&
-        windows.some(({ id }) => id === "autoPercentUsed");
-      if (hasSplitPools) {
-        if (window.id === "totalPercentUsed") return false;
-        if (window.id === "autoPercentUsed") {
-          return /^(auto|default|grok|composer)/.test(model);
-        }
-        return true;
-      }
-      return (
-        window.id === "totalPercentUsed" ||
-        (window.id !== "autoPercentUsed" && window.id !== "apiPercentUsed")
-      );
+      const hasApi = windows.some(({ id }) => id === "apiPercentUsed");
+      const hasAuto = windows.some(({ id }) => id === "autoPercentUsed");
+      const hasSplitPools = hasApi && hasAuto;
+      const isAutoModel = /^(auto|default|grok|composer)/.test(model);
+      if (window.id === "totalPercentUsed") return !hasSplitPools;
+      if (window.id === "apiPercentUsed") return true;
+      if (window.id === "autoPercentUsed") return isAutoModel;
+      return true;
     }
     case "antigravity": {
       const slug = provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model;

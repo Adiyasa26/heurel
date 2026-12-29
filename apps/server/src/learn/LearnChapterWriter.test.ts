@@ -3404,7 +3404,7 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             expect(snoozeHarness.chats.chat(threadId).limitRecovery?.autoResume).toBe(false);
           }).pipe(Effect.provide(snoozeHarness.layer));
 
-          // R5 H2: deletion guard (`beginDelete`) cancels pending automatic work and blocks launch.
+          // R5 H2 + R6 L2: interrupt-safe `withDeleteGuard` cancels pending automatic work and blocks launch.
           const delBase = `${baseDir}/del-guard`;
           const rootDel = `${delBase}/courses/del-guard`;
           writeThreeChapterCourse(rootDel, { courseUid: "uid-del-guard", courseId: "del-guard" });
@@ -3424,14 +3424,18 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
               verifier: "quiz",
               score: 1,
             });
-            yield* writer.beginDelete("uid-del-guard");
-            yield* TestClock.adjust("6 seconds");
-            yield* writer.sweepAutoWrite;
-            expect(delHarness.launches).toHaveLength(0);
-            yield* writer.endDelete("uid-del-guard");
+            yield* writer.withDeleteGuard("uid-del-guard")(
+              Effect.gen(function* () {
+                yield* TestClock.adjust("6 seconds");
+                yield* writer.sweepAutoWrite;
+                expect(delHarness.launches).toHaveLength(0);
+              }),
+            );
           }).pipe(Effect.provide(delHarness.layer));
 
-          // R5 H3: newly known usage limit arriving mid-`startInternal` aborts reservation.
+          // R5 H3 + R6 H3/L1: newly known usage limit arriving AFTER `startInternal`'s initial
+          // limit check (during Step B's post-reservation final check, call #5) rolls back the
+          // unused reservation with zero launches AND installs the limit waiting state!
           const limitRaceBase = `${baseDir}/limit-race`;
           const rootLimitRace = `${limitRaceBase}/courses/limit-race`;
           writeThreeChapterCourse(rootLimitRace, {
@@ -3446,7 +3450,9 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             beforeGetInstance: () =>
               Effect.gen(function* () {
                 limitPicks += 1;
-                if (limitPicks === 3) {
+                // Calls 1-2: evaluateAutoWrite (pick + limit); Calls 3-4: startInternal (pick + initial limit);
+                // Call 5: Step B final `findKnownTutorLimit` AFTER reservation and `verifyDiskCourseIdentity`!
+                if (limitPicks === 5) {
                   yield* Deferred.succeed(limitEntered, undefined);
                   yield* Deferred.await(limitRelease);
                 }
@@ -3455,8 +3461,16 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
           yield* Effect.gen(function* () {
             const writer = yield* LearnChapterWriter.LearnChapterWriter;
             const learn = yield* LearnService.LearnService;
+            const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
             yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
             yield* Effect.yieldNow;
+
+            const events = yield* Queue.unbounded<unknown>();
+            yield* writer.stream({ includeAutoWrite: true }).pipe(
+              Stream.runForEach((event) => Queue.offer(events, event)),
+              Effect.forkScoped,
+            );
+            yield* Queue.take(events); // initial snapshot
 
             yield* learn.markRead({ workspaceRoot: rootLimitRace, nodeSlug: "v1" });
             yield* learn.recordExternalCheck({
@@ -3470,7 +3484,7 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             yield* TestClock.adjust("6 seconds");
             const sweepFiber = yield* writer.sweepAutoWrite.pipe(Effect.forkChild);
             yield* Deferred.await(limitEntered);
-            // Another chat on the same tutor hits a usage limit BEFORE reservation commits.
+            // Another chat on the same tutor hits a usage limit AFTER initial limit check & disk verify!
             limitRaceHarness.chats.add(ThreadId.make("mid-limit-chat"), {
               projectId: ProjectId.make("proj-other"),
               modelSelection: defaultModel,
@@ -3483,7 +3497,19 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             yield* Deferred.succeed(limitRelease, undefined);
             yield* Fiber.join(sweepFiber);
             expect(limitRaceHarness.launches).toHaveLength(0);
-          }).pipe(Effect.provide(limitRaceHarness.layer));
+            const saved = (yield* registry.list).find(
+              (item) => item.courseUid === "uid-limit-race",
+            );
+            expect(saved?.writing).toBeUndefined();
+            const waitingEvent = yield* Queue.take(events);
+            expect(waitingEvent).toMatchObject({
+              _tag: "AutoWriteUpsert",
+              course: {
+                courseUid: "uid-limit-race",
+                autoWrite: { limitUntil: "2026-12-28T15:00:00.000Z" },
+              },
+            });
+          }).pipe(Effect.scoped, Effect.provide(limitRaceHarness.layer));
 
           // R5 M1: Antigravity Claude model + healthy `gemini-5h` window does NOT clear Claude hold.
           const agyBase = `${baseDir}/agy-pool`;
@@ -3601,9 +3627,11 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
               score: 1,
             });
             yield* writer.closeForArchive("uid-sweep-c");
-            // Cancel A mid-flight via `beginDelete` (forked while A holds course lock) so A aborts
-            // cleanly and B/C aren't blocked by other-course.
-            const deleteAFiber = yield* writer.beginDelete("uid-sweep-a").pipe(Effect.forkChild);
+            // Cancel A mid-flight via `withDeleteGuard` (forked while A holds course lock) so A
+            // aborts cleanly and B/C aren't blocked by other-course.
+            const deleteAFiber = yield* writer
+              .withDeleteGuard("uid-sweep-a")(Effect.void)
+              .pipe(Effect.forkChild);
             yield* Effect.yieldNow;
             yield* Deferred.succeed(sweepRelease, undefined);
             yield* Fiber.join(deleteAFiber);
@@ -3673,6 +3701,153 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             // Durable `suppressedAutoStage` in registry still prevents automatic retry after restart!
             expect(boot2Harness.launches).toHaveLength(0);
           }).pipe(Effect.provide(boot2Harness.layer));
+
+          // R6 H2: Stopping Course A while its tutor ignores Stop retains automatic occupancy so
+          // Course B cannot start while Course A's chat is still running (Case #30).
+          const stopOccBase = `${baseDir}/stop-occ`;
+          const rootOccA = `${stopOccBase}/courses/occ-a`;
+          const rootOccB = `${stopOccBase}/courses/occ-b`;
+          writeThreeChapterCourse(rootOccA, { courseUid: "uid-occ-a", courseId: "occ-a" });
+          writeThreeChapterCourse(rootOccB, { courseUid: "uid-occ-b", courseId: "occ-b" });
+          const stopOccHarness = makeHarness(stopOccBase, { autoWriteNextChapter: true });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+
+            for (const root of [rootOccA, rootOccB]) {
+              yield* learn.markRead({ workspaceRoot: root, nodeSlug: "v1" });
+              yield* learn.recordExternalCheck({
+                workspaceRoot: root,
+                nodeSlug: "v3",
+                passed: true,
+                summary: "Passed",
+                verifier: "quiz",
+                score: 1,
+              });
+            }
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(stopOccHarness.launches).toHaveLength(1);
+            const threadA = stopOccHarness.launches[0]!.threadId;
+            // Make Course A's tutor ignore both graceful and forced stop.
+            stopOccHarness.chats.chat(threadA).stopsWith = "never";
+            yield* writer.stop({ workspaceRoot: rootOccA, courseUid: "uid-occ-a" });
+            yield* Effect.yieldNow;
+            // Another sweep while A is still stopping must NOT start Course B!
+            yield* writer.sweepAutoWrite;
+            expect(stopOccHarness.launches).toHaveLength(1);
+          }).pipe(Effect.provide(stopOccHarness.layer));
+
+          // R6 M3: Deleting the chat of an unfinished failed/stopped automatic writer persists
+          // `suppressedAutoStage` so saving another result does NOT automatically retry (Case #31).
+          const delChatBase = `${baseDir}/del-chat`;
+          const rootDelChat = `${delChatBase}/courses/del-chat`;
+          writeThreeChapterCourse(rootDelChat, {
+            courseUid: "uid-del-chat",
+            courseId: "del-chat",
+          });
+          const delChatHarness = makeHarness(delChatBase, { autoWriteNextChapter: true });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+
+            yield* learn.markRead({ workspaceRoot: rootDelChat, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootDelChat,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(delChatHarness.launches).toHaveLength(1);
+            const threadId = delChatHarness.launches[0]!.threadId;
+            // Writer fails before writing its first lesson, then its chat is deleted.
+            delChatHarness.chats.endRun(threadId, "failed", {
+              class: "unknown",
+              message: "Failed",
+            });
+            yield* writer.follow(threadId);
+            delChatHarness.chats.chat(threadId).isDeleted = true;
+            yield* writer.follow(threadId);
+
+            // Saving another qualifying result must NOT retry the failed stage without a click!
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootDelChat,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed again",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(delChatHarness.launches).toHaveLength(1);
+          }).pipe(Effect.provide(delChatHarness.layer));
+
+          // R6 M2: Saving a newer result during Step B's final check rolls back the stale
+          // reservation without launching and preserves the newer 5-second debounce!
+          const stepBM2Base = `${baseDir}/stepb-m2`;
+          const rootStepBM2 = `${stepBM2Base}/courses/stepb-m2`;
+          writeThreeChapterCourse(rootStepBM2, {
+            courseUid: "uid-stepb-m2",
+            courseId: "stepb-m2",
+          });
+          const stepBEntered = yield* Deferred.make<void>();
+          const stepBRelease = yield* Deferred.make<void>();
+          let stepBPicks = 0;
+          const stepBM2Harness = makeHarness(stepBM2Base, {
+            autoWriteNextChapter: true,
+            beforeGetInstance: () =>
+              Effect.gen(function* () {
+                stepBPicks += 1;
+                if (stepBPicks === 5) {
+                  yield* Deferred.succeed(stepBEntered, undefined);
+                  yield* Deferred.await(stepBRelease);
+                }
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+
+            yield* learn.markRead({ workspaceRoot: rootStepBM2, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootStepBM2,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            const sweepFiber = yield* writer.sweepAutoWrite.pipe(Effect.forkChild);
+            yield* Deferred.await(stepBEntered);
+            // Save a newer result during Step B's final verification.
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootStepBM2,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Newer result mid-StepB",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* Deferred.succeed(stepBRelease, undefined);
+            yield* Fiber.join(sweepFiber);
+            // Stale reservation rolled back — zero launches before newer 5s debounce expires!
+            expect(stepBM2Harness.launches).toHaveLength(0);
+            yield* TestClock.adjust("6 seconds");
+            yield* writer.sweepAutoWrite;
+            expect(stepBM2Harness.launches).toHaveLength(1);
+          }).pipe(Effect.provide(stepBM2Harness.layer));
         }),
       ),
   );
