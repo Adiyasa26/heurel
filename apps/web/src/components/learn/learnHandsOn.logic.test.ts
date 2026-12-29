@@ -107,6 +107,13 @@ describe("deriveLearnNotchRestingState", () => {
     expect(deriveLearnNotchRestingState({ ...base, node })).toBe("failing");
   });
 
+  it("reports a failed recheck while the prior pass still holds mastery", () => {
+    const node = { lastCheck: check(true), lastRecheckFailure: check(false) };
+    expect(deriveLearnNotchRestingState({ ...base, node })).toBe("failing");
+    expect(isLearnCheckPassing(node)).toBe(false);
+    expect(tallyLearnCheck(node)).toEqual({ passed: 0, total: 1 });
+  });
+
   it("drops the Twin-Rep prompt after a pass and cues it until then", () => {
     expect(
       deriveLearnNotchRestingState({

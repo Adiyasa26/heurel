@@ -287,6 +287,14 @@ describe("LearnService", () => {
         });
         expect(bothPass.twinRep?.assistedPassAt).toBeDefined();
         expect(bothPass.fsrs).toBeUndefined();
+        yield* writeWorkspaceFile(workspaceRoot, "exercises/unwrap.ts", "pending");
+        expect(yield* learn.runCheck({ workspaceRoot, nodeSlug })).toMatchObject({
+          status: "assisted",
+          lastCheck: { passed: true },
+          lastRecheckFailure: { passed: false },
+          twinRep: { status: "pending", lastCheck: { passed: false } },
+        });
+        yield* writeWorkspaceFile(workspaceRoot, "exercises/unwrap.ts", "both");
         yield* TestClock.adjust("1 second");
         const recheck = yield* learn.runCheck({ workspaceRoot, nodeSlug });
         expect(recheck).toMatchObject({ status: "assisted", twinRep: { status: "pending" } });
@@ -2202,12 +2210,13 @@ describe("LearnService", () => {
         lastCheck: { passed: true },
       });
 
-      // 4. A graded failure is recorded like any other failed check.
+      // 4. A graded failure on an already-owned node preserves prior mastery and records lastRecheckFailure.
       yield* saveWorkbook(Fixtures.sheetsWorkbook());
       const failed = yield* learn.runCheck({ workspaceRoot, nodeSlug });
       expect(failed).toMatchObject({
-        status: "active",
-        lastCheck: { passed: false, reasonCode: "assertion_failed", verifier: "file" },
+        status: "owned",
+        lastCheck: { passed: true, verifier: "file" },
+        lastRecheckFailure: { passed: false, reasonCode: "assertion_failed", verifier: "file" },
       });
 
       // 5. A path out of the workspace is refused before anything is read.
@@ -2321,8 +2330,9 @@ describe("LearnService", () => {
           }
 
           expect(yield* check(Fixtures.sheetsWorkbook())).toMatchObject({
-            status: "active",
-            lastCheck: { passed: false, reasonCode: "assertion_failed" },
+            status: "owned",
+            lastCheck: { passed: true, verifier: "file" },
+            lastRecheckFailure: { passed: false, reasonCode: "assertion_failed" },
           });
         }).pipe(Effect.provide(layerTest)),
     );
@@ -4456,6 +4466,31 @@ describe("LearnService evidence ledger", () => {
           status: "assisted",
           twinRep: { status: "pending" },
         });
+
+        const retry = {
+          workspaceRoot,
+          nodeSlug: "planned-quiz",
+          passed: true,
+          verifier: "quiz",
+          score: 1,
+          assisted: true,
+          summary: "Assisted pass",
+        } as const;
+        const silver = yield* learn.recordExternalCheck(retry);
+        expect(silver.status).toBe("assisted");
+        yield* writeWorkspaceFile(workspaceRoot, "course/nodes/planned-quiz/material.md", "");
+        const blocked = yield* learn.recordExternalCheck({
+          ...retry,
+          summary: "Inconclusive retry",
+        });
+        expect(blocked.attempt?.outcomeStatus).toBe("inconclusive");
+        expect(blocked.status).toBe("assisted");
+        expect(blocked.lastCheck).toEqual(silver.lastCheck);
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/planned-quiz/material.md",
+          validQuizMaterial,
+        );
 
         const freshQuiz = yield* learn.recordExternalCheck({
           workspaceRoot,

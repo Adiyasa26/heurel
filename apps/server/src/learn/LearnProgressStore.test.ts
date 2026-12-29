@@ -465,6 +465,9 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
           );
           db.close();
           yield* store.updateFormat(file);
+          expect((yield* store.head(file))?.version, sample).toBe(
+            LearnProgressStore.LEARN_PROGRESS_VERSION,
+          );
           const view = yield* store.read(file, { history: FULL_HISTORY });
           expect(view, sample).toMatchObject({ uid: "uid-sample", courseId: "sample", rev: 1 });
           expect(view?.progress, sample).toEqual(SAMPLE_RECORDS.progress);
@@ -473,9 +476,11 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
       }),
     );
 
+    const nextVersion = LearnProgressStore.LEARN_PROGRESS_VERSION + 1;
+    const afterNextVersion = nextVersion + 1;
     const addNotes = "ALTER TABLE lessons ADD COLUMN note TEXT";
     const migrationStep = (sql: string): LearnProgressStore.LearnProgressStep => ({
-      version: 2,
+      version: nextVersion,
       run: (db) => db.exec(sql),
       expect: ({ lessons = [], ...tables }) => ({
         ...tables,
@@ -491,7 +496,7 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
         const before = NodeFS.readFileSync(file);
         const app = LearnProgressStore.makeWithSteps([
           {
-            version: 2,
+            version: nextVersion,
             run: (db) => db.exec("CREATE TABLE notes (text TEXT); DROP TABLE mistakes"),
             expect: ({ mistakes: _mistakes, ...tables }) => ({ ...tables, notes: [] }),
           },
@@ -507,9 +512,9 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
     it.effect("checks every one of several steps against the format of that step", () =>
       Effect.gen(function* () {
         const { file, store } = yield* importedCourse;
-        // Version 3 has no such column and another name for a table that version 2 still had.
+        // The second step renames a column that the first step added.
         const renameNote: LearnProgressStore.LearnProgressStep = {
-          version: 3,
+          version: afterNextVersion,
           run: (db) => db.exec("ALTER TABLE lessons RENAME COLUMN note TO remark"),
           expect: ({ lessons = [], ...tables }) => ({
             ...tables,
@@ -530,7 +535,7 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
         expect((yield* app.read(file, { history: FULL_HISTORY }))?.progress).toEqual(
           SAMPLE_RECORDS.progress,
         );
-        expect((yield* store.head(file))?.version).toBe(3);
+        expect((yield* store.head(file))?.version).toBe(afterNextVersion);
 
         NodeFS.writeFileSync(file, "");
         expect(yield* Effect.flip(app.updateFormat(file))).toMatchObject({
@@ -564,14 +569,17 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
           expect(NodeFS.readFileSync(file).equals(before)).toBe(true);
 
           const app = storeWithMigration(addNotes);
-          expect(yield* Effect.flip(app.read(file))).toMatchObject({ version: 1, supported: 2 });
+          expect(yield* Effect.flip(app.read(file))).toMatchObject({
+            version: LearnProgressStore.LEARN_PROGRESS_VERSION,
+            supported: nextVersion,
+          });
           yield* app.updateFormat(file);
           yield* app.updateFormat(file);
           expect((yield* app.read(file, { history: FULL_HISTORY }))?.progress).toEqual(
             SAMPLE_RECORDS.progress,
           );
 
-          // An app that only knows version 1 still reads the summary, and writes nothing.
+          // An app that only knows the current version still reads the summary, and writes nothing.
           const updated = NodeFS.readFileSync(file);
           expect((yield* store.head(file))?.summary.title).toBe("Sample course");
           for (const operation of [
@@ -581,7 +589,7 @@ it.layer(testLayer)("LearnProgressStore", (it) => {
           ]) {
             expect(yield* Effect.flip(operation)).toMatchObject({
               _tag: "LearnProgressVersionError",
-              version: 2,
+              version: nextVersion,
             });
           }
           expect(NodeFS.readFileSync(file).equals(updated)).toBe(true);

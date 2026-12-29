@@ -23,7 +23,12 @@ import { Collapsible, CollapsiblePanel } from "~/components/ui/collapsible";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
 
-import { ungradedCheck, isLearnObservationCheck } from "./learnHandsOn.logic";
+import {
+  ungradedCheck,
+  isLearnObservationCheck,
+  latestLearnCheck,
+  latestRecheckFailed,
+} from "./learnHandsOn.logic";
 import { LearnUngradedLabel } from "./LearnUngradedLabel";
 import type { LearnQuickHelpControl } from "./learnQuickHelpStore";
 import { isLearnNodeAssistedAwaitingTwinRep, nextLearnHintKindLabel } from "./learnPane.logic";
@@ -100,9 +105,11 @@ export function LearnChallengeBar({
 
   const awaitingTwinRep = isLearnNodeAssistedAwaitingTwinRep(node);
   const nextKind = nextLearnHintKindLabel(node.hintLevel);
-  const hasDetails = node.lastCheck !== undefined || node.hints.length > 0;
+  const latestCheck = latestLearnCheck(node);
+  const recheckFailed = latestRecheckFailed(node);
+  const hasDetails = latestCheck !== undefined || node.hints.length > 0;
   const pending = ungradedCheck(node);
-  const checkFailed = node.lastCheck !== undefined && !node.lastCheck.passed;
+  const checkFailed = latestCheck !== undefined && !latestCheck.passed;
   const expanded = detailsOpen || checkFailed || node.hints.length > 0;
 
   const hintTooltip = (() => {
@@ -139,7 +146,7 @@ export function LearnChallengeBar({
         </Badge>
       );
     }
-    if (node.lastCheck === undefined) {
+    if (latestCheck === undefined) {
       return (
         <Badge size="sm" variant="outline">
           <T>Not checked</T>
@@ -152,7 +159,7 @@ export function LearnChallengeBar({
           <LearnUngradedLabel status={pending} />
         </Badge>
       );
-    if (node.lastCheck.passed) {
+    if (latestCheck.passed) {
       return (
         <Badge size="sm" variant="success">
           <CheckCircle2Icon />
@@ -163,7 +170,7 @@ export function LearnChallengeBar({
     return (
       <Badge size="sm" variant="error">
         <XCircleIcon />
-        <T>Failed</T>
+        {recheckFailed ? <T>Recheck failed</T> : <T>Failed</T>}
       </Badge>
     );
   })();
@@ -216,6 +223,11 @@ export function LearnChallengeBar({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {checkStatusBadge}
+          {node.checkChangedSincePass ? (
+            <Badge size="sm" variant="warning" data-testid="learn-challenge-check-changed">
+              <T>Changed since you passed</T>
+            </Badge>
+          ) : null}
           {quickHelp?.active ? (
             <>
               <Badge size="sm" variant="warning" data-testid="learn-quick-help-chip">
@@ -232,7 +244,7 @@ export function LearnChallengeBar({
               <T>Assisted · a solo lap makes it Mastered</T>
             </Badge>
           ) : null}
-          {!node.lastCheck?.sandboxed &&
+          {!latestCheck?.sandboxed &&
           !node.assessmentCapability &&
           (node.checkSpec?.command ?? node.fileCheck?.path) ? (
             <code className="hidden max-w-56 truncate rounded bg-muted/70 px-1.5 py-0.5 font-mono text-2xs text-muted-foreground sm:inline">
@@ -325,42 +337,42 @@ export function LearnChallengeBar({
         <Collapsible open={expanded} onOpenChange={setDetailsOpen}>
           <CollapsiblePanel>
             <div className="mt-2 flex max-h-56 flex-col gap-2 overflow-y-auto border-t border-border/60 pt-2">
-              {node.lastCheck &&
+              {latestCheck &&
               !pending &&
-              !node.lastCheck.passed &&
-              (node.lastCheck.misconceptionTag || node.lastCheck.feedback) ? (
+              !latestCheck.passed &&
+              (latestCheck.misconceptionTag || latestCheck.feedback) ? (
                 <Alert variant="error">
                   <AlertCircleIcon />
                   <AlertTitle>
                     <span className="inline-flex flex-wrap items-center gap-1.5">
                       <T>Misconception detected</T>
-                      {node.lastCheck.misconceptionTag ? (
+                      {latestCheck.misconceptionTag ? (
                         <Badge size="sm" variant="error">
-                          {node.lastCheck.misconceptionTag}
+                          {latestCheck.misconceptionTag}
                         </Badge>
                       ) : null}
                     </span>
                   </AlertTitle>
-                  {node.lastCheck.feedback ? (
-                    <AlertDescription>{node.lastCheck.feedback}</AlertDescription>
+                  {latestCheck.feedback ? (
+                    <AlertDescription>{latestCheck.feedback}</AlertDescription>
                   ) : null}
                 </Alert>
               ) : null}
 
-              {node.lastCheck && node.lastCheck.output.trim().length > 0 ? (
+              {latestCheck && latestCheck.output.trim().length > 0 ? (
                 <div className="rounded-md border border-border/70 bg-muted/40">
                   <div className="flex items-center justify-between border-b border-border/60 px-2.5 py-1 text-2xs text-muted-foreground">
                     <span>
                       <T>Check output</T>
                     </span>
-                    {node.lastCheck.truncated ? (
+                    {latestCheck.truncated ? (
                       <span>
                         <T>Showing tail</T>
                       </span>
                     ) : null}
                   </div>
                   <pre className="max-h-32 overflow-auto px-2.5 py-2 font-mono text-2xs whitespace-pre-wrap text-foreground/90">
-                    {node.lastCheck.output}
+                    {latestCheck.output}
                   </pre>
                 </div>
               ) : null}

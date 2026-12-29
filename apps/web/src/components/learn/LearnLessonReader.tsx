@@ -15,9 +15,18 @@ import {
 import { parseLearnBeats } from "@heurel/shared/learnBeats";
 import { isLearnNodeDone, resolveLearnNodeKind } from "@heurel/shared/learnTree";
 import { part, plural, T, useGT, useMessages } from "gt-react";
-import { ArrowRightIcon, BookOpenIcon, LockIcon, TriangleAlertIcon } from "lucide-react";
+import {
+  ArrowRightIcon,
+  BookOpenIcon,
+  CheckCircle2Icon,
+  LockIcon,
+  RefreshCwIcon,
+  TriangleAlertIcon,
+  XCircleIcon,
+} from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from "react";
 
+import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { ScrollArea } from "~/components/ui/scroll-area";
@@ -28,9 +37,11 @@ import { cn } from "~/lib/utils";
 import { LearnAdaptivePractice } from "./LearnAdaptivePractice";
 import { LearnBeatLesson } from "./LearnBeatLesson";
 import { LearnHandsOnCard, type LearnHandsOnCardProps } from "./LearnHandsOnCard";
+import { learnCheckCriteria } from "./learnHandsOn.logic";
 import { LearnMarkdown } from "./LearnMarkdown";
 import { LearnMasteryRule } from "./LearnMasteryRule";
 import { LearnMaterialCanvas } from "./LearnMaterialCanvas";
+import { LearnNodeStatus } from "./LearnNodeStatus";
 import { LearnPatchProposalCard } from "./LearnPatchProposalCard";
 import { LEARN_CLUSTER_TONES, learnNodeKindMeta, learnReadingMinutes } from "./learnNodeMeta";
 import {
@@ -123,6 +134,9 @@ export interface LearnLessonReaderProps extends LearnEvidenceActions {
   readonly twinRep?:
     | Pick<LearnHandsOnSessionView, "canStartTwinRep" | "startingTwinRep" | "startTwinRep">
     | undefined;
+  /** Runs the lesson's current check or jumps to its quiz when the check changed since pass. */
+  readonly onRecheck?: (() => void) | undefined;
+  readonly rechecking?: boolean | undefined;
   /** The Hands-On Practice card, given only for a module practised in its target app. */
   readonly handsOnCard?:
     | Omit<LearnHandsOnCardProps, "node" | "workspaceRoot" | "environmentId">
@@ -180,6 +194,8 @@ export function LearnLessonReader({
   onDiscardJournalProposal,
   onConfirmWidgetResult,
   twinRep,
+  onRecheck,
+  rechecking = false,
   handsOnCard,
 }: LearnLessonReaderProps) {
   const gt = useGT();
@@ -244,6 +260,17 @@ export function LearnLessonReader({
   const cue = node?.zoomContent.cue.trim() ?? "";
   const lede = summary || cue;
   const done = node !== null && isLearnNodeDone(node);
+  const recheckCriteria =
+    node?.lastRecheckFailure === undefined
+      ? []
+      : learnCheckCriteria({
+          lastCheck: node.lastRecheckFailure,
+          lastCheckCriteria: node.lastRecheckFailureCriteria,
+        });
+  const showRecheckBanner =
+    node !== null &&
+    (node.status === "owned" || node.status === "assisted") &&
+    (node.checkChangedSincePass === true || node.lastRecheckFailure !== undefined);
   const moveOn = (slug: string) => {
     onMoveOn?.();
     onSelectNode(slug);
@@ -333,6 +360,93 @@ export function LearnLessonReader({
                       ) : null}
                     </header>
                   )}
+                  {showRecheckBanner && node ? (
+                    <div
+                      role="region"
+                      aria-label={gt`Recheck updated lesson check`}
+                      data-testid="learn-check-changed-banner"
+                      className="mx-auto flex w-full max-w-(--learn-measure) flex-col gap-2.5 rounded-xl border border-warning/40 bg-warning/6 px-4 py-3 text-sm"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <LearnNodeStatus
+                            status={node.status === "owned" ? "owned" : "assisted"}
+                          />
+                          {node.checkChangedSincePass ? (
+                            <Badge
+                              size="control"
+                              variant="warning"
+                              data-testid="learn-header-check-changed"
+                            >
+                              <T>Changed since you passed</T>
+                            </Badge>
+                          ) : null}
+                        </div>
+                        {onRecheck ? (
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            disabled={rechecking}
+                            data-testid="learn-recheck-button"
+                            onClick={onRecheck}
+                          >
+                            {rechecking ? (
+                              <Spinner size="xs" />
+                            ) : (
+                              <RefreshCwIcon aria-hidden="true" className="size-3.5" />
+                            )}
+                            <T>Recheck</T>
+                          </Button>
+                        ) : null}
+                      </div>
+                      {node.lastRecheckFailure ? (
+                        <div
+                          role="status"
+                          data-testid="learn-recheck-failure"
+                          className="flex flex-col gap-1.5 rounded-lg border border-destructive/30 bg-background/80 px-3 py-2 text-xs"
+                        >
+                          <p className="font-medium text-destructive">
+                            <T>Recheck did not pass yet. Your previous pass is still kept.</T>
+                          </p>
+                          {recheckCriteria.length > 0 ? (
+                            <ul className="flex flex-col gap-1">
+                              {recheckCriteria.map((criterion) => (
+                                <li
+                                  key={`${criterion.label}:${criterion.passed ? "p" : "f"}`}
+                                  className="flex items-start gap-1.5"
+                                >
+                                  {criterion.passed ? (
+                                    <CheckCircle2Icon
+                                      aria-label={gt`Passed`}
+                                      className="mt-0.5 size-3.5 shrink-0 text-success"
+                                    />
+                                  ) : (
+                                    <XCircleIcon
+                                      aria-label={gt`Failed`}
+                                      className="mt-0.5 size-3.5 shrink-0 text-destructive"
+                                    />
+                                  )}
+                                  <span className="min-w-0">
+                                    {criterion.label}
+                                    {criterion.detail ? `: ${criterion.detail}` : ""}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : node.lastRecheckFailure.feedback?.trim() ? (
+                            <p className="text-muted-foreground">
+                              {node.lastRecheckFailure.feedback.trim()}
+                            </p>
+                          ) : node.lastRecheckFailure.output.trim().length > 0 ? (
+                            <p className="line-clamp-4 font-mono whitespace-pre-line text-muted-foreground">
+                              {node.lastRecheckFailure.output.trim()}
+                            </p>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {needsRepair ? (
                     <div
                       role="note"
@@ -481,8 +595,7 @@ export function LearnLessonReader({
                     ) : null}
                     {kind !== "article" && node.quiz && node.quiz.questions.length > 0 ? (
                       <LearnQuizCanvas
-                        // A fresh attempt for every module.
-                        key={`${node.courseId}:${node.slug}`}
+                        key={`${node.courseId}:${node.slug}:${node.assessmentCapability?.assessmentRevision ?? ""}`}
                         quiz={node.quiz}
                         cwd={workspaceRoot}
                         environmentId={environmentId}

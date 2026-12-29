@@ -85,6 +85,7 @@ import type { LearnConnectedBuildsOnLink } from "./learnConnectedCourses.logic";
 
 import {
   isLearnCheckPassing,
+  latestMainCheck,
   ungradedCheck,
   isLearnNodeHandsOnEligible,
   isFigmaSvgExportExercise,
@@ -1176,6 +1177,11 @@ function ExpandedModuleContent({
           {isLearnNodeDue(selected, learnDueSlugSet(tree)) ? (
             <LearnNodeStatus status="due" />
           ) : null}
+          {selected.checkChangedSincePass ? (
+            <Badge variant="warning" size="control" data-testid="learn-details-check-changed">
+              <T>Changed since you passed</T>
+            </Badge>
+          ) : null}
           <Badge variant="outline" size="control" data-testid="learn-details-kind">
             <KindIcon />
             {m(kindMeta.label)}
@@ -1707,7 +1713,8 @@ function CheckListBlock({
   const passedCount = counted.filter((item) => item.state === "passed").length;
   const failedCount = counted.length - passedCount;
   const passing = node !== null && isLearnCheckPassing(node);
-  const twinPending = node?.lastCheck?.passed === true && !passing && failedCount === 0;
+  const main = node && latestMainCheck(node);
+  const twinPending = main?.passed === true && !passing && failedCount === 0;
 
   // Until the document arrives, the tree summary keeps the row steady without guessing a result.
   const pending = node && ungradedCheck(node);
@@ -1831,9 +1838,7 @@ function CheckListBlock({
               ) : null}
             </ul>
           )}
-          {node?.lastCheck?.verifier ? (
-            <CheckVerifierNote verifier={node.lastCheck.verifier} />
-          ) : null}
+          {main?.verifier ? <CheckVerifierNote verifier={main.verifier} /> : null}
           {hiddenCount > 0 ? (
             <button
               type="button"

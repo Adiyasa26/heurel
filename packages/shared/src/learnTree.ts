@@ -849,6 +849,7 @@ const readQuizQuestion = (raw: unknown, fallbackId: string): LearnQuizQuestion |
         ? "multi-choice"
         : "single-choice");
   const misconceptionTag = readString(item.misconceptionTag);
+  const figureId = readString(item.figureId)?.slice(0, 128);
   const sampleAnswer =
     readString(item.sampleAnswer) ??
     (typeof item.answer === "string" ? readString(item.answer) : undefined);
@@ -861,6 +862,7 @@ const readQuizQuestion = (raw: unknown, fallbackId: string): LearnQuizQuestion |
       ...(sampleAnswer === undefined ? {} : { sampleAnswer }),
       explanation,
       ...(misconceptionTag === undefined ? {} : { misconceptionTag }),
+      ...(figureId === undefined ? {} : { figureId }),
     };
   }
   if (options === undefined || options.length < 2 || rawIndices === undefined) return undefined;
@@ -879,6 +881,7 @@ const readQuizQuestion = (raw: unknown, fallbackId: string): LearnQuizQuestion |
     correctIndices,
     explanation,
     ...(misconceptionTag === undefined ? {} : { misconceptionTag }),
+    ...(figureId === undefined ? {} : { figureId }),
   };
 };
 

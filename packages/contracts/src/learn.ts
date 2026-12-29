@@ -203,6 +203,8 @@ export const LearnQuizQuestion = Schema.Struct({
   sampleAnswer: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
   explanation: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)),
   misconceptionTag: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
+  /** Optional `data-figure` / visual primitive id from the same lesson linked to this question. */
+  figureId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
 });
 export type LearnQuizQuestion = typeof LearnQuizQuestion.Type;
 
@@ -1100,6 +1102,8 @@ export const LearnTreeNodeSummary = Schema.Struct({
   cognitiveType: Schema.optional(LearnCognitiveType),
   /** True when the node was marked owned via an unassisted cluster diagnostic test-out. */
   testedOut: Schema.optional(Schema.Boolean),
+  /** True when the lesson's check changed after the learner's latest clean pass. */
+  checkChangedSincePass: Schema.optional(Schema.Boolean),
   cluster: Schema.optional(LearnSlug),
   icon: Schema.optional(LearnNodeIcon),
   hasQuiz: Schema.optional(Schema.Boolean),
@@ -1166,6 +1170,12 @@ export const LearnNodeDocument = Schema.Struct({
   hints: Schema.Array(LearnHintStep),
   twinRep: Schema.optional(LearnTwinRep),
   lastCheck: Schema.optional(LearnCheckResult),
+  /** True when the lesson's check changed after the learner's latest clean pass. */
+  checkChangedSincePass: Schema.optional(Schema.Boolean),
+  /** Latest failed recheck while keeping a prior passing `lastCheck` intact. */
+  lastRecheckFailure: Schema.optional(LearnCheckResult),
+  /** Criteria from the latest failed recheck while keeping the prior passing check intact. */
+  lastRecheckFailureCriteria: Schema.optional(Schema.Array(LearnCheckCriterion)),
   /** Workspace-relative path of the node's exercise file, only when it stays inside the workspace. */
   exercisePath: Schema.optional(Schema.String.check(Schema.isMaxLength(1_024))),
   prerequisites: Schema.optional(Schema.Array(LearnSlug)),
@@ -1551,6 +1561,8 @@ export const LearnRecordExternalCheckInput = Schema.Struct({
   ),
   /** A pass made after the answers were shown, such as a quiz retry, counts as Silver, never Gold. */
   assisted: Schema.optional(Schema.Boolean),
+  /** The revision the client graded, so a stale quiz cannot certify a newer check. */
+  assessmentRevision: Schema.optional(LearnAssessmentRevision),
 });
 export type LearnRecordExternalCheckInput = typeof LearnRecordExternalCheckInput.Type;
 
