@@ -60,6 +60,7 @@ Heurel is an open-source control plane for coding agents. It gives the coding ag
 - [Context in portable handoffs](./portable-handoffs.md) — How conversation context transfers across provider switches and forks.
 - [Files in question answers](./question-attachments.md) — Attaching files and images when answering agent questions.
 - [Use your own files, web pages, and courses](./learn-material.md) — Building a Learn course on your files, web pages, and past courses.
+- [Learn chapters and usage limits](./learn-chapters.md) — Staged chapters, pausing on usage limits, and writing the next chapter automatically.
 - [Terminal](./terminal.md) — Integrated host terminals, scrollback limits, custom shells, and fish config.
 
 ### Workspace tools & media

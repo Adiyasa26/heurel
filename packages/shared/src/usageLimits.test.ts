@@ -20,6 +20,8 @@ import {
   paceOf,
   paceRemainingPercent,
   usageLimitDisplayPercent,
+  usageReportConfirmsModelCapacity,
+  usageWindowAppliesToModel,
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
 } from "./usageLimits.ts";
@@ -1364,4 +1366,168 @@ describe("external usage links", () => {
     expect(collectExternalUsageLinks(presentations)).toHaveLength(links);
     expect(collectLimitNotices(presentations)).toHaveLength(notices);
   });
+});
+
+describe("usageWindowAppliesToModel", () => {
+  const mkWindow = (
+    id: string,
+    extra: { readonly usedPercent?: number; readonly resetsAt?: string } = {},
+  ) => ({
+    ...window,
+    id,
+    usedPercent: 10,
+    ...extra,
+  });
+  const mkProvider = (
+    driver: string,
+    windows: ReadonlyArray<ReturnType<typeof mkWindow>>,
+    models: ReadonlyArray<{ readonly slug: string; readonly aliases?: ReadonlyArray<string> }> = [],
+  ) =>
+    ({
+      driver: ProviderDriverKind.make(driver),
+      models,
+      usageLimits: { checkedAt: "2026-09-03T12:00:00.000Z", windows },
+    }) as unknown as ServerProvider;
+
+  it.each([
+    // Cursor single-pool and split-pool combinations (R6 M5)
+    ["cursor", ["apiPercentUsed"], "apiPercentUsed", "claude-sonnet-4-6", true],
+    ["cursor", ["apiPercentUsed"], "apiPercentUsed", "auto", true],
+    ["cursor", ["autoPercentUsed"], "autoPercentUsed", "claude-sonnet-4-6", false],
+    ["cursor", ["autoPercentUsed"], "autoPercentUsed", "auto", true],
+    ["cursor", ["autoPercentUsed"], "autoPercentUsed", "composer-1", true],
+    ["cursor", ["totalPercentUsed"], "totalPercentUsed", "claude-sonnet-4-6", true],
+    ["cursor", ["totalPercentUsed"], "totalPercentUsed", "auto", true],
+    [
+      "cursor",
+      ["totalPercentUsed", "apiPercentUsed", "autoPercentUsed"],
+      "totalPercentUsed",
+      "claude-sonnet-4-6",
+      false,
+    ],
+    [
+      "cursor",
+      ["totalPercentUsed", "apiPercentUsed", "autoPercentUsed"],
+      "apiPercentUsed",
+      "claude-sonnet-4-6",
+      true,
+    ],
+    [
+      "cursor",
+      ["totalPercentUsed", "apiPercentUsed", "autoPercentUsed"],
+      "autoPercentUsed",
+      "claude-sonnet-4-6",
+      false,
+    ],
+    [
+      "cursor",
+      ["totalPercentUsed", "apiPercentUsed", "autoPercentUsed"],
+      "autoPercentUsed",
+      "auto",
+      true,
+    ],
+    // Antigravity gemini vs 3p pools
+    ["antigravity", ["gemini-5h"], "gemini-5h", "claude-sonnet-4-6", false],
+    ["antigravity", ["gemini-5h"], "gemini-5h", "gemini-4-neon", true],
+    ["antigravity", ["3p-5h"], "3p-5h", "claude-sonnet-4-6", true],
+    ["antigravity", ["3p-5h"], "3p-5h", "gemini-4-neon", false],
+    // OpenCode go_ and upstream pools
+    ["opencode", ["go_5h"], "go_5h", "opencode-go/model", true],
+    ["opencode", ["go_5h"], "go_5h", "anthropic/claude-sonnet", false],
+    ["opencode", ["console_5h"], "console_5h", "anthropic/claude-sonnet", false],
+    ["opencode", ["console_5h"], "console_5h", "opencode/big-pickle", true],
+    // Claude scoped weekly windows and monthly_spend fallback
+    ["claudeAgent", ["seven_day_sonnet"], "seven_day_sonnet", "claude-opus-4-6", false],
+    ["claudeAgent", ["seven_day_sonnet"], "seven_day_sonnet", "claude-sonnet-4-6", true],
+    ["claudeAgent", ["five_hour", "monthly_spend"], "monthly_spend", "claude-sonnet-4-6", false],
+  ] as const)(
+    "%s with windows %j checks %s for %s -> %s",
+    (driver, windowIds, targetId, model, expected) => {
+      const windows = windowIds.map((id) => mkWindow(id));
+      const target = windows.find((w) => w.id === targetId)!;
+      expect(usageWindowAppliesToModel(mkProvider(driver, windows), target, model)).toBe(expected);
+    },
+  );
+
+  it.each([
+    // Cursor Composer with ONLY exhausted autoPercentUsed (future reset) must NOT confirm capacity (R7 M6)
+    [
+      "cursor",
+      [{ id: "autoPercentUsed", usedPercent: 100, resetsAt: "2026-09-03T15:00:00.000Z" }],
+      "composer-1",
+      false,
+    ],
+    // Cursor Composer with exhausted autoPercentUsed + available apiPercentUsed DOES confirm capacity
+    [
+      "cursor",
+      [
+        { id: "autoPercentUsed", usedPercent: 100, resetsAt: "2026-09-03T15:00:00.000Z" },
+        { id: "apiPercentUsed", usedPercent: 40, resetsAt: "2026-09-03T15:00:00.000Z" },
+      ],
+      "composer-1",
+      true,
+    ],
+    // Cursor Composer with BOTH pools exhausted does NOT confirm capacity
+    [
+      "cursor",
+      [
+        { id: "autoPercentUsed", usedPercent: 100, resetsAt: "2026-09-03T15:00:00.000Z" },
+        { id: "apiPercentUsed", usedPercent: 100, resetsAt: "2026-09-03T15:00:00.000Z" },
+      ],
+      "composer-1",
+      false,
+    ],
+    // Cursor Composer with available autoPercentUsed confirms capacity; non-auto model does not
+    [
+      "cursor",
+      [{ id: "autoPercentUsed", usedPercent: 20, resetsAt: "2026-09-03T15:00:00.000Z" }],
+      "composer-1",
+      true,
+    ],
+    [
+      "cursor",
+      [{ id: "autoPercentUsed", usedPercent: 20, resetsAt: "2026-09-03T15:00:00.000Z" }],
+      "claude-sonnet-4-6",
+      false,
+    ],
+    // Cursor single totalPercentUsed: available or expired reset confirms capacity; active 100% does not
+    [
+      "cursor",
+      [{ id: "totalPercentUsed", usedPercent: 50, resetsAt: "2026-09-03T15:00:00.000Z" }],
+      "composer-1",
+      true,
+    ],
+    [
+      "cursor",
+      [{ id: "totalPercentUsed", usedPercent: 100, resetsAt: "2026-09-03T11:00:00.000Z" }],
+      "composer-1",
+      true,
+    ],
+    [
+      "cursor",
+      [{ id: "totalPercentUsed", usedPercent: 100, resetsAt: "2026-09-03T15:00:00.000Z" }],
+      "composer-1",
+      false,
+    ],
+    // Claude with exhausted 5-hour window and available weekly window must NOT confirm capacity
+    [
+      "claudeAgent",
+      [
+        { id: "five_hour", usedPercent: 100, resetsAt: "2026-09-03T15:00:00.000Z" },
+        { id: "seven_day", usedPercent: 20, resetsAt: "2026-09-09T15:00:00.000Z" },
+      ],
+      "claude-sonnet-4-6",
+      false,
+    ],
+  ] as const)(
+    "usageReportConfirmsModelCapacity(%s, %j, %s) -> %s",
+    (driver, windowSpecs, model, expected) => {
+      const windows = windowSpecs.map((spec) =>
+        mkWindow(spec.id, { usedPercent: spec.usedPercent, resetsAt: spec.resetsAt }),
+      );
+      expect(usageReportConfirmsModelCapacity(mkProvider(driver, windows), now, model)).toBe(
+        expected,
+      );
+    },
+  );
 });

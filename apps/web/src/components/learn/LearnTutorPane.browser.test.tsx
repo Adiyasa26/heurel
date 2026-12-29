@@ -16,6 +16,7 @@ import type {
   LearnDraft,
   LearnLibraryCourse,
   LearnNodeDocument,
+  LearnTreeNodeSummary,
   LearnTreeSnapshot,
 } from "@heurel/contracts/learn";
 import { DEFAULT_CLIENT_SETTINGS } from "@heurel/contracts/settings";
@@ -1516,5 +1517,291 @@ it("drives staged chapter writing states over the real stream, preserves focus, 
         writingSection.compareDocumentPosition(nodeSection) & Node.DOCUMENT_POSITION_FOLLOWING,
       ),
     ).toBe(true);
+  }
+});
+
+it("shows all automatic next-chapter planned and server-waiting lines while keeping Write now available", async () => {
+  const courseUid = "auto-write-lines-uid";
+  const workspaceRoot = "/study/auto-lines";
+  const baseNodes: ReadonlyArray<LearnTreeNodeSummary> = [
+    {
+      slug: "v1",
+      title: "Variables 1",
+      kind: "article",
+      cluster: "vars",
+      readiness: "ready",
+      status: "active",
+      hasCheck: false,
+      childrenSlugs: [],
+      isOverlaySplit: false,
+      pendingProposalCount: 0,
+      orphanedPatchCount: 0,
+      hasPendingTwinRep: false,
+    },
+    {
+      slug: "v2",
+      title: "Variables 2",
+      kind: "article",
+      cluster: "vars",
+      readiness: "ready",
+      status: "active",
+      hasCheck: false,
+      childrenSlugs: [],
+      isOverlaySplit: false,
+      pendingProposalCount: 0,
+      orphanedPatchCount: 0,
+      hasPendingTwinRep: false,
+    },
+    {
+      slug: "v3",
+      title: "Variables Quiz",
+      kind: "quiz",
+      cluster: "vars",
+      readiness: "ready",
+      status: "active",
+      hasCheck: true,
+      hasQuiz: true,
+      childrenSlugs: [],
+      isOverlaySplit: false,
+      pendingProposalCount: 0,
+      orphanedPatchCount: 0,
+      hasPendingTwinRep: false,
+    },
+    {
+      slug: "v4",
+      title: "Variables Lab",
+      kind: "hands-on",
+      cluster: "vars",
+      readiness: "ready",
+      status: "active",
+      hasCheck: true,
+      childrenSlugs: [],
+      isOverlaySplit: false,
+      pendingProposalCount: 0,
+      orphanedPatchCount: 0,
+      hasPendingTwinRep: false,
+    },
+    {
+      slug: "f1",
+      title: "Functions Intro",
+      kind: "article",
+      cluster: "fns",
+      readiness: "planned",
+      status: "locked",
+      hasCheck: false,
+      childrenSlugs: [],
+      isOverlaySplit: false,
+      pendingProposalCount: 0,
+      orphanedPatchCount: 0,
+      hasPendingTwinRep: false,
+    },
+    {
+      slug: "f2",
+      title: "Functions Quiz",
+      kind: "quiz",
+      cluster: "fns",
+      readiness: "planned",
+      status: "locked",
+      hasCheck: true,
+      hasQuiz: true,
+      childrenSlugs: [],
+      isOverlaySplit: false,
+      pendingProposalCount: 0,
+      orphanedPatchCount: 0,
+      hasPendingTwinRep: false,
+    },
+  ];
+  const makeTree = (nodes: ReadonlyArray<LearnTreeNodeSummary>): LearnTreeSnapshot => ({
+    courseId: "auto-lines",
+    courseUid,
+    title: "Auto Lines",
+    workspaceRoot,
+    courseDir: `${workspaceRoot}/course`,
+    hasMaterial: false,
+    updatedAt: "2026-12-28T10:00:00.000Z",
+    clusters: [
+      { id: "vars", title: "Variables", color: "blue" },
+      { id: "fns", title: "Functions", color: "amber" },
+    ],
+    nodes,
+    mistakes: [],
+    journal: [],
+  });
+
+  const tutorStub = {
+    threadId: null,
+    busy: false,
+    canUseTutor: true,
+    sendToTutor: vi.fn(async () => null),
+  } as unknown as LearnTutorController;
+
+  // Switch OFF -> plain "Next chapter · Functions"
+  {
+    using _env = installFakeEnvironment([], {
+      capabilities: { learnChapterWriter: true, learnAutoWriteNextChapter: true },
+      settings: { autoWriteNextChapter: false },
+    });
+    appAtomRegistry.refresh(environmentSession.sessionStateAtom(ENVIRONMENT_ID));
+    const unmountShell = appAtomRegistry.mount(environmentShell.stateAtom(ENVIRONMENT_ID));
+    using _shell = { [Symbol.dispose]: unmountShell };
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <LearnStagedBuildBar
+          environmentId={ENVIRONMENT_ID}
+          projectId={PROJECT_ID}
+          tree={makeTree(baseNodes)}
+          tutor={tutorStub}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await expect
+      .element(screen.getByTestId("learn-course-writing"))
+      .toMatchTextContent(/Next chapter · Functions/);
+    await expect
+      .element(screen.getByRole("button", { name: /Write chapter Functions/ }))
+      .toBeEnabled();
+  }
+
+  // Switch ON: all 3 "half" lines, already-past-half promise-nothing fallback, and all 3 server-only autoWrite states
+  {
+    using _env = installFakeEnvironment([], {
+      capabilities: { learnChapterWriter: true, learnAutoWriteNextChapter: true },
+      settings: { autoWriteNextChapter: true },
+      learnWritingInitial: [{ _tag: "Snapshot", courses: [] }],
+    });
+    appAtomRegistry.refresh(environmentSession.sessionStateAtom(ENVIRONMENT_ID));
+    const unmountShell = appAtomRegistry.mount(environmentShell.stateAtom(ENVIRONMENT_ID));
+    using _shell = { [Symbol.dispose]: unmountShell };
+
+    // 1. Neither half nor quiz done
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <LearnStagedBuildBar
+          environmentId={ENVIRONMENT_ID}
+          projectId={PROJECT_ID}
+          tree={makeTree(baseNodes)}
+          tutor={tutorStub}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await expect
+      .element(screen.getByTestId("learn-course-writing"))
+      .toMatchTextContent(
+        /Functions starts when you finish half of Variables, including a quiz or exercise\./,
+      );
+    await expect
+      .element(screen.getByRole("button", { name: /Write chapter Functions/ }))
+      .toBeEnabled();
+
+    // 2. Quiz done, < half
+    await screen.rerender(
+      <AppAtomRegistryProvider>
+        <LearnStagedBuildBar
+          environmentId={ENVIRONMENT_ID}
+          projectId={PROJECT_ID}
+          tree={makeTree(
+            baseNodes.map((node) =>
+              node.slug === "v3" ? { ...node, status: "owned" as const } : node,
+            ),
+          )}
+          tutor={tutorStub}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await expect
+      .element(screen.getByTestId("learn-course-writing"))
+      .toMatchTextContent(/Functions starts when you're halfway through Variables\./);
+
+    // 3. Half done (2 articles read), no quiz/exercise done
+    await screen.rerender(
+      <AppAtomRegistryProvider>
+        <LearnStagedBuildBar
+          environmentId={ENVIRONMENT_ID}
+          projectId={PROJECT_ID}
+          tree={makeTree(
+            baseNodes.map((node) =>
+              node.slug === "v1" || node.slug === "v2"
+                ? { ...node, readAt: "2026-12-28T10:00:00.000Z" }
+                : node,
+            ),
+          )}
+          tutor={tutorStub}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await expect
+      .element(screen.getByTestId("learn-course-writing"))
+      .toMatchTextContent(/Finish a quiz or exercise to start Functions automatically\./);
+
+    // 4. Already past halfway with no server autoWrite waiting -> promises nothing (Case #47)
+    const pastHalfTree = makeTree(
+      baseNodes.map((node) =>
+        node.slug === "v1"
+          ? { ...node, readAt: "2026-12-28T10:00:00.000Z" }
+          : node.slug === "v3"
+            ? { ...node, status: "owned" as const }
+            : node,
+      ),
+    );
+    await screen.rerender(
+      <AppAtomRegistryProvider>
+        <LearnStagedBuildBar
+          environmentId={ENVIRONMENT_ID}
+          projectId={PROJECT_ID}
+          tree={pastHalfTree}
+          tutor={tutorStub}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await expect
+      .element(screen.getByTestId("learn-course-writing"))
+      .toMatchTextContent(/Next chapter · Functions/);
+
+    // 5. Server autoWrite: "tutor-busy"
+    pushLearnWritingEvent({
+      _tag: "AutoWriteUpsert",
+      course: { courseUid, workspaceRoot, autoWrite: "tutor-busy" },
+    });
+    await expect
+      .element(screen.getByTestId("learn-course-writing"))
+      .toMatchTextContent(/Functions will start when your tutor is free\./);
+
+    // 6. Server autoWrite: "other-course"
+    pushLearnWritingEvent({
+      _tag: "AutoWriteUpsert",
+      course: { courseUid, workspaceRoot, autoWrite: "other-course" },
+    });
+    await expect
+      .element(screen.getByTestId("learn-course-writing"))
+      .toMatchTextContent(/Functions will start after another course's chapter\./);
+    await expect
+      .element(screen.getByRole("button", { name: /Write chapter Functions/ }))
+      .toBeEnabled();
+
+    // 7. Server autoWrite: { limitUntil }
+    pushLearnWritingEvent({
+      _tag: "AutoWriteUpsert",
+      course: {
+        courseUid,
+        workspaceRoot,
+        autoWrite: { limitUntil: "2026-12-28T15:40:00.000Z" },
+      },
+    });
+    await expect
+      .element(screen.getByTestId("learn-course-writing"))
+      .toMatchTextContent(/Functions waits until your limit resets/);
+    await expect
+      .element(screen.getByRole("button", { name: /Write chapter Functions/ }))
+      .toBeEnabled();
+
+    // AutoWriteRemoved returns to the plain planned line.
+    pushLearnWritingEvent({
+      _tag: "AutoWriteRemoved",
+      courseUid,
+      workspaceRoot,
+    });
+    await expect
+      .element(screen.getByTestId("learn-course-writing"))
+      .toMatchTextContent(/Next chapter · Functions/);
   }
 });

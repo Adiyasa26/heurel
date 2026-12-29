@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   applyLearnWritingStreamEvent,
   EMPTY_LEARN_WRITING,
+  findLearnCourseAutoWrite,
   findLearnCourseWriting,
   isLearnChapterWritingOpen,
   isLearnChapterWritingPaused,
@@ -44,14 +45,28 @@ describe("learn chapter writing state", () => {
     const snap = applyLearnWritingStreamEvent(EMPTY_LEARN_WRITING, {
       _tag: "Snapshot",
       courses: [active, moved],
+      autoWrite: [
+        {
+          courseUid: "course-2",
+          workspaceRoot: "D:\\Courses\\Rust\\",
+          autoWrite: "other-course",
+        },
+      ],
     });
-    expect(snap.size).toBe(1);
+    expect(snap.courses.size).toBe(1);
+    expect(snap.autoWrite.size).toBe(1);
     expect(
       findLearnCourseWriting(snap, {
         courseUid: "course-1",
         workspaceRoot: "d:/courses/python",
       }),
     ).toEqual(active.writing);
+    expect(
+      findLearnCourseAutoWrite(snap, {
+        courseUid: "course-2",
+        workspaceRoot: "d:/courses/rust",
+      }),
+    ).toBe("other-course");
     expect(
       findLearnCourseWriting(snap, {
         courseUid: "course-moved",
@@ -77,14 +92,42 @@ describe("learn chapter writing state", () => {
       _tag: "Upsert",
       course: { ...active, writing: makeWriting({ moved: true }) },
     });
-    expect(hiddenByMove.size).toBe(0);
+    expect(hiddenByMove.courses.size).toBe(0);
 
     const removed = applyLearnWritingStreamEvent(upserted, {
       _tag: "Removed",
       courseUid: "course-1",
       workspaceRoot: "D:/Courses/Python",
     });
-    expect(removed.size).toBe(0);
+    expect(removed.courses.size).toBe(0);
+
+    const limitWait = applyLearnWritingStreamEvent(removed, {
+      _tag: "AutoWriteUpsert",
+      course: {
+        courseUid: "course-2",
+        workspaceRoot: "D:/Courses/Rust",
+        autoWrite: { limitUntil: "2026-12-28T15:40:00.000Z" },
+      },
+    });
+    expect(
+      findLearnCourseAutoWrite(limitWait, {
+        courseUid: "course-2",
+        workspaceRoot: "D:\\Courses\\Rust",
+      }),
+    ).toEqual({ limitUntil: "2026-12-28T15:40:00.000Z" });
+
+    const autoRemoved = applyLearnWritingStreamEvent(limitWait, {
+      _tag: "AutoWriteRemoved",
+      courseUid: "course-2",
+      workspaceRoot: "D:/Courses/Rust",
+    });
+    expect(autoRemoved.autoWrite.size).toBe(0);
+    expect(
+      findLearnCourseAutoWrite(autoRemoved, {
+        courseUid: "course-2",
+        workspaceRoot: "D:/Courses/Rust",
+      }),
+    ).toBeUndefined();
   });
 
   it("distinguishes open and usage-limit paused chapter writers", () => {

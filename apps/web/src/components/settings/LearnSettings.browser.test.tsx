@@ -1,14 +1,47 @@
+import {
+  BearerConnectionTarget,
+  type EnvironmentPresentation,
+} from "@heurel/client-runtime/connection";
+import { AuthOrchestrationReadScope } from "@heurel/contracts/auth";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import { WS_METHODS } from "@heurel/contracts/rpc";
+import { DEFAULT_SERVER_SETTINGS } from "@heurel/contracts/settings";
+import type * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "../../index.css";
+import {
+  ENVIRONMENT_ID,
+  answerRpc,
+  installFakeEnvironment,
+  type FakeDriver,
+} from "../../../test/fakeEnvironment";
 import { act, render } from "../../../test/render";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
 import {
   __resetClientSettingsPersistenceForTests,
   getClientSettings,
   updateClientSettings,
 } from "../../hooks/useSettings";
+import { environmentPresentations } from "../../state/presentation";
+import { environmentSession } from "../../state/session";
 import { LearnSettingsPanel } from "./LearnSettings";
+import { SettingsScopeProvider } from "./SettingsScopeContext";
+
+vi.mock(
+  "../../../../../packages/client-runtime/src/connection/driver.ts",
+  async (importOriginal) => {
+    const [actual, { fakeDriver }, Layer] = await Promise.all([
+      importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
+      import("../../../test/fakeEnvironment"),
+      import("effect/Layer"),
+    ]);
+    return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+  },
+);
 
 const settingsPatches = vi.hoisted(() => [] as unknown[]);
 vi.mock("../../hooks/useSettings", async (original) => {
@@ -49,6 +82,16 @@ async function setup(platform: string = "Linux x86_64") {
       __resetClientSettingsPersistenceForTests();
     },
   };
+}
+
+function ConnectedLearnSettings({ machine }: { readonly machine?: string }) {
+  return (
+    <AppAtomRegistryProvider>
+      <SettingsScopeProvider search={{ machine }} onChange={() => {}} deviceOnly>
+        <LearnSettingsPanel />
+      </SettingsScopeProvider>
+    </AppAtomRegistryProvider>
+  );
 }
 
 describe("LearnSettingsPanel", () => {
@@ -235,5 +278,170 @@ describe("LearnSettingsPanel", () => {
     await userEvent.click(resetButton);
     await expect.element(toggle).not.toBeChecked();
     expect(getClientSettings().learnHideFromRecordings).toBe(false);
+  });
+
+  it("hides automatic next chapter on older servers, shows computer name and toggles via ScopedSwitch on new servers, and locks on limited connections", async () => {
+    using _env = await setup("Windows");
+
+    // Older server (no learnAutoWriteNextChapter capability): switch is hidden.
+    {
+      using _fake = installFakeEnvironment([], {
+        capabilities: { learnChapterWriter: true },
+        settings: { autoWriteNextChapter: false },
+      });
+      appAtomRegistry.refresh(environmentSession.sessionStateAtom(ENVIRONMENT_ID));
+      await using app = await render(<ConnectedLearnSettings />, { router: "/settings/learn" });
+      await expect.element(page.getByRole("switch", { name: "Lesson sounds" })).toBeVisible();
+      expect(
+        app.container.querySelector('[aria-label="Write the next chapter automatically"]'),
+      ).toBeNull();
+    }
+
+    // Supporting server: shows computer name, exact description, toggles via ScopedSwitch, and shows notice when on.
+    {
+      let savedSettings = { ...DEFAULT_SERVER_SETTINGS, autoWriteNextChapter: false };
+      const patches: Array<Record<string, unknown>> = [];
+      using _fake = installFakeEnvironment([], {
+        capabilities: { learnChapterWriter: true, learnAutoWriteNextChapter: true },
+        settings: { autoWriteNextChapter: false },
+      });
+      appAtomRegistry.refresh(environmentSession.sessionStateAtom(ENVIRONMENT_ID));
+      using _updateRpc = answerRpc(WS_METHODS.serverUpdateSettings, (input) => {
+        const patch = (input as { readonly patch?: Record<string, unknown> }).patch ?? {};
+        patches.push(patch);
+        savedSettings = { ...savedSettings, ...patch };
+        return Effect.succeed(savedSettings);
+      });
+
+      await using app = await render(<ConnectedLearnSettings />, { router: "/settings/learn" });
+
+      const toggle = page.getByRole("switch", { name: "Write the next chapter automatically" });
+      await expect.element(toggle).toBeVisible();
+      await expect.element(toggle).not.toBeChecked();
+      await expect
+        .element(
+          page.getByText(
+            "Heurel writes one chapter ahead when you finish half of the latest chapter, including a quiz or exercise. This uses your AI plan.",
+          ),
+        )
+        .toBeVisible();
+      await expect.element(page.getByText(/Applies to .+\./)).toBeVisible();
+      expect(app.container.textContent).not.toContain(
+        "Writing already underway continues if you turn this off.",
+      );
+
+      await userEvent.click(toggle);
+      await expect.element(toggle).toBeChecked();
+      expect(patches).toEqual([{ autoWriteNextChapter: true }]);
+      await expect
+        .element(page.getByText("Writing already underway continues if you turn this off."))
+        .toBeVisible();
+    }
+
+    // Limited connection (no settings.write scope): shows saved true value and cannot change it.
+    {
+      using _fake = installFakeEnvironment([], {
+        capabilities: { learnChapterWriter: true, learnAutoWriteNextChapter: true },
+        scopes: [AuthOrchestrationReadScope],
+        settings: { autoWriteNextChapter: true },
+      });
+      appAtomRegistry.refresh(environmentSession.sessionStateAtom(ENVIRONMENT_ID));
+      await using _app = await render(<ConnectedLearnSettings />, { router: "/settings/learn" });
+
+      const toggle = page.getByRole("switch", { name: "Write the next chapter automatically" });
+      await expect.element(toggle).toBeVisible();
+      await expect.element(toggle).toBeChecked();
+      expect(toggle.element().closest("[inert]")).not.toBeNull();
+    }
+  });
+
+  it("keeps the chapter picker usable on limited connections and never redirects a reconnecting selection", async () => {
+    using _env = await setup("Windows");
+    using _fake = installFakeEnvironment([], {
+      capabilities: { learnChapterWriter: true, learnAutoWriteNextChapter: true },
+      settings: { autoWriteNextChapter: false },
+    });
+    const session = environmentSession.sessionStateAtom(ENVIRONMENT_ID);
+    appAtomRegistry.refresh(session);
+    const writes: EnvironmentId[] = [];
+    using _update = answerRpc(WS_METHODS.serverUpdateSettings, (_input, id) => {
+      writes.push(id);
+      return Effect.succeed({ ...DEFAULT_SERVER_SETTINGS, autoWriteNextChapter: true });
+    });
+    await using screen = await render(<ConnectedLearnSettings />, { router: "/settings/learn" });
+    const toggle = page.getByRole("switch", { name: "Write the next chapter automatically" });
+    const picker = page.getByRole("combobox", { name: "Computer" });
+    await expect.element(toggle).toBeVisible();
+    await vi.waitFor(() => expect(toggle.element().closest("[inert]")).toBeNull());
+
+    const presentations = appAtomRegistry.ensureNode(environmentPresentations.presentationsAtom);
+    const original = presentations.value();
+    const writable = original.get(ENVIRONMENT_ID)!;
+    const limitedId = EnvironmentId.make("limited");
+    const limited = {
+      ...writable,
+      entry: {
+        ...writable.entry,
+        target: new BearerConnectionTarget({
+          environmentId: limitedId,
+          label: "Laptop",
+          connectionId: "bearer:limited",
+        }),
+      },
+      serverConfig: {
+        ...writable.serverConfig!,
+        settings: { ...writable.serverConfig!.settings, autoWriteNextChapter: true },
+      },
+    };
+    const limitedSession = appAtomRegistry.ensureNode(
+      environmentSession.sessionStateAtom(limitedId),
+    );
+    const previousSession = limitedSession.value();
+    using cleanup = new DisposableStack();
+    cleanup.defer(() => {
+      presentations.setInitialValue(original);
+      limitedSession.setInitialValue(previousSession);
+    });
+    limitedSession.setInitialValue(
+      AsyncResult.map(appAtomRegistry.get(session), (value) => ({
+        ...value,
+        scopes: [AuthOrchestrationReadScope] as const,
+      })),
+    );
+    const showLaptop = (computer: EnvironmentPresentation) =>
+      act(() => presentations.setInitialValue(new Map(original).set(limitedId, computer)));
+    await showLaptop(limited);
+    await expect.element(picker).toHaveTextContent("All computers");
+    expect(toggle.element().closest("[inert]")).not.toBeNull();
+    await userEvent.click(picker);
+    await userEvent.click(page.getByRole("option", { name: "Laptop" }));
+    await expect.element(toggle).toBeChecked();
+    expect(toggle.element().closest("[inert]")).not.toBeNull();
+    expect(page.getByRole("button", { name: /Reset Write the next chapter/ }).query()).toBeNull();
+    await userEvent.click(picker);
+    await userEvent.click(page.getByRole("option", { name: writable.entry.target.label }));
+    await expect.element(toggle).not.toBeChecked();
+    expect(toggle.element().closest("[inert]")).toBeNull();
+
+    await userEvent.click(picker);
+    await userEvent.click(page.getByRole("option", { name: "Laptop" }));
+    await showLaptop({ ...limited, connection: { ...limited.connection, phase: "reconnecting" } });
+    await expect.element(picker).toHaveTextContent("Laptop");
+    await expect.element(page.getByRole("status", { name: "Loading…" })).toBeVisible();
+    expect(toggle.query()).toBeNull();
+    await showLaptop(limited);
+    await expect.element(toggle).toBeChecked();
+    await showLaptop({ ...limited, serverConfig: null });
+    await expect.element(picker).toHaveTextContent("Laptop");
+    expect(toggle.query()).toBeNull();
+    await screen.rerender(<ConnectedLearnSettings key="from-route" machine={limitedId} />);
+    await expect.element(picker).toHaveTextContent("Laptop");
+    expect(toggle.query()).toBeNull();
+    expect(writes).toEqual([]);
+    await userEvent.click(picker);
+    await userEvent.click(page.getByRole("option", { name: writable.entry.target.label }));
+    await userEvent.click(toggle);
+    await expect.element(toggle).toBeChecked();
+    expect(writes).toEqual([ENVIRONMENT_ID]);
   });
 });

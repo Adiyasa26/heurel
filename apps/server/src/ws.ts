@@ -3868,7 +3868,7 @@ const layerWsRpc = (
             learnChapterWriter.start(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnStopChapter]: (input) =>
             learnChapterWriter.stop(input).pipe(Effect.mapError(toLearnRpcError)),
-          [WS_METHODS.learnSubscribeWriting]: () => learnChapterWriter.stream,
+          [WS_METHODS.learnSubscribeWriting]: (input) => learnChapterWriter.stream(input),
           [WS_METHODS.learnDeleteDraft]: (input) =>
             learnDrafts.deleteDraft(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnAddMaterial]: (input) =>

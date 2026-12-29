@@ -19,6 +19,7 @@ interface FakeRun {
   status: OrchestrationV2RunStatus;
   providerInstanceId: string;
   queueHeld?: boolean;
+  completedAt?: DateTime.Utc | undefined;
   failure?: Pick<OrchestrationV2ProviderFailure, "class" | "message" | "resetAt">;
 }
 
@@ -28,6 +29,15 @@ interface FakeChat {
   projectId: ProjectId | undefined;
   modelSelection: ModelSelection | undefined;
   pendingBackgroundTasks: Array<{ readonly id: string }>;
+  pendingRuntimeRequest: { readonly id: string; readonly kind: string } | null;
+  limitRecovery: {
+    readonly runId: string;
+    readonly resetAt: string;
+    readonly autoResume: boolean;
+    readonly snooze?: boolean | undefined;
+    readonly learnAutoArm?: { readonly generation: number } | undefined;
+    readonly requestId?: string | undefined;
+  } | null;
   isDeleted: boolean;
   isClosed: boolean;
   isSettled: boolean;
@@ -50,11 +60,12 @@ export const makeLearnChatFixtures = () => {
     return found;
   };
   const startRun = (threadId: string, status: OrchestrationV2RunStatus = "running") => {
-    const { runs } = chat(threadId);
+    const target = chat(threadId);
+    const { runs } = target;
     runs.push({
       id: `${threadId}-run-${runs.length + 1}`,
       ordinal: runs.length + 1,
-      providerInstanceId: "first",
+      providerInstanceId: target.modelSelection?.instanceId ?? "first",
       status,
     });
   };
@@ -66,6 +77,7 @@ export const makeLearnChatFixtures = () => {
       readonly modelSelection?: ModelSelection;
       readonly initialStatus?: OrchestrationV2RunStatus | null;
       readonly pendingBackgroundTasks?: ReadonlyArray<{ readonly id: string }>;
+      readonly pendingRuntimeRequest?: { readonly id: string; readonly kind: string } | null;
     } = {},
   ) => {
     chats.set(threadId, {
@@ -74,6 +86,8 @@ export const makeLearnChatFixtures = () => {
       projectId: options.projectId,
       modelSelection: options.modelSelection,
       pendingBackgroundTasks: [...(options.pendingBackgroundTasks ?? [])],
+      pendingRuntimeRequest: options.pendingRuntimeRequest ?? null,
+      limitRecovery: null,
       isDeleted: false,
       isClosed: false,
       isSettled: false,
@@ -112,6 +126,31 @@ export const makeLearnChatFixtures = () => {
         }
         case "thread.metadata.update":
           if (command.closeCourseCreation) target.isClosed = true;
+          if (command.limitRecovery !== undefined) {
+            if (command.limitRecovery === null) {
+              target.limitRecovery = null;
+            } else {
+              const previousRecovery =
+                target.limitRecovery?.runId === command.limitRecovery.runId &&
+                target.limitRecovery?.resetAt === command.limitRecovery.resetAt
+                  ? target.limitRecovery
+                  : null;
+              const learnAutoArm =
+                command.limitRecovery.autoResume === undefined
+                  ? previousRecovery?.learnAutoArm
+                  : command.limitRecovery.learnAutoArm;
+              const snooze = command.limitRecovery.snooze ?? previousRecovery?.snooze ?? false;
+              target.limitRecovery = {
+                runId: command.limitRecovery.runId,
+                resetAt: command.limitRecovery.resetAt,
+                autoResume:
+                  command.limitRecovery.autoResume ?? previousRecovery?.autoResume ?? false,
+                snooze,
+                ...(learnAutoArm === undefined ? {} : { learnAutoArm }),
+                requestId: command.commandId,
+              };
+            }
+          }
           return;
         case "thread.stop":
           for (const id of [command.threadId, ...target.helpers]) {
@@ -148,9 +187,12 @@ export const makeLearnChatFixtures = () => {
           id: threadId,
           projectId: found.projectId,
           modelSelection: found.modelSelection,
+          archivedAt: null,
+          settledOverride: null,
           deletedAt: found.isDeleted ? at : null,
           courseCreation: found.isClosed ? "closed" : "open",
           autoSettleDisabledAt: found.isAutoSettleOff ? at : null,
+          limitRecovery: found.limitRecovery,
         };
       }),
     getThreadShell: (threadId: ThreadId) =>
@@ -163,7 +205,59 @@ export const makeLearnChatFixtures = () => {
               projectId: found.projectId,
               worktreePath: null,
               pendingBackgroundTasks: found.pendingBackgroundTasks,
+              pendingRuntimeRequest: found.pendingRuntimeRequest,
             };
+      }),
+    getLimitRecoveryCandidates: (options: {
+      readonly now: DateTime.Utc;
+      readonly activeLimitsOnly?: boolean;
+    }) =>
+      Effect.sync(() => {
+        const nowMs = DateTime.toEpochMillis(options.now);
+        const rows: Array<{
+          readonly id: string;
+          readonly providerInstanceId: string;
+          readonly status: "failed";
+          readonly lastErrorClass: "usage_limit";
+          readonly usageLimitResetAt: string | null;
+          readonly latestRunModel: string;
+          readonly latestRunCompletedAt: DateTime.Utc | null;
+          readonly latestRunRequestedAt: DateTime.Utc;
+          readonly updatedAt: DateTime.Utc;
+        }> = [];
+        for (const [id, found] of chats.entries()) {
+          if (found.isDeleted) continue;
+          const last = found.runs.findLast((item) => item.status !== "queued");
+          if (
+            last === undefined ||
+            last.status !== "failed" ||
+            last.failure?.class !== "usage_limit"
+          ) {
+            continue;
+          }
+          const resetAt = last.failure.resetAt ?? null;
+          if (
+            options.activeLimitsOnly &&
+            resetAt !== null &&
+            Number.isFinite(Date.parse(resetAt)) &&
+            Date.parse(resetAt) <= nowMs
+          ) {
+            continue;
+          }
+          const completedAt = last.completedAt ?? at;
+          rows.push({
+            id,
+            providerInstanceId: found.modelSelection?.instanceId ?? last.providerInstanceId,
+            status: "failed",
+            lastErrorClass: "usage_limit",
+            usageLimitResetAt: resetAt,
+            latestRunModel: found.modelSelection?.model ?? "test",
+            latestRunCompletedAt: completedAt,
+            latestRunRequestedAt: completedAt,
+            updatedAt: completedAt,
+          });
+        }
+        return rows;
       }),
     listAppOwnedChildThreadIds: (threadId: ThreadId) =>
       Effect.sync(() => chats.get(threadId)?.helpers ?? []),
@@ -175,6 +269,7 @@ export const makeLearnChatFixtures = () => {
               ...run,
               modelSelection: { instanceId: run.providerInstanceId, model: "test" },
               rootNodeId: `${run.id}-root`,
+              requestedAt: at,
               startedAt: run.status === "queued" ? null : at,
               completedAt: isRunning(run) || run.status === "queued" ? null : at,
             }));

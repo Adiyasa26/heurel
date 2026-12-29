@@ -30,6 +30,10 @@ export const LearnRegistryEntry = Schema.Struct({
   forkedFrom: Schema.optional(LearnCourseUid),
   archivedAt: Schema.optional(IsoDateTime),
   writing: Schema.optional(LearnChapterWriting),
+  /** Automatic writer thread ID persisted while its helper family finishes after `writing` clears. */
+  activeAutoThreadId: Schema.optional(ThreadId),
+  /** Stage suppressed from automatic retries after a pre-chat automatic launch failure (Case #31). */
+  suppressedAutoStage: Schema.optional(Schema.String),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
@@ -67,6 +71,22 @@ const encodeRegistry = Schema.encodeEffect(LearnRegistryJson);
 
 export const learnRegistryPathKey = normalizeProjectPathForComparison;
 
+/**
+ * Deterministic original/duplicate ordering shared by the library and automatic chapter writer.
+ * Earlier `createdAt` wins; equal timestamps break ties by ordinal normalized path key, then UID.
+ */
+export const compareLearnCourseOriginal = (
+  a: Pick<LearnRegistryEntry, "createdAt" | "workspaceRoot" | "courseUid">,
+  b: Pick<LearnRegistryEntry, "createdAt" | "workspaceRoot" | "courseUid">,
+): number => {
+  if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
+  const aKey = learnRegistryPathKey(a.workspaceRoot);
+  const bKey = learnRegistryPathKey(b.workspaceRoot);
+  if (aKey !== bKey) return aKey < bKey ? -1 : 1;
+  if (a.courseUid !== b.courseUid) return a.courseUid < b.courseUid ? -1 : 1;
+  return 0;
+};
+
 export const findLearnRegistryEntryByWorkspace = (
   entries: ReadonlyArray<LearnRegistryEntry>,
   workspaceRoot: string,
@@ -93,6 +113,14 @@ export class LearnRegistryRepository extends Context.Service<
         R
       >,
     ) => Effect.Effect<A, E | LearnStorageError, R>;
+    /** Marks an unlaunched automatic writer thread as provisional so all public snapshots hide it. */
+    readonly markProvisionalThread: (threadId: ThreadId) => void;
+    readonly clearProvisionalThread: (threadId: ThreadId) => void;
+    readonly isProvisionalThread: (threadId: ThreadId) => boolean;
+    /** Strips provisional writing/authoring thread IDs synchronously at read time (R10 M1). */
+    readonly stripProvisional: (entry: LearnRegistryEntry) => LearnRegistryEntry;
+    /** Snapshot of all registry entries with provisional reservations stripped atomically at read time. */
+    readonly listVisible: Effect.Effect<ReadonlyArray<LearnRegistryEntry>>;
   }
 >()("heurel/learn/LearnRegistryRepository") {}
 
@@ -135,6 +163,7 @@ const make = Effect.gen(function* () {
   );
   const entries = yield* Ref.make(initial);
   const writes = yield* Semaphore.make(1);
+  const provisionalThreads = new Set<ThreadId>();
 
   const persist = Effect.fn("LearnRegistryRepository.persist")(function* (
     next: ReadonlyArray<LearnRegistryEntry>,
@@ -167,7 +196,36 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  return LearnRegistryRepository.of({ list: Ref.get(entries), modify });
+  const stripProvisional = (entry: LearnRegistryEntry): LearnRegistryEntry => {
+    const hasProvisionalWriting =
+      entry.writing !== undefined && provisionalThreads.has(entry.writing.threadId);
+    const hasProvisionalAuthoring = entry.authoringThreadIds.some((id) =>
+      provisionalThreads.has(id),
+    );
+    if (!hasProvisionalWriting && !hasProvisionalAuthoring) return entry;
+    const { writing: _hiddenWriting, ...rest } = entry;
+    return {
+      ...rest,
+      ...(hasProvisionalWriting || entry.writing === undefined ? {} : { writing: entry.writing }),
+      authoringThreadIds: hasProvisionalAuthoring
+        ? entry.authoringThreadIds.filter((id) => !provisionalThreads.has(id))
+        : entry.authoringThreadIds,
+    };
+  };
+
+  return LearnRegistryRepository.of({
+    list: Ref.get(entries),
+    modify,
+    markProvisionalThread: (threadId) => {
+      provisionalThreads.add(threadId);
+    },
+    clearProvisionalThread: (threadId) => {
+      provisionalThreads.delete(threadId);
+    },
+    isProvisionalThread: (threadId) => provisionalThreads.has(threadId),
+    stripProvisional,
+    listVisible: Ref.get(entries).pipe(Effect.map((items) => items.map(stripProvisional))),
+  });
 });
 
 export const layer = Layer.effect(LearnRegistryRepository, make);

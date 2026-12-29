@@ -2595,6 +2595,14 @@ export const LearnStopGenerationInput = Schema.Struct({
 });
 export type LearnStopGenerationInput = typeof LearnStopGenerationInput.Type;
 
+/** Why an automatic next chapter is currently waiting on the server before starting. */
+const LearnAutoWriteWaiting = Schema.Union([
+  Schema.Literal("tutor-busy"),
+  Schema.Literal("other-course"),
+  Schema.Struct({ limitUntil: Schema.NullOr(IsoDateTime) }),
+]);
+export type LearnAutoWriteWaiting = typeof LearnAutoWriteWaiting.Type;
+
 /** One course's live chapter-writing record in `learn.subscribeWriting`. */
 const LearnCourseWritingEntry = Schema.Struct({
   courseUid: LearnCourseUid,
@@ -2603,14 +2611,33 @@ const LearnCourseWritingEntry = Schema.Struct({
 });
 export type LearnCourseWritingEntry = typeof LearnCourseWritingEntry.Type;
 
-export const LearnSubscribeWritingInput = Schema.Struct({});
+/** One course waiting in memory for an automatic next chapter on `learn.subscribeWriting`. */
+const LearnCourseAutoWriteEntry = Schema.Struct({
+  courseUid: LearnCourseUid,
+  workspaceRoot: Schema.String,
+  autoWrite: LearnAutoWriteWaiting,
+});
+export type LearnCourseAutoWriteEntry = typeof LearnCourseAutoWriteEntry.Type;
+
+export const LearnSubscribeWritingInput = Schema.Struct({
+  /** Opt in to automatic next-chapter waiting events (`AutoWriteUpsert` / `AutoWriteRemoved`). */
+  includeAutoWrite: Schema.optional(Schema.Boolean),
+});
 export type LearnSubscribeWritingInput = typeof LearnSubscribeWritingInput.Type;
 
 /** `Snapshot` comes first on every subscription, then one event per change. */
 export const LearnWritingStreamEvent = Schema.Union([
-  Schema.TaggedStruct("Snapshot", { courses: Schema.Array(LearnCourseWritingEntry) }),
+  Schema.TaggedStruct("Snapshot", {
+    courses: Schema.Array(LearnCourseWritingEntry),
+    autoWrite: Schema.optional(Schema.Array(LearnCourseAutoWriteEntry)),
+  }),
   Schema.TaggedStruct("Upsert", { course: LearnCourseWritingEntry }),
   Schema.TaggedStruct("Removed", { courseUid: LearnCourseUid, workspaceRoot: Schema.String }),
+  Schema.TaggedStruct("AutoWriteUpsert", { course: LearnCourseAutoWriteEntry }),
+  Schema.TaggedStruct("AutoWriteRemoved", {
+    courseUid: LearnCourseUid,
+    workspaceRoot: Schema.String,
+  }),
 ]);
 export type LearnWritingStreamEvent = typeof LearnWritingStreamEvent.Type;
 

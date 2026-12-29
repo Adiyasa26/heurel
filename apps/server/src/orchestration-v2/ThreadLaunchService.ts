@@ -155,6 +155,8 @@ export interface ThreadLaunchInput {
   readonly launchedFrom?: OrchestrationV2ThreadReference;
   /** The workflow run this thread is an agent step of. */
   readonly workflowRun?: OrchestrationV2WorkflowOrigin;
+  /** Optional internal guard run after async preparation and immediately before claiming the thread. */
+  readonly beforeClaim?: () => Effect.Effect<boolean>;
 }
 
 type PreparationInput = Pick<
@@ -1728,6 +1730,16 @@ const make = Effect.gen(function* () {
                 : { outputSchema: input.initialMessage.outputSchema }),
               ...(input.generateTitle === true ? { titleSeed: input.title } : {}),
             };
+      if (input.beforeClaim !== undefined && Option.isNone(launchReceipt)) {
+        const authorized = yield* input.beforeClaim();
+        if (!authorized) {
+          return yield* mapError(
+            input,
+            input.reuseExistingThread === true ? "update-thread" : "create-thread",
+            candidateThreadId,
+          )("Thread launch aborted before creation.");
+        }
+      }
       const claimDispatch =
         input.reuseExistingThread === true
           ? threads.dispatch({

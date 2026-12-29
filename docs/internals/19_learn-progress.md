@@ -33,11 +33,13 @@ the course that such an app can open.
 
 ## A course follows its chat
 
-A run that ends does not decide what becomes of a course that is being made: its tutor's chat can go
-on after a usage limit, a restart, or a message from the learner. So every event only makes Learn
-[look at the chat as it is now](../../apps/server/src/learn/LearnDraftService.ts), and a course that
-failed or paused is being made again as soon as its chat works. Only a course that is ready stays
-ready. What must not go on, for example because another tutor takes over, needs a
+A run that ends does not decide what becomes of a course that is being made or a staged chapter that
+is being written: its tutor's chat can go on after a usage limit, a restart, or a message from the
+learner. So every event only makes Learn
+[look at the chat as it is now](../../apps/server/src/learn/LearnDraftService.ts) (and the same for
+[staged chapters](../../apps/server/src/learn/LearnChapterWriter.ts)), and a course or chapter that
+failed or paused is working again as soon as its chat works. Only work that is ready stays ready.
+What must not go on, for example because another tutor takes over, needs a
 [closed chat](../../apps/server/src/learn/LearnChats.ts): `closedAt` says that the chat was given up,
 not that it is quiet. Whoever starts another tutor in the folder, or deletes it, waits until it is.
 

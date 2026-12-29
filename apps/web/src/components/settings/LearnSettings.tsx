@@ -1,12 +1,14 @@
+import { isServerConfigPending } from "@heurel/client-runtime/state/shared-settings";
 import { DESKTOP_LEARN_SHORTCUTS, type DesktopLearnShortcutAction } from "@heurel/contracts/ipc";
 import type { DesktopLearnShortcutOverrides } from "@heurel/contracts/settings";
 import { parseKeybindingShortcut } from "@heurel/shared/keybindings";
 import { T, useGT, useMessages } from "gt-react";
 import { msg } from "gt-react";
-import { useState, type KeyboardEvent } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { useDesktopLearnOverlayState } from "../../lib/desktopLearnOverlay";
+import { useEnvironments } from "../../state/environments";
 import {
   findLearnShortcutConflict,
   LEARN_SHORTCUT_ACTIONS,
@@ -19,15 +21,25 @@ import { WebPageReaderSettings } from "./WebPageReaderSettings";
 import { LearnOverlaySettingsControls } from "../learn/notch/LearnOverlaySettingsControls";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
 import { keybindingFromKeyboardEvent } from "./KeybindingsSettings.logic";
+import { ScopedSwitch } from "./ScopedSwitch";
+import { SettingsScopeProvider, useOptionalSettingsScope } from "./SettingsScopeContext";
 import {
   SettingResetButton,
   SettingsPageContainer,
   SettingsRow,
   SettingsSection,
 } from "./settingsLayout";
+import { ALL_ENVIRONMENTS_VALUE, settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 import { useSearchableSetting } from "./settingsSearch";
+import {
+  useScopedSettings,
+  useScopedSettingsMixed,
+  useUpdateScopedSettings,
+} from "./useScopedSettings";
 
 interface LearnShortcutMeta {
   readonly title: string;
@@ -217,6 +229,157 @@ function LearnShortcutRow({
   );
 }
 
+const AUTO_WRITE_SETTING_KEYS = ["autoWriteNextChapter"] as const;
+
+function AutoWriteNextChapterRowContent({
+  computerLabel,
+  selector,
+  availability,
+}: {
+  readonly computerLabel: string;
+  readonly selector: ReactNode;
+  readonly availability: "ready" | "loading" | "unavailable";
+}) {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
+  const enabled = useScopedSettings((settings) => settings.autoWriteNextChapter);
+  const mixed = useScopedSettingsMixed(AUTO_WRITE_SETTING_KEYS);
+  const updateSettings = useUpdateScopedSettings();
+  const ready = availability === "ready";
+
+  return (
+    <SettingsRow
+      {...searchableSetting("learn-auto-write-next-chapter")}
+      serverScoped={ready}
+      settingKeys={ready ? AUTO_WRITE_SETTING_KEYS : []}
+      description={gt`Heurel writes one chapter ahead when you finish half of the latest chapter, including a quiz or exercise. This uses your AI plan.`}
+      status={
+        <div className="space-y-1">
+          {selector}
+          {ready ? <p>{gt`Applies to ${{ computer: computerLabel }}.`}</p> : null}
+          {ready && (enabled || mixed) ? (
+            <p>{gt`Writing already underway continues if you turn this off.`}</p>
+          ) : null}
+        </div>
+      }
+      resetAction={
+        ready && enabled && !mixed ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset Write the next chapter automatically to default`}
+            onClick={() => updateSettings({ autoWriteNextChapter: false })}
+          />
+        ) : null
+      }
+      control={
+        availability === "loading" ? (
+          <Spinner size="sm" aria-label={gt`Loading…`} />
+        ) : availability === "unavailable" ? (
+          <span className="text-xs text-muted-foreground">
+            {gt({ context: "setting value cannot be read" })`Unavailable`}
+          </span>
+        ) : (
+          <ScopedSwitch
+            settingKeys={AUTO_WRITE_SETTING_KEYS}
+            checked={enabled}
+            onCheckedChange={(checked) =>
+              updateSettings({ autoWriteNextChapter: Boolean(checked) })
+            }
+            aria-label={gt`Write the next chapter automatically`}
+          />
+        )
+      }
+    />
+  );
+}
+
+function AutoWriteNextChapterRow() {
+  const gt = useGT();
+  const outerScope = useOptionalSettingsScope();
+  const { environments } = useEnvironments();
+  const [selectedMachine, setSelectedMachine] = useState<string | null>(null);
+
+  const connectedEnvironments = environments.filter(
+    (environment) => environment.connection.phase === "connected",
+  );
+  const supporting = connectedEnvironments.filter(
+    (environment) =>
+      environment.serverConfig?.environment.capabilities.learnAutoWriteNextChapter === true,
+  );
+  const canSelectAll = supporting.length > 1 && supporting.length === connectedEnvironments.length;
+  const preferredMachine = selectedMachine ?? outerScope?.search.machine;
+  const machineValue =
+    preferredMachine && preferredMachine !== ALL_ENVIRONMENTS_VALUE
+      ? preferredMachine
+      : canSelectAll
+        ? ALL_ENVIRONMENTS_VALUE
+        : supporting[0]?.environmentId;
+  const machine = environments.find((item) => item.environmentId === machineValue);
+  const ready =
+    machineValue === ALL_ENVIRONMENTS_VALUE ||
+    supporting.some((item) => item.environmentId === machineValue);
+  const loading =
+    !ready &&
+    ((!machineValue && outerScope?.configPending) ||
+      (machine ? [machine] : environments).some(
+        (item) => isServerConfigPending(item) || item.connection.phase === "reconnecting",
+      ));
+  if (
+    !loading &&
+    supporting.length === 0 &&
+    (!machineValue || machine?.connection.phase === "connected")
+  ) {
+    return null;
+  }
+  const computerLabel =
+    machineValue === ALL_ENVIRONMENTS_VALUE
+      ? supporting.map((item) => settingsScopeEnvironmentLabel(item, environments)).join(", ")
+      : machine
+        ? settingsScopeEnvironmentLabel(machine, environments)
+        : gt`Unavailable environment`;
+  const selector =
+    machineValue && (supporting.length > 1 || !ready) ? (
+      <div className="w-fit max-w-full">
+        <Select value={machineValue} onValueChange={setSelectedMachine}>
+          <SelectTrigger size="sm" aria-label={gt`Computer`}>
+            <SelectValue>
+              {machineValue === ALL_ENVIRONMENTS_VALUE ? gt`All computers` : computerLabel}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {!ready ? (
+              <SelectItem value={machineValue} disabled>
+                {computerLabel}
+              </SelectItem>
+            ) : null}
+            {canSelectAll ? (
+              <SelectItem value={ALL_ENVIRONMENTS_VALUE}>{gt`All computers`}</SelectItem>
+            ) : null}
+            {supporting.map((item) => (
+              <SelectItem key={item.environmentId} value={item.environmentId}>
+                {settingsScopeEnvironmentLabel(item, environments)}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      </div>
+    ) : null;
+
+  const machineScope = machineValue === ALL_ENVIRONMENTS_VALUE ? undefined : machineValue;
+
+  return (
+    <SettingsScopeProvider
+      search={machineScope === undefined ? {} : { machine: machineScope }}
+      onChange={(next) => setSelectedMachine(next.machine ?? ALL_ENVIRONMENTS_VALUE)}
+    >
+      <AutoWriteNextChapterRowContent
+        computerLabel={computerLabel}
+        selector={selector}
+        availability={ready ? "ready" : loading ? "loading" : "unavailable"}
+      />
+    </SettingsScopeProvider>
+  );
+}
+
 /** Settings → Learn: Hands-On global shortcut rebinding and overlay appearance preferences. */
 export function LearnSettingsPanel() {
   const gt = useGT();
@@ -230,6 +393,7 @@ export function LearnSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="learn-lessons-section" title={gt`Lessons`}>
+        <AutoWriteNextChapterRow />
         <SettingsRow
           {...searchableSetting("learn-sounds")}
           devicePreference

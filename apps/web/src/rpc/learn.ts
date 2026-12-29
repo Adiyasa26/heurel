@@ -412,9 +412,13 @@ export function subscribeLearnDrafts(input: {
  */
 export function subscribeLearnWriting(input: {
   readonly environmentId: EnvironmentId;
+  readonly includeAutoWrite?: boolean | undefined;
   readonly onChange: (writing: LearnWritingState) => void;
 }): () => void {
-  const atom = learnEnvironment.writing({ environmentId: input.environmentId, input: {} });
+  const atom = learnEnvironment.writing({
+    environmentId: input.environmentId,
+    input: input.includeAutoWrite ? { includeAutoWrite: true } : {},
+  });
   let state: LearnWritingState | null = null;
   return appAtomRegistry.subscribe(
     atom,

@@ -88,7 +88,10 @@ const rpc = vi.hoisted(() => ({
   writingListeners: new Set<
     (state: import("@heurel/client-runtime/state/learn").LearnWritingState) => void
   >(),
-  writingState: new Map() as import("@heurel/client-runtime/state/learn").LearnWritingState,
+  writingState: {
+    courses: new Map(),
+    autoWrite: new Map(),
+  } as import("@heurel/client-runtime/state/learn").LearnWritingState,
   threadShells: new Map<
     string,
     import("@heurel/client-runtime/state/models").EnvironmentThreadShell

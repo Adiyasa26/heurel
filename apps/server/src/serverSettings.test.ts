@@ -2856,3 +2856,70 @@ it.effect(
       ),
     ),
 );
+
+it.effect(
+  "does not bump generation or rewrite settings.json when managed policy locks autoWriteNextChapter on",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const watchFire = yield* Deferred.make<void>();
+      let atomicRenames = 0;
+      const lockedOnPolicy: ManagedPolicyDocument = {
+        schemaVersion: 1,
+        organization: "Acme",
+        settings: {
+          autoWriteNextChapter: { value: true, locked: true },
+        },
+      };
+      const settingsLayer = layerServerSettings(lockedOnPolicy).pipe(
+        Layer.provide(
+          Layer.succeed(
+            FileSystem.FileSystem,
+            FileSystem.FileSystem.of({
+              ...fs,
+              rename: (from, to) =>
+                Effect.sync(() => {
+                  atomicRenames += 1;
+                }).pipe(Effect.andThen(fs.rename(from, to))),
+              watch: (_directory, options) =>
+                Stream.unwrap(
+                  Effect.sync(() => {
+                    options?.onReady?.();
+                    return Stream.fromEffect(Deferred.await(watchFire)).pipe(
+                      Stream.as({ _tag: "Update", path: "settings.json" } as const),
+                      Stream.concat(Stream.never),
+                    );
+                  }),
+                ),
+            }),
+          ),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        yield* service.start;
+        assert.deepEqual(service.readAutoWriteState(), { enabled: true, generation: 0 });
+
+        const changes = yield* service.subscribeChanges;
+        const unrelatedEdit = `{ "defaultAutoPull": true }`;
+        yield* fs.writeFileString(config.settingsPath, unrelatedEdit);
+        const renamesBeforeWatch = atomicRenames;
+
+        yield* Deferred.succeed(watchFire, undefined).pipe(
+          Effect.delay(1),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        yield* TestClock.adjust("1 second");
+
+        const published = Option.getOrThrow(yield* changes.pipe(Stream.runHead));
+        assert.isTrue(published.defaultAutoPull);
+        assert.isTrue(published.autoWriteNextChapter);
+        // Effective enablement stayed true: no generation bump and zero watcher rewrites (R7 H1).
+        assert.deepEqual(service.readAutoWriteState(), { enabled: true, generation: 0 });
+        assert.equal(atomicRenames, renamesBeforeWatch);
+        assert.equal(yield* fs.readFileString(config.settingsPath), unrelatedEdit);
+      }).pipe(Effect.provide(settingsLayer));
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);

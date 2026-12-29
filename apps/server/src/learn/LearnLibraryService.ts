@@ -71,6 +71,7 @@ import { classifyLearnGenerationFailure } from "./LearnIntakeService.ts";
 import * as LearnMaterialService from "./LearnMaterialService.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
 import {
+  compareLearnCourseOriginal,
   createLearnRegistryEntry,
   findLearnRegistryEntryByWorkspace,
   type LearnRegistryEntry,
@@ -242,7 +243,7 @@ const reconcileLearnLibrary = (input: {
   for (const binding of bindings) {
     if (binding.duplicate) continue;
     const first = firstByCourseId.get(binding.entry.courseId);
-    if (first === undefined || binding.entry.createdAt < first.createdAt) {
+    if (first === undefined || compareLearnCourseOriginal(binding.entry, first) < 0) {
       firstByCourseId.set(binding.entry.courseId, binding.entry);
     }
   }
@@ -262,7 +263,10 @@ const reconcileLearnLibrary = (input: {
   return { next: changed ? next : input.entries, bindings: resolved, missing, movedWriters };
 };
 
-const courseRow = ({ scanned, entry, duplicate }: Binding): LearnLibraryCourse => {
+const courseRow = (
+  { scanned, entry, duplicate }: Binding,
+  isProvisionalThread: (threadId: ThreadId) => boolean = () => false,
+): LearnLibraryCourse => {
   const { overview } = scanned;
   const { finished = 0, nextLesson, resultsIssue, total = 0 } = overview ?? {};
   const activeLesson = overview?.activeLesson ?? nextLesson;
@@ -303,17 +307,25 @@ const courseRow = ({ scanned, entry, duplicate }: Binding): LearnLibraryCourse =
     ...(duplicate || entry.tutorThreadId === undefined
       ? {}
       : { tutorThreadId: entry.tutorThreadId }),
-    authoringThreadIds: duplicate ? [] : entry.authoringThreadIds,
+    authoringThreadIds: duplicate
+      ? []
+      : entry.authoringThreadIds.filter((id) => !isProvisionalThread(id)),
     ...(archivedAt === undefined ? {} : { archivedAt }),
     ...(issue === undefined ? {} : { issue }),
     ...(resultsIssue === undefined ? {} : { resultsIssue }),
-    ...(duplicate || LearnChapterWriter.visibleLearnChapterWriting(entry.writing) === undefined
+    ...(duplicate ||
+    entry.writing === undefined ||
+    isProvisionalThread(entry.writing.threadId) ||
+    LearnChapterWriter.visibleLearnChapterWriting(entry.writing) === undefined
       ? {}
       : { writing: LearnChapterWriter.visibleLearnChapterWriting(entry.writing)! }),
   };
 };
 
-const missingRow = (entry: LearnRegistryEntry): LearnLibraryCourse => ({
+const missingRow = (
+  entry: LearnRegistryEntry,
+  isProvisionalThread: (threadId: ThreadId) => boolean = () => false,
+): LearnLibraryCourse => ({
   courseUid: entry.courseUid,
   courseId: entry.courseId,
   courseIdSource: "pinned",
@@ -325,7 +337,7 @@ const missingRow = (entry: LearnRegistryEntry): LearnLibraryCourse => ({
   progress: { mastered: 0, total: 0 },
   ...(entry.planningThreadId === undefined ? {} : { planningThreadId: entry.planningThreadId }),
   ...(entry.tutorThreadId === undefined ? {} : { tutorThreadId: entry.tutorThreadId }),
-  authoringThreadIds: entry.authoringThreadIds,
+  authoringThreadIds: entry.authoringThreadIds.filter((id) => !isProvisionalThread(id)),
   ...(entry.archivedAt === undefined ? {} : { archivedAt: entry.archivedAt }),
   issue: "missing_folder",
 });
@@ -620,7 +632,17 @@ const make = Effect.gen(function* () {
           ? healed
           : entries;
         const result = reconcileLearnLibrary({ entries: canonical, scanned, presentKeys, at });
-        return { next: result.next, result };
+        // Strip provisional reservations synchronously inside `registry.modify` before awaiting
+        // drafts so snapshots spanning rollback never expose nonexistent writer IDs (R10 M1).
+        const visibleResult = {
+          ...result,
+          bindings: result.bindings.map((binding) => ({
+            ...binding,
+            entry: registry.stripProvisional(binding.entry),
+          })),
+          missing: result.missing.map(registry.stripProvisional),
+        };
+        return { next: result.next, result: visibleResult };
       }),
     );
     // Close any moved course's old chapter-writer chat outside `registry.modify`.
@@ -641,9 +663,15 @@ const make = Effect.gen(function* () {
     );
     const missing = reconciled.missing
       .filter((entry) => !pendingUids.has(entry.courseUid))
-      .map(missingRow);
+      .map((entry) => missingRow(entry, chapterWriter.isProvisionalThread));
     const resume = resumeTarget(bindings);
-    const courses = yield* withCanDelete([...bindings.map(courseRow), ...missing], draftList);
+    const courses = yield* withCanDelete(
+      [
+        ...bindings.map((binding) => courseRow(binding, chapterWriter.isProvisionalThread)),
+        ...missing,
+      ],
+      draftList,
+    );
     const snapshot: LearnLibrarySnapshot = {
       courses: courses.toSorted((a, b) =>
         (b.lastActiveAt ?? "").localeCompare(a.lastActiveAt ?? ""),
@@ -662,7 +690,8 @@ const make = Effect.gen(function* () {
   });
 
   /** One course's row from its own folder, without rescanning the library when it loads. */
-  const rowOf = Effect.fnUntraced(function* (entry: LearnRegistryEntry) {
+  const rowOf = Effect.fnUntraced(function* (rawEntry: LearnRegistryEntry) {
+    const entry = registry.stripProvisional(rawEntry);
     const scanned =
       entry.projectId === undefined
         ? undefined
@@ -675,7 +704,10 @@ const make = Effect.gen(function* () {
     ) {
       return yield* rowAt(entry.courseUid, entry.workspaceRoot);
     }
-    const baseRow: LearnLibraryCourse = courseRow({ scanned, entry, duplicate: false });
+    const baseRow: LearnLibraryCourse = courseRow(
+      { scanned, entry, duplicate: false },
+      chapterWriter.isProvisionalThread,
+    );
     const [withFlag] = yield* withCanDelete([baseRow], yield* drafts.list);
     return withFlag!;
   });
@@ -695,30 +727,36 @@ const make = Effect.gen(function* () {
     "LearnLibraryService.setCourseArchived",
   )(function* (input) {
     const at = yield* nowIso;
-    const entry = yield* registry.modify((entries) => {
-      const found = entries.find((item) => item.courseUid === input.courseUid);
-      if (found === undefined) {
-        return Effect.fail(new LearnLibraryCourseNotFoundError({ courseUid: input.courseUid }));
-      }
-      if ((found.archivedAt !== undefined) === input.archived) {
-        return Effect.succeed({ next: entries, result: found });
-      }
-      const { archivedAt: _restored, ...rest } = found;
-      const updated: LearnRegistryEntry = {
-        ...rest,
-        ...(input.archived ? { archivedAt: at } : {}),
-        updatedAt: at,
-      };
-      return Effect.succeed({
-        next: entries.map((item) => (item === found ? updated : item)),
-        result: updated,
+    const applyArchive = Effect.gen(function* () {
+      const entry = yield* registry.modify((entries) => {
+        const found = entries.find((item) => item.courseUid === input.courseUid);
+        if (found === undefined) {
+          return Effect.fail(new LearnLibraryCourseNotFoundError({ courseUid: input.courseUid }));
+        }
+        if ((found.archivedAt !== undefined) === input.archived) {
+          return Effect.succeed({ next: entries, result: found });
+        }
+        const { archivedAt: _restored, ...rest } = found;
+        const updated: LearnRegistryEntry = {
+          ...rest,
+          ...(input.archived ? { archivedAt: at } : {}),
+          updatedAt: at,
+        };
+        return Effect.succeed({
+          next: entries.map((item) => (item === found ? updated : item)),
+          result: updated,
+        });
       });
+      if (input.archived) {
+        yield* chapterWriter.closeForArchiveLocked(input.courseUid);
+      }
+      return registry.stripProvisional(entry);
     });
-    if (input.archived) {
-      yield* chapterWriter.closeForArchive(input.courseUid);
-    }
+    const entry = input.archived
+      ? yield* chapterWriter.withCourseLock(input.courseUid)(applyArchive)
+      : yield* applyArchive;
     const latest =
-      (yield* registry.list).find((item) => item.courseUid === entry.courseUid) ?? entry;
+      (yield* registry.listVisible).find((item) => item.courseUid === entry.courseUid) ?? entry;
     // The folder carries the archive too, so it survives a move to another machine.
     yield* Effect.gen(function* () {
       if ((yield* findInFolder(latest)) !== "this-course") return;
@@ -920,7 +958,10 @@ const make = Effect.gen(function* () {
           yield* history.commitInBackground({ workspaceRoot: workspace.root, trigger: "rename" });
         }
         if (workspace === undefined) {
-          const [row] = yield* withCanDelete([missingRow(updated)], yield* drafts.list);
+          const [row] = yield* withCanDelete(
+            [missingRow(registry.stripProvisional(updated), chapterWriter.isProvisionalThread)],
+            yield* drafts.list,
+          );
           return row!;
         }
         return yield* rowOf(updated);
@@ -985,121 +1026,138 @@ const make = Effect.gen(function* () {
       }
       return { entry, allDrafts, resolvedProjectId };
     });
-    let checked = yield* inspect;
-    const threadsToClose = new Set<ThreadId>(checked.entry.authoringThreadIds);
-    if (checked.entry.writing !== undefined) threadsToClose.add(checked.entry.writing.threadId);
-    if (threadsToClose.size > 0) {
-      const before = checked.entry;
-      if (
-        (yield* classifyLearnCourseFolder(before.workspaceRoot).pipe(
-          Effect.provideService(ServerConfig.ServerConfig, config),
-          Effect.provideService(FileSystem.FileSystem, fileSystem),
-          Effect.provideService(Path.Path, path),
-        )).status === "outside"
-      ) {
-        return yield* new LearnCourseConflictError({
-          courseUid: input.courseUid,
-          reason: "not-deletable",
-        });
-      }
-      if (before.writing !== undefined && before.writing.closedAt === undefined) {
-        yield* chapterWriter.markClosedForDelete(before.courseUid);
-      }
-      for (const threadId of threadsToClose) {
-        if (!(yield* chats.close(threadId))) {
-          return yield* new LearnCourseConflictError({
-            courseUid: input.courseUid,
-            reason: "live-run",
-          });
+    // Establish the interrupt-safe deletion guard before inspecting or closing chats so no automatic
+    // chapter writer can reserve or launch while deletion is inspecting, keeping results, or removing files.
+    yield* chapterWriter.withDeleteGuard(input.courseUid)(
+      Effect.gen(function* () {
+        let checked = yield* inspect;
+        const threadsToClose = new Set<ThreadId>(checked.entry.authoringThreadIds);
+        if (checked.entry.writing !== undefined) threadsToClose.add(checked.entry.writing.threadId);
+        if (threadsToClose.size > 0) {
+          const before = checked.entry;
+          if (
+            (yield* classifyLearnCourseFolder(before.workspaceRoot).pipe(
+              Effect.provideService(ServerConfig.ServerConfig, config),
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+              Effect.provideService(Path.Path, path),
+            )).status === "outside"
+          ) {
+            return yield* new LearnCourseConflictError({
+              courseUid: input.courseUid,
+              reason: "not-deletable",
+            });
+          }
+          if (before.writing !== undefined && before.writing.closedAt === undefined) {
+            yield* chapterWriter.markClosedForDelete(before.courseUid);
+          }
+          for (const threadId of threadsToClose) {
+            if (!(yield* chats.close(threadId))) {
+              return yield* new LearnCourseConflictError({
+                courseUid: input.courseUid,
+                reason: "live-run",
+              });
+            }
+          }
+          // A new writer or a different folder can appear while old helpers are stopping.
+          checked = yield* inspect;
+          if (
+            checked.entry.workspaceRoot !== before.workspaceRoot ||
+            checked.entry.courseId !== before.courseId ||
+            checked.entry.authoringThreadIds.some((id) => !threadsToClose.has(id)) ||
+            (checked.entry.writing !== undefined &&
+              !threadsToClose.has(checked.entry.writing.threadId))
+          ) {
+            return yield* new LearnCourseConflictError({
+              courseUid: input.courseUid,
+              reason: "live-run",
+            });
+          }
         }
-      }
-      // A new writer or a different folder can appear while old helpers are stopping.
-      checked = yield* inspect;
-      if (
-        checked.entry.workspaceRoot !== before.workspaceRoot ||
-        checked.entry.courseId !== before.courseId ||
-        checked.entry.authoringThreadIds.some((id) => !threadsToClose.has(id)) ||
-        (checked.entry.writing !== undefined && !threadsToClose.has(checked.entry.writing.threadId))
-      ) {
-        return yield* new LearnCourseConflictError({
-          courseUid: input.courseUid,
-          reason: "live-run",
-        });
-      }
-    }
-    const { entry, allDrafts, resolvedProjectId } = checked;
-    yield* removeLearnCourseStorage({
-      courseUid: entry.courseUid,
-      workspaceRoot: entry.workspaceRoot,
-      projectId: resolvedProjectId,
-      commandId: CommandId.make(`learn-course-delete:${entry.courseUid}:${yield* uuid}`),
-      prepareFolder: Effect.gen(function* () {
-        // The library gives an entry the course id that it finds in the folder. When that is a new
-        // one, the learner has not seen yet what is there now.
-        const isSeen = listed === undefined || listed.courseId === entry.courseId;
-        const inFolder = yield* findInFolder(entry, isSeen);
-        if (inFolder === "unreadable") {
-          return yield* new LearnResultsIssueError({ issue: "results-missing" });
-        }
-        if (inFolder === "other-course") return "other-course";
-        yield* learn.keepResults({ workspaceRoot: entry.workspaceRoot });
-        return "remove";
-      }),
-      afterFolderRemoved: materials.removeOwner({ _tag: "Course", courseUid: entry.courseUid }),
-      mode: "strict",
-      logLabel: "learn course delete",
-      logContext: { courseUid: entry.courseUid },
-    }).pipe(
-      Effect.provideService(ServerConfig.ServerConfig, config),
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
-      Effect.provideService(ProjectService.ProjectService, projects),
-      Effect.provideService(LearnRegistryRepository, registry),
-    );
-    yield* chapterWriter.notifyCourseRemoved(entry.courseUid, entry.workspaceRoot);
-    yield* shelf.removeKey(entry.courseUid).pipe(
-      Effect.catch((cause) =>
-        Effect.logWarning("learn course delete could not remove shelf key", {
-          courseUid: entry.courseUid,
-          cause,
-        }),
-      ),
-    );
-    for (const draft of allDrafts) {
-      if (draft.phase !== "ready" || draft.destination?.courseUid !== entry.courseUid) continue;
-      yield* drafts
-        .withLock(draft.id)(
-          drafts
-            .get(draft.id)
-            .pipe(
-              Effect.flatMap((current) =>
-                current !== undefined &&
-                current.phase === "ready" &&
-                current.destination?.courseUid === entry.courseUid
-                  ? drafts.remove(current.id)
-                  : Effect.void,
-              ),
-            ),
-        )
-        .pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("learn course delete could not remove ready draft", {
+        const deleted = yield* chapterWriter.withCourseLock(input.courseUid)(
+          Effect.gen(function* () {
+            const finalChecked = yield* inspect;
+            const { entry, allDrafts, resolvedProjectId } = finalChecked;
+            yield* removeLearnCourseStorage({
               courseUid: entry.courseUid,
-              draftId: draft.id,
+              workspaceRoot: entry.workspaceRoot,
+              projectId: resolvedProjectId,
+              commandId: CommandId.make(`learn-course-delete:${entry.courseUid}:${yield* uuid}`),
+              prepareFolder: Effect.gen(function* () {
+                // The library gives an entry the course id that it finds in the folder. When that is a new
+                // one, the learner has not seen yet what is there now.
+                const isSeen = listed === undefined || listed.courseId === entry.courseId;
+                const inFolder = yield* findInFolder(entry, isSeen);
+                if (inFolder === "unreadable") {
+                  return yield* new LearnResultsIssueError({ issue: "results-missing" });
+                }
+                if (inFolder === "other-course") return "other-course";
+                yield* learn.keepResults({ workspaceRoot: entry.workspaceRoot });
+                return "remove";
+              }),
+              afterFolderRemoved: materials.removeOwner({
+                _tag: "Course",
+                courseUid: entry.courseUid,
+              }),
+              mode: "strict",
+              logLabel: "learn course delete",
+              logContext: { courseUid: entry.courseUid },
+            }).pipe(
+              Effect.provideService(ServerConfig.ServerConfig, config),
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+              Effect.provideService(Path.Path, path),
+              Effect.provideService(ProjectService.ProjectService, projects),
+              Effect.provideService(LearnRegistryRepository, registry),
+            );
+            return { entry, allDrafts };
+          }),
+        );
+        const { entry, allDrafts } = deleted;
+        yield* chapterWriter.notifyCourseRemoved(entry.courseUid, entry.workspaceRoot);
+        yield* shelf.removeKey(entry.courseUid).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("learn course delete could not remove shelf key", {
+              courseUid: entry.courseUid,
               cause,
             }),
           ),
         );
-      yield* shelf.removeKey(draft.id).pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning("learn course delete could not remove draft shelf key", {
-            courseUid: entry.courseUid,
-            draftId: draft.id,
-            cause,
-          }),
-        ),
-      );
-    }
+        for (const draft of allDrafts) {
+          if (draft.phase !== "ready" || draft.destination?.courseUid !== entry.courseUid) continue;
+          yield* drafts
+            .withLock(draft.id)(
+              drafts
+                .get(draft.id)
+                .pipe(
+                  Effect.flatMap((current) =>
+                    current !== undefined &&
+                    current.phase === "ready" &&
+                    current.destination?.courseUid === entry.courseUid
+                      ? drafts.remove(current.id)
+                      : Effect.void,
+                  ),
+                ),
+            )
+            .pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning("learn course delete could not remove ready draft", {
+                  courseUid: entry.courseUid,
+                  draftId: draft.id,
+                  cause,
+                }),
+              ),
+            );
+          yield* shelf.removeKey(draft.id).pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("learn course delete could not remove draft shelf key", {
+                courseUid: entry.courseUid,
+                draftId: draft.id,
+                cause,
+              }),
+            ),
+          );
+        }
+      }),
+    );
   });
 
   const canGenerateTextWith = Effect.fnUntraced(function* (

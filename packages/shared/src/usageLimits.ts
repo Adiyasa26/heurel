@@ -54,6 +54,94 @@ export function windowLimitsModel(
   return model !== null && scopeToken(model).includes(window.id.slice(SCOPED_WINDOW_PREFIX.length));
 }
 
+/**
+ * True when `window` applies to `model` under `provider`'s driver-specific pool rules (Claude
+ * scoped `seven_day_*` and `monthly_spend`, Cursor `api`/`auto`/`total`, Antigravity `gemini-`
+ * vs `3p-` with alias resolution, OpenCode `go_` and upstream pools, plus explicit `modelIds`
+ * and `providerIds`). Shared between exhaustion checks and affirmative capacity confirmation.
+ */
+export function usageWindowAppliesToModel(
+  provider: Pick<ServerProvider, "driver" | "models" | "usageLimits"> | undefined,
+  window: ServerProviderUsageWindow,
+  model: string,
+): boolean {
+  if (window.modelIds !== undefined && !window.modelIds.includes(model)) return false;
+  const upstream = model.includes("/") ? model.slice(0, model.indexOf("/")) : undefined;
+  if (
+    window.providerIds !== undefined &&
+    !window.providerIds.includes(upstream ?? model.split("/")[0] ?? "")
+  ) {
+    return false;
+  }
+  const windows = planUsageWindows(provider?.driver, provider?.usageLimits?.windows ?? []);
+  switch (provider?.driver) {
+    case "claudeAgent": {
+      const hasClaudePlanWindows = windows.some(
+        (candidate) => candidate.id === "five_hour" || candidate.id === "seven_day",
+      );
+      if (hasClaudePlanWindows && window.id === "monthly_spend") return false;
+      return windowLimitsModel(window, model);
+    }
+    case "cursor": {
+      const hasApi = windows.some(({ id }) => id === "apiPercentUsed");
+      const hasAuto = windows.some(({ id }) => id === "autoPercentUsed");
+      const hasSplitPools = hasApi && hasAuto;
+      const isAutoModel = /^(auto|default|grok|composer)/.test(model);
+      if (window.id === "totalPercentUsed") return !hasSplitPools;
+      if (window.id === "apiPercentUsed") return true;
+      if (window.id === "autoPercentUsed") return isAutoModel;
+      return true;
+    }
+    case "antigravity": {
+      const slug = provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model;
+      const family = slug.match(/^(gemini|claude|gpt)-/)?.[1];
+      const pool = window.id.match(/^(gemini|3p)-/)?.[1];
+      return (
+        pool === undefined || family === undefined || (pool === "gemini") === (family === "gemini")
+      );
+    }
+    case "opencode": {
+      if (window.id.startsWith("go_")) return model.startsWith("opencode-go/");
+      if (
+        upstream !== undefined &&
+        upstream !== "opencode" &&
+        window.modelIds === undefined &&
+        window.providerIds === undefined
+      ) {
+        return false;
+      }
+      return true;
+    }
+    default:
+      return true;
+  }
+}
+
+const isUsageWindowExhausted = (window: ServerProviderUsageWindow, now: number): boolean =>
+  window.overageAllowed !== true &&
+  (window.usedPercent ?? 0) >= 100 &&
+  (!window.resetsAt ||
+    !Number.isFinite(Date.parse(window.resetsAt)) ||
+    Date.parse(window.resetsAt) > now);
+
+/**
+ * True when `provider` positively confirms non-exhausted capacity for `model` at `now`
+ * (an exhausted single pool without another available pool cannot clear a chat-derived hold).
+ */
+export function usageReportConfirmsModelCapacity(
+  provider: ServerProvider | undefined,
+  now: number,
+  model: string,
+): boolean {
+  if (exhaustedUsageWindow(provider, now, model) !== undefined) return false;
+  const windows = planUsageWindows(provider?.driver, provider?.usageLimits?.windows ?? []);
+  if (windows.length === 0) return false;
+  return windows.some(
+    (window) =>
+      usageWindowAppliesToModel(provider, window, model) && !isUsageWindowExhausted(window, now),
+  );
+}
+
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,
@@ -67,15 +155,11 @@ export function exhaustedUsageWindow(
   const exhausted = windows.filter(
     (window) =>
       !(hasClaudePlanWindows && window.id === "monthly_spend") &&
-      window.overageAllowed !== true &&
-      (window.usedPercent ?? 0) >= 100 &&
+      isUsageWindowExhausted(window, now) &&
       (model == null || window.modelIds === undefined || window.modelIds.includes(model)) &&
       (model == null ||
         window.providerIds === undefined ||
-        window.providerIds.includes(model.split("/")[0] ?? "")) &&
-      (!window.resetsAt ||
-        !Number.isFinite(Date.parse(window.resetsAt)) ||
-        Date.parse(window.resetsAt) > now),
+        window.providerIds.includes(model.split("/")[0] ?? "")),
   );
   if (model === undefined) return exhausted[0];
   // A null model asks when the first usable pool reopens for the account.
@@ -118,8 +202,6 @@ export function exhaustedUsageWindow(
     }
   }
   switch (provider?.driver) {
-    case "claudeAgent":
-      return exhausted.find((window) => windowLimitsModel(window, model));
     case "cursor": {
       const api = exhausted.find((window) => window.id === "apiPercentUsed");
       const auto = exhausted.find((window) => window.id === "autoPercentUsed");
@@ -130,26 +212,8 @@ export function exhaustedUsageWindow(
           : undefined;
       return total ?? (/^(auto|default|grok|composer)/.test(model) ? auto && api : api);
     }
-    case "antigravity": {
-      // `agy usage` meters Gemini and Claude/GPT ("3p-") models in separate buckets.
-      // A saved default is an alias of the model the instance advertises as its default.
-      const slug = provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model;
-      const family = slug.match(/^(gemini|claude|gpt)-/)?.[1];
-      return exhausted.find((window) => {
-        const pool = window.id.match(/^(gemini|3p)-/)?.[1];
-        return (
-          pool === undefined ||
-          family === undefined ||
-          (pool === "gemini") === (family === "gemini")
-        );
-      });
-    }
-    case "opencode":
-      return exhausted.find(
-        (window) => !window.id.startsWith("go_") || model.startsWith("opencode-go/"),
-      );
     default:
-      return exhausted[0];
+      return exhausted.find((window) => usageWindowAppliesToModel(provider, window, model));
   }
 }
 

@@ -1,6 +1,8 @@
 import { learnDraftMaterials } from "@heurel/shared/learnMaterials";
 import type {
+  LearnAutoWriteWaiting,
   LearnChapterWriting,
+  LearnCourseAutoWriteEntry,
   LearnCourseWritingEntry,
   LearnDraft,
   LearnDraftStreamEvent,
@@ -126,10 +128,16 @@ export function canGenerateLearnDraft(draft: LearnDraft): boolean {
   );
 }
 
-/** Live server-owned chapter writes keyed by `(courseUid, workspaceRoot)`. */
-export type LearnWritingState = ReadonlyMap<string, LearnCourseWritingEntry>;
+/** Live server-owned chapter writes and automatic waiting states keyed by `(courseUid, workspaceRoot)`. */
+export interface LearnWritingState {
+  readonly courses: ReadonlyMap<string, LearnCourseWritingEntry>;
+  readonly autoWrite: ReadonlyMap<string, LearnCourseAutoWriteEntry>;
+}
 
-export const EMPTY_LEARN_WRITING: LearnWritingState = new Map();
+export const EMPTY_LEARN_WRITING: LearnWritingState = {
+  courses: new Map(),
+  autoWrite: new Map(),
+};
 
 function learnWritingKey(courseUid: string, workspaceRoot: string): string {
   return `${courseUid}\u0000${normalizeProjectPathForComparison(workspaceRoot)}`;
@@ -142,31 +150,53 @@ export function applyLearnWritingStreamEvent(
 ): LearnWritingState {
   switch (event._tag) {
     case "Snapshot": {
-      const next = new Map<string, LearnCourseWritingEntry>();
+      const courses = new Map<string, LearnCourseWritingEntry>();
       for (const course of event.courses) {
         if (course.writing.moved === true) continue;
-        next.set(learnWritingKey(course.courseUid, course.workspaceRoot), course);
+        courses.set(learnWritingKey(course.courseUid, course.workspaceRoot), course);
       }
-      return next;
+      const autoWrite = new Map<string, LearnCourseAutoWriteEntry>();
+      for (const course of event.autoWrite ?? []) {
+        autoWrite.set(learnWritingKey(course.courseUid, course.workspaceRoot), course);
+      }
+      return { courses, autoWrite };
     }
     case "Upsert": {
       const key = learnWritingKey(event.course.courseUid, event.course.workspaceRoot);
       if (event.course.writing.moved === true) {
-        if (!state.has(key)) return state;
-        const next = new Map(state);
-        next.delete(key);
-        return next;
+        if (!state.courses.has(key)) return state;
+        const courses = new Map(state.courses);
+        courses.delete(key);
+        return { courses, autoWrite: state.autoWrite };
       }
-      const next = new Map(state);
-      next.set(key, event.course);
-      return next;
+      const courses = new Map(state.courses);
+      courses.set(key, event.course);
+      return { courses, autoWrite: state.autoWrite };
     }
     case "Removed": {
       const key = learnWritingKey(event.courseUid, event.workspaceRoot);
-      if (!state.has(key)) return state;
-      const next = new Map(state);
-      next.delete(key);
-      return next;
+      if (!state.courses.has(key)) return state;
+      const courses = new Map(state.courses);
+      courses.delete(key);
+      return { courses, autoWrite: state.autoWrite };
+    }
+    case "AutoWriteUpsert": {
+      const key = learnWritingKey(event.course.courseUid, event.course.workspaceRoot);
+      const autoWrite = new Map(state.autoWrite);
+      for (const [existingKey, existing] of autoWrite) {
+        if (existing.courseUid === event.course.courseUid && existingKey !== key) {
+          autoWrite.delete(existingKey);
+        }
+      }
+      autoWrite.set(key, event.course);
+      return { courses: state.courses, autoWrite };
+    }
+    case "AutoWriteRemoved": {
+      const key = learnWritingKey(event.courseUid, event.workspaceRoot);
+      if (!state.autoWrite.has(key)) return state;
+      const autoWrite = new Map(state.autoWrite);
+      autoWrite.delete(key);
+      return { courses: state.courses, autoWrite };
     }
   }
 }
@@ -176,8 +206,18 @@ export function findLearnCourseWriting(
   target: { readonly courseUid: string; readonly workspaceRoot: string },
 ): LearnChapterWriting | undefined {
   if (!state) return undefined;
-  const writing = state.get(learnWritingKey(target.courseUid, target.workspaceRoot))?.writing;
+  const writing = state.courses.get(
+    learnWritingKey(target.courseUid, target.workspaceRoot),
+  )?.writing;
   return writing?.moved === true ? undefined : writing;
+}
+
+export function findLearnCourseAutoWrite(
+  state: LearnWritingState | null | undefined,
+  target: { readonly courseUid: string; readonly workspaceRoot: string },
+): LearnAutoWriteWaiting | undefined {
+  if (!state) return undefined;
+  return state.autoWrite.get(learnWritingKey(target.courseUid, target.workspaceRoot))?.autoWrite;
 }
 
 /** True while a chapter write is open (working or paused) and has not ended, closed, or moved. */

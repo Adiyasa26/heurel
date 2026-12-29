@@ -12,8 +12,11 @@ import {
   LEARN_RELATIONSHIPS_FILE,
   buildLearnStagedStagePrompt,
   LEARN_AUTHORING_PACK,
+  learnAutoWritePlan,
+  learnChapters,
   learnStagedLearnerEvidence,
   learnStagedProgress,
+  type LearnChapterNode,
   type LearnGenerateCourseSpec,
   type LearnStagedNode,
 } from "./learnAuthoring.ts";
@@ -623,5 +626,232 @@ describe("cross-concept relationships", () => {
         hasMaterial: true,
       }) ?? "";
     expect(stagedWithMaterial).not.toContain("When a connected course lists lesson codes");
+  });
+});
+
+describe("learnChapters and learnAutoWritePlan", () => {
+  it("strips side lessons first so the example course's craft chapter counts as unbegun (Case #48)", () => {
+    const match = /```json title="course\/tree\.json"\r?\n([\s\S]*?)\r?\n```/.exec(
+      LEARN_AUTHORING_PACK["forms/tree.md"],
+    );
+    expect(match?.[1]).toBeTruthy();
+    const tree = JSON.parse(match![1]!) as {
+      clusters: ReadonlyArray<{ id: string; title?: string }>;
+      nodes: ReadonlyArray<LearnChapterNode>;
+    };
+    const nodes: Array<LearnChapterNode> = tree.nodes.map((node) => {
+      if (node.slug === "inventory-cli") {
+        return { ...node, readiness: "planned", status: "active" };
+      }
+      if (node.slug === "borrow-errors") {
+        return {
+          ...node,
+          readiness: "ready",
+          status: "active",
+          readAt: "2026-12-28T09:00:00.000Z",
+        };
+      }
+      if (
+        node.slug === "traits-map" ||
+        node.slug === "display-trait" ||
+        node.slug === "impl-display"
+      ) {
+        return {
+          ...node,
+          readiness: "ready",
+          status: node.kind === "hands-on" ? "owned" : "active",
+          ...(node.kind === "article" ? { readAt: "2026-12-28T10:00:00.000Z" } : {}),
+        };
+      }
+      return { ...node, readiness: "ready", status: "active" };
+    });
+
+    const chapters = learnChapters(nodes, tree.clusters);
+    expect(chapters.map((chapter) => chapter.cluster?.id)).toEqual([
+      "ownership",
+      "borrowing",
+      "traits",
+      "craft",
+    ]);
+    const craft = chapters.find((chapter) => chapter.cluster?.id === "craft")!;
+    expect(craft.nodes.map((node) => node.slug)).toEqual(["inventory-cli"]);
+    expect(craft.begun).toBe(false);
+    expect(craft.allWritten).toBe(false);
+
+    const plan = learnAutoWritePlan(nodes, tree.clusters);
+    expect(plan).toEqual({
+      kind: "ready",
+      stage: "continue:inventory-cli",
+      nextCluster: { id: "craft", title: "Craft", color: "teal", icon: "wrench" },
+      latestCluster: { id: "traits", title: "Traits", color: "violet", icon: "box" },
+    });
+  });
+
+  it("groups clusterless and unknown-cluster lessons together and follows tree order (Case #37)", () => {
+    const clusters = [
+      { id: "second", title: "Second" },
+      { id: "first", title: "First" },
+    ];
+    const nodes: ReadonlyArray<LearnChapterNode> = [
+      {
+        slug: "f1",
+        kind: "article",
+        cluster: "first",
+        readiness: "ready",
+        status: "active",
+        readAt: "2026-12-28T10:00:00.000Z",
+      },
+      {
+        slug: "f2",
+        kind: "quiz",
+        cluster: "first",
+        readiness: "ready",
+        status: "owned",
+      },
+      { slug: "u1", kind: "article", readiness: "planned", status: "active" },
+      {
+        slug: "u2",
+        kind: "hands-on",
+        cluster: "ghost",
+        readiness: "planned",
+        status: "active",
+      },
+      { slug: "s1", kind: "article", cluster: "second", readiness: "planned", status: "active" },
+    ];
+
+    const chapters = learnChapters(nodes, clusters);
+    expect(chapters.map((chapter) => chapter.cluster?.id ?? null)).toEqual([
+      "first",
+      null,
+      "second",
+    ]);
+    expect(chapters[1]?.nodes.map((node) => node.slug)).toEqual(["u1", "u2"]);
+
+    expect(learnAutoWritePlan(nodes, clusters)).toEqual({
+      kind: "ready",
+      stage: "continue:u1,u2",
+      nextCluster: null,
+      latestCluster: { id: "first", title: "First" },
+    });
+  });
+
+  it("distinguishes needs-both, needs-half, needs-practice, ready, and ineligible states (Cases #27, #28, #32)", () => {
+    const clusters = [
+      { id: "vars", title: "Variables" },
+      { id: "fns", title: "Functions" },
+    ];
+    const base: ReadonlyArray<LearnChapterNode> = [
+      { slug: "v1", kind: "article", cluster: "vars", readiness: "ready", status: "active" },
+      { slug: "v2", kind: "article", cluster: "vars", readiness: "ready", status: "active" },
+      { slug: "v3", kind: "quiz", cluster: "vars", readiness: "ready", status: "active" },
+      { slug: "v4", kind: "hands-on", cluster: "vars", readiness: "ready", status: "active" },
+      { slug: "f1", kind: "article", cluster: "fns", readiness: "planned", status: "active" },
+      { slug: "f2", kind: "quiz", cluster: "fns", readiness: "planned", status: "active" },
+    ];
+
+    expect(learnAutoWritePlan(base, clusters).kind).toBe("needs-both");
+
+    // Quiz done, but only 1/4 (< half)
+    expect(
+      learnAutoWritePlan(
+        base.map((node) => (node.slug === "v3" ? { ...node, status: "owned" } : node)),
+        clusters,
+      ).kind,
+    ).toBe("needs-half");
+
+    // 2/4 articles read (half), but no quiz or exercise done (Case #28)
+    expect(
+      learnAutoWritePlan(
+        base.map((node) =>
+          node.slug === "v1" || node.slug === "v2"
+            ? { ...node, readAt: "2026-12-28T10:00:00.000Z" }
+            : node,
+        ),
+        clusters,
+      ).kind,
+    ).toBe("needs-practice");
+
+    // 1 article read + 1 quiz done -> 2/4 with practice (Case #27)
+    expect(
+      learnAutoWritePlan(
+        base.map((node) =>
+          node.slug === "v1"
+            ? { ...node, readAt: "2026-12-28T10:00:00.000Z" }
+            : node.slug === "v3"
+              ? { ...node, status: "owned" }
+              : node,
+        ),
+        clusters,
+      ).kind,
+    ).toBe("ready");
+
+    // Half-written next chapter -> ineligible (Case #32)
+    expect(
+      learnAutoWritePlan(
+        base.map((node) =>
+          node.slug === "v1"
+            ? { ...node, readAt: "2026-12-28T10:00:00.000Z" }
+            : node.slug === "v3"
+              ? { ...node, status: "owned" }
+              : node.slug === "f1"
+                ? { ...node, readiness: "ready" }
+                : node,
+        ),
+        clusters,
+      ),
+    ).toEqual({ kind: "ineligible" });
+
+    // Next chapter containing only side lessons -> ineligible
+    expect(
+      learnAutoWritePlan(
+        [
+          { slug: "v1", kind: "quiz", cluster: "vars", readiness: "ready", status: "owned" },
+          {
+            slug: "s1",
+            kind: "article",
+            role: "side",
+            cluster: "fns",
+            readiness: "planned",
+            status: "active",
+          },
+        ],
+        clusters,
+      ),
+    ).toEqual({ kind: "ineligible" });
+
+    // Latest chapter with articles only (no quiz/exercise) -> ineligible
+    expect(
+      learnAutoWritePlan(
+        [
+          {
+            slug: "v1",
+            kind: "article",
+            cluster: "vars",
+            readiness: "ready",
+            status: "active",
+            readAt: "2026-12-28T10:00:00.000Z",
+          },
+          {
+            slug: "f1",
+            kind: "article",
+            cluster: "fns",
+            readiness: "planned",
+            status: "active",
+          },
+        ],
+        clusters,
+      ),
+    ).toEqual({ kind: "ineligible" });
+
+    // Lesson with needs-repair counts as begun, not written
+    const repaired = learnChapters(
+      [
+        { slug: "v1", kind: "quiz", cluster: "vars", readiness: "needs-repair", status: "owned" },
+        { slug: "f1", kind: "article", cluster: "fns", readiness: "planned", status: "active" },
+      ],
+      clusters,
+    );
+    expect(repaired[0]?.allWritten).toBe(false);
+    expect(repaired[0]?.begun).toBe(true);
   });
 });
