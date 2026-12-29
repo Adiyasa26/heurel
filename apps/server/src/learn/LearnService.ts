@@ -329,6 +329,8 @@ export class LearnService extends Context.Service<
     readonly onResultSaved: (
       listener: (event: LearnResultSavedEvent) => Effect.Effect<void>,
     ) => Effect.Effect<void, never, Scope.Scope>;
+    /** Latest synchronously committed progress revision for `courseUid` in this process. */
+    readonly currentResultRevision: (courseUid: string) => number;
   }
 >()("heurel/learn/LearnService") {}
 
@@ -2003,7 +2005,9 @@ const make = Effect.gen(function* () {
         ? {}
         : { planningThreadId: entry.planningThreadId }),
       ...(entry?.tutorThreadId === undefined ? {} : { tutorThreadId: entry.tutorThreadId }),
-      authoringThreadIds: entry?.authoringThreadIds ?? [],
+      authoringThreadIds: (entry?.authoringThreadIds ?? []).filter(
+        (id) => !registry.isProvisionalThread(id),
+      ),
     };
   });
 
@@ -4123,6 +4127,7 @@ const make = Effect.gen(function* () {
     recordWager,
     disputeEvidence,
     onResultSaved,
+    currentResultRevision: results.currentRevision,
   });
 });
 

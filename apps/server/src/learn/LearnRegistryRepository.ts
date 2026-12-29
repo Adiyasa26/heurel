@@ -113,6 +113,10 @@ export class LearnRegistryRepository extends Context.Service<
         R
       >,
     ) => Effect.Effect<A, E | LearnStorageError, R>;
+    /** Marks an unlaunched automatic writer thread as provisional so all public snapshots hide it. */
+    readonly markProvisionalThread: (threadId: ThreadId) => void;
+    readonly clearProvisionalThread: (threadId: ThreadId) => void;
+    readonly isProvisionalThread: (threadId: ThreadId) => boolean;
   }
 >()("heurel/learn/LearnRegistryRepository") {}
 
@@ -155,6 +159,7 @@ const make = Effect.gen(function* () {
   );
   const entries = yield* Ref.make(initial);
   const writes = yield* Semaphore.make(1);
+  const provisionalThreads = new Set<ThreadId>();
 
   const persist = Effect.fn("LearnRegistryRepository.persist")(function* (
     next: ReadonlyArray<LearnRegistryEntry>,
@@ -187,7 +192,17 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  return LearnRegistryRepository.of({ list: Ref.get(entries), modify });
+  return LearnRegistryRepository.of({
+    list: Ref.get(entries),
+    modify,
+    markProvisionalThread: (threadId) => {
+      provisionalThreads.add(threadId);
+    },
+    clearProvisionalThread: (threadId) => {
+      provisionalThreads.delete(threadId);
+    },
+    isProvisionalThread: (threadId) => provisionalThreads.has(threadId),
+  });
 });
 
 export const layer = Layer.effect(LearnRegistryRepository, make);

@@ -103,6 +103,8 @@ export interface LearnCommittedResult {
   readonly workspaceRoot: string;
   readonly courseUid: string;
   readonly savedAtMs: number;
+  /** Monotonic per-course revision bumped synchronously at the SQLite commit boundary. */
+  readonly revision: number;
   readonly autoWriteEligible: boolean;
   readonly autoWriteGeneration: number;
 }
@@ -175,6 +177,8 @@ export class LearnCourseResults extends Context.Service<
       found: LearnFoundCourse,
       course: LearnCourseMap,
     ) => Effect.Effect<void, LearnError>;
+    /** Latest synchronously committed progress revision for `courseUid` in this process. */
+    readonly currentRevision: (courseUid: string) => number;
   }
 >()("heurel/learn/LearnCourseResults") {}
 
@@ -280,6 +284,8 @@ const make = Effect.gen(function* () {
   const locks = yield* KeyedLock.make<string>();
   /** Courses that show their old results, because this folder allowed no import. */
   const blockedImports = new Set<string>();
+  const committedRevisions = new Map<string, number>();
+  const currentRevision = (courseUid: string) => committedRevisions.get(courseUid) ?? 0;
 
   const captureCommittedResult = Effect.fnUntraced(function* (
     workspaceRoot: string,
@@ -287,10 +293,13 @@ const make = Effect.gen(function* () {
   ): Effect.fn.Return<LearnCommittedResult> {
     const autoWrite = serverSettings?.readAutoWriteState();
     const savedAtMs = DateTime.toEpochMillis(yield* DateTime.now);
+    const revision = currentRevision(courseUid) + 1;
+    committedRevisions.set(courseUid, revision);
     return {
       workspaceRoot,
       courseUid,
       savedAtMs,
+      revision,
       autoWriteEligible: autoWrite?.enabled ?? false,
       autoWriteGeneration: autoWrite?.generation ?? 0,
     };
@@ -1013,6 +1022,7 @@ const make = Effect.gen(function* () {
     choose,
     separate,
     keepBeforeDelete,
+    currentRevision,
   });
 });
 

@@ -4199,8 +4199,9 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             expect(cursorHarness.launches).toHaveLength(0);
           }).pipe(Effect.provide(cursorHarness.layer));
 
-          // R8 H2: Calling `redoCluster` during Step B invalidates in-flight automatic eligibility
-          // without becoming a new launch trigger.
+          // R8 H2 + R9 H2/M2: Calling `redoCluster` during Step B invalidates in-flight automatic
+          // eligibility synchronously at the SQLite commit boundary, AND an obsolete Step B lookup
+          // returning an exhausted usage window must NOT publish a stale waiting state!
           const redoBase = `${baseDir}/redo-stepb`;
           const rootRedo = `${redoBase}/courses/redo-course`;
           writeThreeChapterCourse(rootRedo, {
@@ -4210,8 +4211,14 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
           const redoEntered = yield* Deferred.make<void>();
           const redoRelease = yield* Deferred.make<void>();
           let redoPicks = 0;
+          const redoAgent: AgentStub = {
+            instanceId: "claudeAgent",
+            driver: "claudeAgent",
+            models: ["claude-default"],
+          };
           const redoHarness = makeHarness(redoBase, {
             autoWriteNextChapter: true,
+            agents: [redoAgent],
             beforeGetInstance: () =>
               Effect.gen(function* () {
                 redoPicks += 1;
@@ -4232,13 +4239,37 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
               score: 0.95,
               unassisted: true,
             });
+            const revAfterTestOut = learn.currentResultRevision("uid-redo-course");
             yield* TestClock.adjust("6 seconds");
             const sweepFiber = yield* writer.sweepAutoWrite.pipe(Effect.forkChild);
             yield* Deferred.await(redoEntered);
             yield* learn.redoCluster({ workspaceRoot: rootRedo, clusterId: "vars" });
+            // Commit-boundary revision incremented synchronously by redoCluster (R9 H2).
+            expect(learn.currentResultRevision("uid-redo-course")).toBeGreaterThan(revAfterTestOut);
+            // Make the obsolete Step B lookup #5 see an exhausted usage window (R9 M2).
+            redoAgent.usageLimits = {
+              checkedAt: "2026-12-28T10:00:05.000Z",
+              windows: [
+                {
+                  id: "five_hour",
+                  kind: "session",
+                  label: "5-hour",
+                  usedPercent: 100,
+                  resetsAt: "2026-12-28T15:00:00.000Z",
+                },
+              ],
+            };
             yield* Deferred.succeed(redoRelease, undefined);
             yield* Fiber.join(sweepFiber);
             expect(redoHarness.launches).toHaveLength(0);
+            // Obsolete Step B evaluation MUST NOT publish a stale `limitUntil` wait after Redo (R9 M2)!
+            const redoSnap = Option.getOrThrow(
+              yield* writer.stream({ includeAutoWrite: true }).pipe(Stream.runHead),
+            );
+            expect(redoSnap._tag).toBe("Snapshot");
+            if (redoSnap._tag === "Snapshot") {
+              expect(redoSnap.autoWrite ?? []).toHaveLength(0);
+            }
             yield* TestClock.adjust("6 seconds");
             yield* writer.sweepAutoWrite;
             expect(redoHarness.launches).toHaveLength(0);
@@ -4424,6 +4455,9 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             expect(libCourse).toBeDefined();
             expect(libCourse?.writing).toBeUndefined();
             expect(libCourse?.authoringThreadIds).not.toContain(provThreadId);
+            // Course-tree snapshot MUST ALSO hide provisional `authoringThreadIds` (R9 M1)!
+            const treeSnap = yield* learn.getTree({ workspaceRoot: rootProvA });
+            expect(treeSnap.authoringThreadIds).not.toContain(provThreadId);
 
             // Revoke via switch-off and release -> rolls back cleanly with 0 launches!
             yield* settings.updateSettings({ autoWriteNextChapter: false });
@@ -4436,6 +4470,59 @@ describe("LearnChapterWriter automatic next chapter (PR 6)", () => {
             );
             expect(afterRollback?.writing).toBeUndefined();
           }).pipe(Effect.provide(provHarness.layer));
+
+          // R9 H1: Swapping Course A's folder for Course B while paused at `beforeWithSettingsSnapshot`
+          // (without changing settings or publishing any event) is caught by the launch-boundary
+          // disk identity check after settings-semaphore contention clears!
+          const snapSwapBase = `${baseDir}/snapshot-swap`;
+          const rootSnapA = `${snapSwapBase}/courses/snap-a`;
+          const rootSnapB = `${snapSwapBase}/courses/snap-b-tmp`;
+          const rootSnapMoved = `${snapSwapBase}/courses/snap-a-moved`;
+          writeThreeChapterCourse(rootSnapA, { courseUid: "uid-snap-a", courseId: "snap-a" });
+          writeThreeChapterCourse(rootSnapB, { courseUid: "uid-snap-b", courseId: "snap-b" });
+          const snapSwapEntered = yield* Deferred.make<void>();
+          const snapSwapRelease = yield* Deferred.make<void>();
+          let snapSwapCalls = 0;
+          const snapSwapHarness = makeHarness(snapSwapBase, {
+            autoWriteNextChapter: true,
+            beforeWithSettingsSnapshot: () =>
+              Effect.gen(function* () {
+                snapSwapCalls += 1;
+                if (snapSwapCalls === 1) {
+                  yield* Deferred.succeed(snapSwapEntered, undefined);
+                  yield* Deferred.await(snapSwapRelease);
+                }
+              }),
+          });
+          yield* Effect.gen(function* () {
+            const writer = yield* LearnChapterWriter.LearnChapterWriter;
+            const learn = yield* LearnService.LearnService;
+            const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+            yield* TestClock.setTime(Date.parse("2026-12-28T10:00:00.000Z"));
+            yield* Effect.yieldNow;
+            yield* learn.markRead({ workspaceRoot: rootSnapA, nodeSlug: "v1" });
+            yield* learn.recordExternalCheck({
+              workspaceRoot: rootSnapA,
+              nodeSlug: "v3",
+              passed: true,
+              summary: "Passed",
+              verifier: "quiz",
+              score: 1,
+            });
+            yield* TestClock.adjust("6 seconds");
+            const sweepFiber = yield* writer.sweepAutoWrite.pipe(Effect.forkChild);
+            yield* Deferred.await(snapSwapEntered);
+            // Swap Course A for Course B right at the `withSettingsSnapshot` barrier without touching settings!
+            NodeFS.renameSync(rootSnapA, rootSnapMoved);
+            NodeFS.renameSync(rootSnapB, rootSnapA);
+            yield* Deferred.succeed(snapSwapRelease, undefined);
+            yield* Fiber.join(sweepFiber);
+            expect(snapSwapHarness.launches).toHaveLength(0);
+            const afterSnapSwap = (yield* registry.list).find(
+              (item) => item.courseUid === "uid-snap-a",
+            );
+            expect(afterSnapSwap?.writing).toBeUndefined();
+          }).pipe(Effect.provide(snapSwapHarness.layer));
 
           // R8 H1: Folder swap occurring right as `registry.modify` commits the reservation to disk
           // is caught by post-reservation `verifyDiskCourseIdentity` before final authorization!

@@ -7149,7 +7149,49 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         assert.strictEqual(afterRotate?.autoResume, true);
         assert.deepStrictEqual(afterRotate?.learnAutoArm, { generation: armedGen });
 
-        // 3) Turning automatic chapters OFF causes continuation dispatch to refuse AND disarm!
+        // 3) Conditional Learn disarm under thread lock must NOT overwrite a newer explicit learner choice (R9 M3).
+        const staleRequestId = afterRotate!.requestId ?? null;
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make(`${threadId}:learner-cancel`),
+          threadId,
+          limitRecovery: { runId: source.id, resetAt, autoResume: false },
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make(`${threadId}:learner-explicit-arm`),
+          threadId,
+          limitRecovery: { runId: source.id, resetAt, autoResume: true },
+        });
+        yield* settings.updateSettings({ autoWriteNextChapter: false });
+        yield* orchestrator.disarmLearnAutoLimitRecovery({
+          commandId: CommandId.make(`${threadId}:stale-learn-disarm`),
+          threadId,
+          expectedRunId: source.id,
+          expectedResetAt: resetAt,
+          expectedRequestId: staleRequestId,
+          revokedGeneration: settings.readAutoWriteState().generation,
+        });
+        const afterStaleDisarm = (yield* orchestrator.getThreadProjection(threadId)).thread
+          .limitRecovery;
+        assert.strictEqual(afterStaleDisarm?.autoResume, true);
+        assert.isUndefined(afterStaleDisarm?.learnAutoArm);
+
+        // 4) Re-arm with Learn ownership, turn switch OFF -> continuation dispatch refuses AND disarms!
+        yield* settings.updateSettings({ autoWriteNextChapter: true });
+        const armedGen2 = settings.readAutoWriteState().generation;
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make(`learn-auto-arm:${armedGen2}:${threadId}:${source.id}`),
+          threadId,
+          limitRecovery: {
+            runId: source.id,
+            resetAt,
+            autoResume: true,
+            snooze: false,
+            learnAutoArm: { generation: armedGen2 },
+          },
+        });
         yield* settings.updateSettings({ autoWriteNextChapter: false });
         const [cand] = yield* projections.getLimitRecoveryCandidates({
           threadId,
