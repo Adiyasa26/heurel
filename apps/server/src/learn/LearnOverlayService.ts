@@ -304,9 +304,13 @@ export class LearnOverlayService extends Context.Service<
       proposals: ReadonlyArray<LearnJournalProposal>,
     ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
     /** The notes that a tutor may read. Private ones are never in this folder. */
-    /** Cleans files from before {@link writeJournalProposals} did, also of a course's older ids. */
+    /**
+     * Leaves only the pending ones of `courseId`. Nothing shows those that {@link copyCourseData}
+     * left under an older id, and answering the copy does not answer them.
+     */
     readonly dropAnsweredJournalProposals: (
       workspace: LearnWorkspace,
+      courseId: string,
     ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
     readonly readMarginNotes: (
       workspace: LearnWorkspace,
@@ -725,7 +729,7 @@ const make = Effect.gen(function* () {
   });
 
   const dropAnsweredJournalProposals: LearnOverlayService["Service"]["dropAnsweredJournalProposals"] =
-    Effect.fn("LearnOverlayService.dropAnsweredJournalProposals")(function* (workspace) {
+    Effect.fn("LearnOverlayService.dropAnsweredJournalProposals")(function* (workspace, currentId) {
       const directory = path.join(workspace.dataDir, "overlay");
       const courseIds = yield* fileSystem.readDirectory(directory).pipe(
         Effect.catchTags({
@@ -735,14 +739,16 @@ const make = Effect.gen(function* () {
               : Effect.fail(new LearnStorageError({ operation: "read", path: directory, cause })),
         }),
       );
-      for (const courseId of courseIds) {
+      for (const courseId of courseIds.filter(isLearnCourseId)) {
         const segments = journalProposalsPath(courseId);
         const text = yield* readData(workspace, segments);
         if (text === undefined) continue;
         const file = yield* decodeJournalProposals(text).pipe(
           Effect.mapError(corrupt(workspace, segments)),
         );
-        const proposals = file.proposals.filter(({ status }) => status === "pending");
+        const proposals = file.proposals.filter(
+          ({ status }) => courseId === currentId && status === "pending",
+        );
         if (proposals.length === file.proposals.length) continue;
         const kept = yield* encodeJournalProposals({ ...file, proposals }).pipe(
           Effect.mapError(toWriteError(path.join(workspace.dataDir, ...segments))),

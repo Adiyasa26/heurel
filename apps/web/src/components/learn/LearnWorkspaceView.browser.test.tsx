@@ -2832,7 +2832,8 @@ describe("LearnWorkspaceView", () => {
 
   it("reads all notes on one page, copies them, and goes to a passage once", async () => {
     const passage = "Apply scale before beveling.";
-    const material = `# Bevel\n\n${"A long introduction.\n\n".repeat(60)}${passage}\n`;
+    const hidden = "Two loops hold the edge.";
+    const material = `# Bevel\n\n${"A long introduction.\n\n".repeat(60)}${passage}\n\n<details>\n<summary>Answer</summary>\n\n${hidden}\n\n</details>\n`;
     const start = material.indexOf(passage);
     const at = "2026-12-30T00:00:00.000Z";
     const common = { courseId: NODE.courseId, createdAt: at, updatedAt: at };
@@ -2844,6 +2845,18 @@ describe("LearnWorkspaceView", () => {
       anchor: { text: passage, start, end: start + passage.length, prefix: "", suffix: "" },
       body: "Ctrl + A does this",
       isPrivate: true,
+    };
+    const hiddenStart = material.indexOf(hidden);
+    const inClosedPart: LearnLessonNote = {
+      ...beside,
+      id: "note-hidden",
+      anchor: {
+        ...beside.anchor!,
+        text: hidden,
+        start: hiddenStart,
+        end: hiddenStart + hidden.length,
+      },
+      body: "Ask about loops",
     };
     const journal: LearnNoteRecord = {
       ...common,
@@ -2864,17 +2877,21 @@ describe("LearnWorkspaceView", () => {
     rpc.canUseNotebook = true;
     rpc.client = {
       ...client,
-      listNotes: async () => ({ ok: true, data: [beside] }),
+      listNotes: async () => ({ ok: true, data: [beside, inClosedPart] }),
       getNotebook: async () => ({
         ok: true,
-        data: { courseId: NODE.courseId, courseTitle: "Blender", items: [journal, beside] },
+        data: {
+          courseId: NODE.courseId,
+          courseTitle: "Blender",
+          items: [journal, beside, inClosedPart],
+        },
       }),
     };
     const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     await using _viewport = await widenViewport();
     await using _screen = await render(<Workspace projectId={PROJECT} initialView="map" />);
 
-    await userEvent.click(page.getByRole("button", { name: "Notebook 2" }));
+    await userEvent.click(page.getByRole("button", { name: "Notebook 3" }));
     const notebook = page.getByTestId("learn-notebook");
     await expect.element(notebook.getByText("Make a game prop")).toBeVisible();
     await userEvent.click(notebook.getByRole("button", { name: "Copy as Markdown" }));
@@ -2882,7 +2899,7 @@ describe("LearnWorkspaceView", () => {
     await expect.poll(() => copied.mock.calls.at(-1)?.[0]).toContain("Make a game prop");
     expect(copied.mock.calls.at(-1)?.[0]).not.toContain("Ctrl + A");
 
-    await userEvent.click(notebook.getByRole("button", { name: "Edge Flow 1 note" }));
+    await userEvent.click(notebook.getByRole("button", { name: "Edge Flow 2 notes" }));
     await expect.element(notebook.getByText("Ctrl + A does this")).not.toBeInTheDocument();
     await userEvent.fill(notebook.getByRole("searchbox"), "ctrl scale");
     await expect.element(notebook.getByText("Ctrl + A does this")).toBeVisible();
@@ -2903,6 +2920,13 @@ describe("LearnWorkspaceView", () => {
       .element(reader.getByRole("button", { name: "Close card" }))
       .not.toBeInTheDocument();
     expect(viewport.scrollTop).toBeLessThan(200);
+
+    // A closed part of the lesson has no passage to scroll to, but the card still opens.
+    await userEvent.click(page.getByRole("button", { name: "Back to map" }).first());
+    await userEvent.click(page.getByRole("button", { name: "Notebook 3" }));
+    await userEvent.fill(notebook.getByRole("searchbox"), "loops");
+    await userEvent.click(notebook.getByRole("button", { name: /Ask about loops/ }));
+    await expect.element(reader.getByRole("button", { name: "Close card" })).toBeVisible();
   });
 
   it("keeps the Quick reference collapsed after the article body at Standard depth", async () => {

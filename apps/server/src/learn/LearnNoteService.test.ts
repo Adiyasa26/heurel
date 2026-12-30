@@ -186,10 +186,10 @@ describe("LearnNoteService", () => {
           text,
           nodeSlug: OPEN,
         });
-        // As in a file from before answered proposals were dropped, under an older id of the course.
+        // As after the course got another id: the file of the older one stays, and is not answered.
         yield* write(
           ".heurel-learn/overlay/older-id/journal-proposals.json",
-          JSON.stringify({ version: 1, proposals: [{ ...proposal, status: "accepted" }] }),
+          JSON.stringify({ version: 1, proposals: [proposal] }),
         );
         yield* learn.appendJournal({
           workspaceRoot,
@@ -230,6 +230,26 @@ describe("LearnNoteService", () => {
         expect(settled.items).toHaveLength(2);
         expect(settled.items[1]).toMatchObject({ id: noteId, isPrivate: true });
         expect(yield* textIn(workspaceRoot)).not.toContain("I sell out");
+
+        // The same, and then the learner edited what was left in the file.
+        yield* write(".heurel-learn/journal.md", shared.replace("Fridays", "Mondays"));
+        const rescued = (yield* notes.getNotebook({ workspaceRoot })).items.filter(
+          ({ isPrivate }) => isPrivate,
+        );
+        expect(rescued).toHaveLength(2);
+        expect(yield* textIn(workspaceRoot)).not.toContain("Mondays");
+        const edited = rescued.find(({ id }) => id !== noteId)!;
+        expect(edited).toMatchObject({ body: text.replace("Fridays", "Mondays") });
+        yield* notes.deleteNote({ workspaceRoot, noteId: edited.id });
+
+        // Too long to keep whole, so nothing is removed and the learner hears of it.
+        const tooLong = shared.replace("Fridays", "Fridays and Mondays");
+        yield* write(".heurel-learn/journal.md", tooLong);
+        const unfinished = yield* notes.getNotebook({ workspaceRoot });
+        expect(unfinished.isMoveUnfinished).toBe(true);
+        expect(unfinished.items).toHaveLength(2);
+        expect(yield* fs.readFileString(journalFile)).toBe(tooLong);
+        yield* write(".heurel-learn/journal.md", shared);
 
         yield* notes.setNotePrivacy({ workspaceRoot, noteId, isPrivate: false });
         expect(yield* textIn(stateDir)).not.toContain("I sell out");

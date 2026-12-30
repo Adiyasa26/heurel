@@ -260,18 +260,41 @@ const make = Effect.gen(function* () {
       ),
       own: courseUid === undefined ? [] : yield* privateNotes.read(courseUid),
     };
-    const settled = settle(stored);
+    const decided = settle(stored);
+    const leftovers = stored.journal.filter((entry) => !decided.journal.includes(entry));
+    const wholeness = yield* Effect.forEach(leftovers, ({ id }) =>
+      overlay.isJournalEntryWhole(course.workspace, id),
+    );
+    // The learner can have edited the entry in the file since, so that text is kept as its own note.
+    const edited = leftovers.filter(
+      ({ body }, index) =>
+        wholeness[index] === true &&
+        !decided.own.some((note) => isJournalNote(note) && note.body === body),
+    );
+    const rescued = yield* Effect.forEach(edited, (entry) =>
+      Effect.map(random.uuidV4(), (uuid): LearnJournalNote => ({
+        ...entry,
+        id: `journal-${uuid}`,
+        isPrivate: true,
+      })),
+    );
+    const settled: StoredNotes = { ...decided, own: [...decided.own, ...rescued] };
     const cleanUp = Effect.gen(function* () {
-      if (settled.shared.length < stored.shared.length) yield* writeShared(course, settled.shared);
-      if (settled.journal.length < stored.journal.length) {
-        yield* learn.changeJournal(
-          course.workspace,
-          withoutEntries(new Set(settled.own.map(({ id }) => id))),
-        );
-      }
-      if (courseUid !== undefined && settled.own.length < stored.own.length) {
+      if (
+        courseUid !== undefined &&
+        (rescued.length > 0 || decided.own.length < stored.own.length)
+      ) {
         yield* privateNotes.write(courseUid, settled.own);
       }
+      if (settled.shared.length < stored.shared.length) yield* writeShared(course, settled.shared);
+      if (leftovers.length === 0) return;
+      if (wholeness.includes(false)) {
+        return yield* new LearnInvalidRequestError({ reason: "journal-entry-not-whole" });
+      }
+      yield* learn.changeJournal(
+        course.workspace,
+        withoutEntries(new Set(leftovers.map(({ id }) => id))),
+      );
     });
     return { cleanUp, settled };
   });
@@ -341,7 +364,8 @@ const make = Effect.gen(function* () {
         ? yield* privateNotes.read(courseUid)
         : stored.own;
     const entry = note.isPrivate ? stored.journal.find(({ id }) => id === note.id) : undefined;
-    if (entry !== undefined) yield* learn.dropAnsweredJournalProposals(course.workspace);
+    if (entry !== undefined)
+      yield* learn.dropAnsweredJournalProposals(course.workspace, course.courseId);
     yield* Effect.uninterruptible(
       Effect.gen(function* () {
         if (note.isPrivate && courseUid !== undefined) {

@@ -291,6 +291,7 @@ export class LearnService extends Context.Service<
     /** Removes the other copy of an entry's text: the tutor's proposal that it came from. */
     readonly dropAnsweredJournalProposals: (
       workspace: LearnOverlayService.LearnWorkspace,
+      courseId: string,
     ) => Effect.Effect<void, LearnError>;
     /** Changes `journal.md` between the other writes to it. Returning the same list writes nothing. */
     readonly changeJournal: (
@@ -2829,7 +2830,8 @@ const make = Effect.gen(function* () {
 
   const dropAnsweredJournalProposals: LearnService["Service"]["dropAnsweredJournalProposals"] = (
     workspace,
-  ) => locked(overlay.dropAnsweredJournalProposals(workspace));
+    courseId,
+  ) => locked(overlay.dropAnsweredJournalProposals(workspace, courseId));
 
   const proposePatch: LearnService["Service"]["proposePatch"] = Effect.fn(
     "LearnService.proposePatch",

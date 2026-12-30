@@ -291,6 +291,7 @@ export function LearnMarginNotes({
   const showPassage = (note: LearnLessonNote) => {
     if (note.anchor === undefined) return;
     setSheetOpen(false);
+    showAfterReveal.current = null;
     const range = ranges.get(note.id);
     if (range !== undefined) {
       pointAt(range);
@@ -298,6 +299,11 @@ export function LearnMarginNotes({
     }
     showAfterReveal.current = note.id;
     onReveal?.(note.anchor);
+    view.setTimeout(() => {
+      if (showAfterReveal.current !== note.id || root?.isConnected !== true) return;
+      showAfterReveal.current = null;
+      if (rail === null) setSheetOpen(true);
+    }, PASSAGE_WAIT_MS);
   };
 
   const { target } = notes;
@@ -310,11 +316,14 @@ export function LearnMarginNotes({
       return;
     }
     const isInText = note.orphaned !== true && note.anchor !== undefined;
-    const canShowPassage = isInText && (ranges.has(note.id) || onReveal !== undefined);
-    // The passage can still come with the rest of the Markdown.
-    if (isInText && !canShowPassage && !isLate) return;
+    const hasPassage = isInText && ranges.has(note.id);
+    // The passage can still come, with a later beat or with the rest of the Markdown.
+    if (isInText && !hasPassage && !isLate) {
+      if (note.anchor !== undefined) onReveal?.(note.anchor);
+      return;
+    }
     notes.setActiveId(note.id);
-    if (canShowPassage) showPassage(note);
+    if (hasPassage) showPassage(note);
     else if (rail === null) setSheetOpen(true);
     notes.settleTarget();
   });

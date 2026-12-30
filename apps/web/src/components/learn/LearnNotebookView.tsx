@@ -356,7 +356,8 @@ function NotebookScroller({
     <div
       ref={ref}
       data-testid="learn-notebook"
-      className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+      tabIndex={-1}
+      className="min-h-0 outline-none flex-1 overflow-y-auto [scrollbar-gutter:stable]"
     >
       {children}
     </div>
@@ -566,14 +567,11 @@ function NotebookNote({
     setEditing(false);
   };
   const remove = async () => {
-    const all = [
-      ...(ref.current
-        ?.closest("[data-testid=learn-notebook]")
-        ?.querySelectorAll<HTMLElement>("[data-learn-notebook-note]") ?? []),
-    ];
+    const page = ref.current?.closest<HTMLElement>("[data-testid=learn-notebook]");
+    const all = [...(page?.querySelectorAll<HTMLElement>("[data-learn-notebook-note]") ?? [])];
     const index = all.findIndex((element) => element === ref.current);
     const outcome = await notebook.remove(note);
-    if (outcome === null) (all[index + 1] ?? all[index - 1])?.focus();
+    if (outcome === null) (all[index + 1] ?? all[index - 1] ?? page)?.focus();
     return outcome;
   };
   const [busy, setBusy] = useState(false);
