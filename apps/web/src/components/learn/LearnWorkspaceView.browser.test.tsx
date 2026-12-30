@@ -898,16 +898,19 @@ describe("course material", () => {
       createdAt: tree.updatedAt,
       updatedAt: tree.updatedAt,
     } as const satisfies LearnSourceConflict;
-    const compare = vi.fn<SourceConflictsBridge["compare"]>(async () =>
-      ok({
+    let saved: LearnSourceConflict[] = [];
+    const compare = vi.fn<SourceConflictsBridge["compare"]>(async () => {
+      saved = [conflict];
+      return ok({
         conflicts: [conflict],
         added: 1,
         cutTexts: [{ kind: "material" as const, refId: second.sourceId, label: "File 2" }],
-      }),
-    );
-    const resolve = vi.fn<SourceConflictsBridge["resolve"]>(async (_id, resolution) =>
-      ok({ ...conflict, resolution }),
-    );
+      });
+    });
+    const resolve = vi.fn<SourceConflictsBridge["resolve"]>(async (_id, resolution) => {
+      saved = [{ ...conflict, resolution }];
+      return ok(saved[0]!);
+    });
     const openSource = vi.fn();
     const askTutor = vi.fn();
     function Compare() {
@@ -918,7 +921,7 @@ describe("course material", () => {
           canCompare: true,
           canResolve: true,
           hasLessons: true,
-          list: async () => ok({ conflicts: [] }),
+          list: async () => ok({ conflicts: saved }),
           compare,
           resolve,
           openLesson: () => {},
