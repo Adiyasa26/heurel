@@ -119,7 +119,8 @@ export function LearnNoteForm({
 }: LearnNoteFormProps) {
   const gt = useGT();
   const [text, setText] = useState(defaultText);
-  const [isPrivate, setIsPrivate] = useState(defaultPrivate);
+  const [chosenPrivate, setIsPrivate] = useState(defaultPrivate);
+  const isPrivate = canChoosePrivacy ? chosenPrivate : defaultPrivate;
   const [saving, setSaving] = useState(false);
   const [saveProblem, setSaveProblem] = useState<LearnNoteOutcome>(null);
   const { guard, notice } = usePrivateAskNotice(modelLabel);

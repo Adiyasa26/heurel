@@ -506,7 +506,7 @@ export function LearnLessonReader({
                     {beats && beatLesson !== null ? (
                       <LearnBeatLesson
                         // Every module starts at its first beat.
-                        key={`${node.courseId}:${node.slug}`}
+                        key={`beats:${node.courseId}:${node.slug}`}
                         node={node}
                         lesson={beatLesson}
                         cwd={workspaceRoot}
@@ -730,7 +730,7 @@ export function LearnLessonReader({
                   ref={setRail}
                   aria-label={gt`Your cards`}
                   data-testid="learn-margin-rail"
-                  className="relative me-6 mt-5 mb-8 w-68 shrink-0"
+                  className="relative ms-3 me-6 mt-5 mb-8 w-68 shrink-0"
                 />
               ) : null}
             </div>

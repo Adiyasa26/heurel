@@ -81,7 +81,7 @@ export function LearnNoteComposer({
         <LearnNoteForm
           autoFocus
           label={notes.canAsk ? gt`Your question or note` : gt`Your note`}
-          placeholder={notes.canAsk ? gt`Ask beside the text…` : gt`Write a note`}
+          placeholder={notes.canAsk ? gt`Ask a question, or write a note…` : gt`Write a note`}
           defaultPrivate={false}
           canChoosePrivacy
           modelLabel={notes.modelLabel}
@@ -177,7 +177,9 @@ export function LearnMarginNotes({
   const orphansRef = useRef<HTMLDivElement>(null);
 
   const firstQuestions = notes.questions.filter(({ noteId }) => noteId === undefined);
-  const inPlace = notes.notes.filter((note) => note.orphaned !== true);
+  const inPlace = notes.notes
+    .filter((note) => note.orphaned !== true)
+    .toSorted((left, right) => (left.anchor?.start ?? 0) - (right.anchor?.start ?? 0));
   const orphans = notes.notes.filter((note) => note.orphaned === true);
   const anchors = JSON.stringify(
     [...inPlace, ...firstQuestions].flatMap(({ anchor, id }) =>
@@ -370,7 +372,7 @@ export function LearnMarginNotes({
       {notes.loadError !== null ? (
         <LearnNotesLoadError notes={notes} />
       ) : count > 0 ? (
-        <div className="mx-auto w-full max-w-(--learn-measure)">
+        <div className="mx-auto mt-6 w-full max-w-(--learn-measure)">
           <Button type="button" size="sm" variant="outline" onClick={() => setSheetOpen(true)}>
             <MessageSquareTextIcon aria-hidden="true" />
             {gt`${plural({ count }, { one: part`${{ count }} card in this lesson`, other: part`${{ count }} cards in this lesson` })}`}

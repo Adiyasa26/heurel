@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode, type Ref } from "react";
 
+import { markdownPlainText } from "~/components/chat/timelineMinimapItems";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
@@ -146,7 +147,8 @@ export function LearnNoteCard({
   const active = notes.activeId === note.id;
   const followUps = notes.questions.filter(({ noteId }) => noteId === note.id);
   const title = note.kind === "note" ? note.body : note.turns[0]!.question;
-  const preview = note.kind === "note" ? null : note.turns.at(-1)!.answer;
+  const preview =
+    note.kind === "note" ? null : markdownPlainText(note.turns[0]!.answer.slice(0, 400));
 
   const run = async (action: () => Promise<LearnNoteOutcome>) => {
     setBusy(true);
