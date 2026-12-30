@@ -211,6 +211,24 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
     await applyNode(result.data);
   };
 
+  const dismissFailureHelp = async () => {
+    const streak = node?.failureEscalation?.consecutiveFailures;
+    if (workspaceRoot === null || node === null || streak === undefined || requestingHint) return;
+    setRequestingHint(true);
+    setError(null);
+    const result = await client.dismissEscalation({
+      workspaceRoot,
+      ...learnLessonRef(node),
+      streak,
+    });
+    setRequestingHint(false);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    await applyNode(result.data);
+  };
+
   const canStartTwinRep = permissions.canStartTwinRep && isLearnTwinRepReady(node);
 
   const startTwinRep = async () => {
@@ -256,6 +274,7 @@ export function useLearnHandsOnSession(target: LearnHandsOnTarget) {
     runCheck,
     runUploadedFileCheck,
     requestHint,
+    dismissFailureHelp: permissions.canDismissEscalation ? dismissFailureHelp : undefined,
     startTwinRep,
     quickHelp,
   };

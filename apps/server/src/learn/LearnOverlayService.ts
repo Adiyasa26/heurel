@@ -95,6 +95,8 @@ export const LearnProgressFile = Schema.Struct({
   /** Persisted optional pretest ("Check what I know") status for this course. */
   pretest: Schema.optional(LearnPretestState),
   capstoneChallenge: Schema.optional(LearnCapstoneChallenge),
+  /** By lesson, the failure count at which the learner closed the help offer. */
+  dismissedEscalation: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
 });
 export type LearnProgress = typeof LearnProgressFile.Type;
 

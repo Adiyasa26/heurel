@@ -112,6 +112,7 @@ import {
   learnTwinRepStage,
   tallyLearnCheck,
 } from "../learnHandsOn.logic";
+import { LearnFailureHelp } from "../LearnFailureHelp";
 import { LearnFileCheckControl } from "../LearnFileCheckControl";
 import type { LearnQuickHelpControl } from "../learnQuickHelpStore";
 import { useLearnShortcutLabel } from "../learnShortcuts";
@@ -143,6 +144,8 @@ export interface LearnHandsOnSessionView {
     attachmentId: string,
   ) => Promise<LearnCallResult<LearnNodeDocument>>;
   readonly requestHint: () => Promise<void>;
+  /** Hides the help offered after repeated failures; absent without permission to save. */
+  readonly dismissFailureHelp?: (() => Promise<void>) | undefined;
   readonly startTwinRep: () => Promise<void>;
   /** The step's Quick Help; absent where a surface does not offer it. */
   readonly quickHelp?: LearnQuickHelpControl | undefined;
@@ -1457,6 +1460,13 @@ export function LearnSnapButton({
   );
 }
 
+/** The overlay switches only to unlocked modules. */
+const isOpenPrerequisite = ({ node, tree }: LearnHandsOnSessionView) => {
+  const slug = node?.failureEscalation?.recommendedPrerequisite?.slug;
+  const status = tree?.nodes.find((candidate) => candidate.slug === slug)?.status;
+  return status !== undefined && status !== "locked";
+};
+
 export function LearnCheckPanel({
   session,
   density,
@@ -1542,6 +1552,30 @@ export function LearnCheckPanel({
             <T>No check has run for this step yet.</T>
           </div>
         )}
+        <LearnFailureHelp
+          node={node}
+          busy={session.requestingHint}
+          onHint={
+            session.canRequestHint
+              ? () => {
+                  void session.requestHint();
+                  void desktopLearnOverlay.updateNotch({ tab: "hints" });
+                }
+              : undefined
+          }
+          onExplain={() => void desktopLearnOverlay.returnToApp({ openLesson: true })}
+          explainInApp
+          onReview={
+            isOpenPrerequisite(session)
+              ? (slug) =>
+                  void desktopLearnOverlay.updateNotch({ activeNodeSlug: slug, tab: "step" })
+              : undefined
+          }
+          onDismiss={
+            session.dismissFailureHelp ? () => void session.dismissFailureHelp?.() : undefined
+          }
+          className="rounded-lg border border-border px-3 py-2"
+        />
         <div className={cn("flex gap-3", ownTimedOut && !twin && "hidden")}>
           <ul className="flex min-w-0 flex-1 flex-col gap-1.5 rounded-lg border border-border px-3 py-2">
             {criteria.length > 0 ? (

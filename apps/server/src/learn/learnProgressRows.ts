@@ -210,6 +210,7 @@ const StateData = Schema.Struct({
   introSeenAt: LearnProgressFile.fields.introSeenAt,
   pretest: LearnProgressFile.fields.pretest,
   capstoneChallenge: LearnProgressFile.fields.capstoneChallenge,
+  dismissedEscalation: LearnProgressFile.fields.dismissedEscalation,
   activeRoute: Schema.optional(LearnActiveRoute),
 });
 
@@ -589,13 +590,40 @@ const encodeCapstoneChallenge = (
   return { ...rest, capstoneLessonId: lookup.idOf(capstoneSlug) };
 };
 
-const decodeStateRow = (lookup: LessonLookup, stored: JsonObject): JsonObject => {
-  const { activeRoute, lastSessionHandoff, pretest, capstoneChallenge, ...rest } = renameField(
-    stored,
-    "activeLessonId",
-    "activeNodeSlug",
-    lookup.slugOf,
+const recordOrUndefined = (entries: ReadonlyArray<readonly [string, unknown]>) =>
+  entries.length === 0 ? undefined : Object.fromEntries(entries);
+
+const decodeDismissedEscalation = (lookup: LessonLookup, raw: unknown) =>
+  recordOrUndefined(
+    Object.entries((raw ?? {}) as JsonObject).flatMap(([id, streak]) => {
+      const slug = lookup.slugOf(id);
+      return slug === undefined ? [] : [[slug, streak] as const];
+    }),
   );
+
+const encodeDismissedEscalation = (
+  lookup: LessonLookup,
+  dismissed: LearnProgress["dismissedEscalation"],
+  stored: unknown,
+) =>
+  recordOrUndefined([
+    ...Object.entries((stored ?? {}) as JsonObject).filter(
+      ([id]) => lookup.slugOf(id) === undefined,
+    ),
+    ...Object.entries(dismissed ?? {}).map(
+      ([slug, streak]) => [lookup.idOf(slug), streak] as const,
+    ),
+  ]);
+
+const decodeStateRow = (lookup: LessonLookup, stored: JsonObject): JsonObject => {
+  const {
+    activeRoute,
+    lastSessionHandoff,
+    pretest,
+    capstoneChallenge,
+    dismissedEscalation,
+    ...rest
+  } = renameField(stored, "activeLessonId", "activeNodeSlug", lookup.slugOf);
   const handoff = renameField(
     (lastSessionHandoff ?? {}) as JsonObject,
     "lessonId",
@@ -605,11 +633,13 @@ const decodeStateRow = (lookup: LessonLookup, stored: JsonObject): JsonObject =>
   const route = renameField((activeRoute ?? {}) as JsonObject, "goalId", "goalSlug", lookup.slugOf);
   const decodedPretest = decodePretest(lookup, pretest);
   const challenge = decodeCapstoneChallenge(lookup, capstoneChallenge);
+  const dismissed = decodeDismissedEscalation(lookup, dismissedEscalation);
   return {
     ...rest,
     ...(handoff.nodeSlug === undefined ? {} : { lastSessionHandoff: handoff }),
     ...(decodedPretest === undefined ? {} : { pretest: decodedPretest }),
     ...(challenge === undefined ? {} : { capstoneChallenge: challenge }),
+    ...(dismissed === undefined ? {} : { dismissedEscalation: dismissed }),
     ...(route.goalSlug === undefined && route.routeId === undefined ? {} : { activeRoute: route }),
   };
 };
@@ -917,6 +947,11 @@ const encodeStateRow = (
     progress.capstoneChallenge,
     stored.capstoneChallenge,
   );
+  const dismissedEscalation = encodeDismissedEscalation(
+    lookup,
+    progress.dismissedEscalation,
+    stored.dismissedEscalation,
+  );
   const shown = decodeStateRow(lookup, stored);
   const keepHidden = (field: string, shownAs = field) =>
     encoded[field] ?? (shown[shownAs] === undefined ? stored[field] : undefined);
@@ -924,6 +959,7 @@ const encodeStateRow = (
     ...encoded,
     ...(encodedPretest === undefined ? {} : { pretest: encodedPretest }),
     ...(capstoneChallenge === undefined ? {} : { capstoneChallenge }),
+    ...(dismissedEscalation === undefined ? {} : { dismissedEscalation }),
     activeLessonId: keepHidden("activeLessonId", "activeNodeSlug"),
     lastSessionHandoff: keepHidden("lastSessionHandoff"),
     activeRoute: keepHidden("activeRoute"),
@@ -1219,6 +1255,7 @@ const collectReferencedSlugs = ({ progress, routes }: LearnProgressRecords) => [
   ...[progress.activeNodeSlug, progress.lastSessionHandoff?.nodeSlug].flatMap((slug) => slug ?? []),
   ...(progress.pretest?.testedOutSlugs ?? []),
   ...(progress.capstoneChallenge === undefined ? [] : [progress.capstoneChallenge.capstoneSlug]),
+  ...Object.keys(progress.dismissedEscalation ?? {}),
   ...[progress.mistakes, progress.evidence, progress.disputes].flatMap((entries) =>
     (entries ?? []).map((entry) => entry.nodeSlug),
   ),

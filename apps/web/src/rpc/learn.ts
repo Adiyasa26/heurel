@@ -23,6 +23,7 @@ import type {
   LearnDraftWriteResult,
   LearnEnsureDraftInput,
   LearnCancelCapstoneChallengeInput,
+  LearnDismissEscalationInput,
   LearnStartCapstoneChallengeInput,
   LearnGenerateDraftInput,
   LearnGetDraftInput,
@@ -273,6 +274,10 @@ const learnEnvironment = {
   cancelCapstoneChallenge: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:cancelCapstoneChallenge",
     tag: WS_METHODS.learnCancelCapstoneChallenge,
+  }),
+  dismissEscalation: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:dismissEscalation",
+    tag: WS_METHODS.learnDismissEscalation,
   }),
   listResults: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:listResults",
@@ -667,6 +672,7 @@ export interface LearnStudioPermissions extends LearnPermissions {
   readonly canDismissPretest: boolean;
   readonly canStartCapstoneChallenge: boolean;
   readonly canCancelCapstoneChallenge: boolean;
+  readonly canDismissEscalation: boolean;
   readonly canChooseResults: boolean;
   readonly canReviewPracticeSnapshot: boolean;
   readonly canUseNotes: boolean;
@@ -729,6 +735,9 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
   const canStartCapstoneChallenge = useAtomValue(
     learnEnvironment.startCapstoneChallenge.permissionAtom(environmentId),
   );
+  const canDismissEscalation = useAtomValue(
+    learnEnvironment.dismissEscalation.permissionAtom(environmentId),
+  );
   const canCancelCapstoneChallenge = useAtomValue(
     learnEnvironment.cancelCapstoneChallenge.permissionAtom(environmentId),
   );
@@ -777,6 +786,7 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
     canDismissPretest,
     canStartCapstoneChallenge,
     canCancelCapstoneChallenge,
+    canDismissEscalation,
     canChooseResults,
     canReviewPracticeSnapshot,
     canUseNotes,
@@ -1016,6 +1026,9 @@ export interface LearnStudioRpcClient extends LearnRpcClient {
   readonly cancelCapstoneChallenge: (
     input: LearnCancelCapstoneChallengeInput,
   ) => Promise<LearnCallResult<LearnTreeSnapshot>>;
+  readonly dismissEscalation: (
+    input: LearnDismissEscalationInput,
+  ) => Promise<LearnCallResult<LearnNodeDocument>>;
   /** The sets of results this course can use, for the question and for the course menu. */
   readonly listResults: (
     input: LearnListResultsInput,
@@ -1364,6 +1377,9 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     reportFailure: false,
   });
   const runCancelCapstoneChallenge = useAtomCommand(learnEnvironment.cancelCapstoneChallenge, {
+    reportFailure: false,
+  });
+  const runDismissEscalation = useAtomCommand(learnEnvironment.dismissEscalation, {
     reportFailure: false,
   });
   const runListResults = useAtomCommand(learnEnvironment.listResults, { reportFailure: false });
@@ -1754,6 +1770,14 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
         m,
         await runCancelCapstoneChallenge({ environmentId, input }),
         m(msg("Failed to go back to the lessons.")),
+      );
+    },
+    dismissEscalation: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runDismissEscalation({ environmentId, input }),
+        m(msg("Failed to close the help offer.")),
       );
     },
   };

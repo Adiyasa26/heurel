@@ -94,6 +94,7 @@ import {
 import { useQuietThreadShell } from "~/state/entities";
 
 import { LearnChallengeBar } from "./LearnChallengeBar";
+import { LearnFailureHelp } from "./LearnFailureHelp";
 import { LearnFileCheckControl } from "./LearnFileCheckControl";
 import { LearnExerciseEditor } from "./LearnExerciseEditor";
 import { useSyncHandsOnTutorThread } from "./useSyncHandsOnTutorThread";
@@ -147,6 +148,7 @@ import {
   buildContinueMarginNotePrompt,
   buildRewriteSelectionPrompt,
   buildExplainCheckFailurePrompt,
+  buildDifferentExplanationPrompt,
   buildExplainNodePrompt,
   buildGuideExercisePrompt,
   LEARN_SNAP_PROMPTS,
@@ -173,6 +175,7 @@ type LearnPaneClient = LearnRpcClient &
   Partial<
     Pick<
       LearnStudioRpcClient,
+      | "dismissEscalation"
       | "getUnlockCheck"
       | "unlockByCheck"
       | "recordWager"
@@ -188,6 +191,7 @@ type LearnPanePermissions = LearnPermissions &
   Partial<
     Pick<
       LearnStudioPermissions,
+      | "canDismissEscalation"
       | "canGetUnlockCheck"
       | "canUnlockByCheck"
       | "canRecordWager"
@@ -771,6 +775,22 @@ export function LearnPaneView({
     await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
   };
 
+  const handleDismissFailureHelp = async () => {
+    const streak = nodeDoc?.failureEscalation?.consecutiveFailures;
+    const dismiss = client.dismissEscalation;
+    if (!workspaceRoot || !nodeDoc || !dismiss || streak === undefined || requestingHint) return;
+    setRequestingHint(true);
+    setActionError(null);
+    const result = await dismiss({
+      workspaceRoot,
+      ...learnLessonRef(nodeDoc),
+      streak,
+    });
+    setRequestingHint(false);
+    if (result.ok) showUpdatedLesson(result.data);
+    else setActionError(result.message);
+  };
+
   const handleStartTwinRep = async () => {
     if (!workspaceRoot || !nodeDoc || !permissions.canStartTwinRep || startingTwinRep) return;
     // Starting Rep 2 means the solution is closed, so direct help ends with it.
@@ -1110,6 +1130,18 @@ export function LearnPaneView({
     if (!tutorNodeContext) return;
     askTutor({
       prompt: buildExplainNodePrompt(tutorNodeContext),
+      titleSeed: `Explain ${tutorNodeContext.nodeTitle}`,
+    });
+  };
+
+  const askTutorForDifferentExplanation = () => {
+    if (!tutorNodeContext) return;
+    askTutor({
+      prompt: buildDifferentExplanationPrompt({
+        ...tutorNodeContext,
+        exercisePath: nodeDoc?.exercisePath,
+        failures: nodeDoc?.failureEscalation?.consecutiveFailures ?? 0,
+      }),
       titleSeed: `Explain ${tutorNodeContext.nodeTitle}`,
     });
   };
@@ -1823,6 +1855,23 @@ export function LearnPaneView({
                       ) : null}
                     </div>
 
+                    {nodeDoc && nodeDoc.status !== "locked" ? (
+                      <LearnFailureHelp
+                        node={nodeDoc}
+                        busy={requestingHint}
+                        onHint={
+                          permissions.canRequestHint ? () => void handleRequestHint() : undefined
+                        }
+                        onExplain={tutorEnabled ? askTutorForDifferentExplanation : undefined}
+                        onReview={selectNode}
+                        onDismiss={
+                          permissions.canDismissEscalation
+                            ? () => void handleDismissFailureHelp()
+                            : undefined
+                        }
+                        className="shrink-0 border-t border-border/70 bg-card/85 px-3 py-2"
+                      />
+                    ) : null}
                     {nodeDoc && nodeDoc.status !== "locked" ? (
                       <LearnChallengeBar
                         node={nodeDoc}
