@@ -253,6 +253,10 @@ export const makeLazyProviderTextGeneration = Effect.fn("ProviderTextGeneration.
         Effect.flatMap(resolve("simplifyLearnPassage"), (service) =>
           service.simplifyLearnPassage(input),
         ),
+      compareLearnSources: (input) =>
+        Effect.flatMap(resolve("compareLearnSources"), (service) =>
+          service.compareLearnSources(input),
+        ),
       proposeLearnSourcePatches: (input) =>
         Effect.flatMap(resolve("proposeLearnSourcePatches"), (service) =>
           service.proposeLearnSourcePatches(input),

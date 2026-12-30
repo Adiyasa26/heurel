@@ -227,6 +227,7 @@
     "./learnAuthoring": "./src/learnAuthoring.ts",
     "./learnContext": "./src/learnContext.ts",
     "./learnProfile": "./src/learnProfile.ts",
+    "./learnQuoteVerify": "./src/learnQuoteVerify.ts",
     "./learnMaterials": "./src/learnMaterials.ts",
     "./pageAddress": "./src/pageAddress.ts",
     "./learnPlanning": "./src/learnPlanning.ts",

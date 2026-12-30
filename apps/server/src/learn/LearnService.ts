@@ -260,6 +260,8 @@ export interface LearnLessonTexts {
     readonly lessonId: string | undefined;
   }>;
   readonly usedSlugs: ReadonlySet<string>;
+  /** The slug a renamed lesson has now. */
+  readonly currentSlug: (slug: string) => string;
 }
 
 export class LearnService extends Context.Service<
@@ -2909,6 +2911,7 @@ const make = Effect.gen(function* () {
             ],
       ),
       usedSlugs: usedSlugs(state),
+      currentSlug: state.currentSlug,
     };
   });
 

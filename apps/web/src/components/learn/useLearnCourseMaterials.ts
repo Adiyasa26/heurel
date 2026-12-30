@@ -18,6 +18,7 @@ import {
 } from "~/rpc/learn";
 import { learnMaterialFile, type LearnOpenFile, liveLearnFiles } from "./learnPane.logic";
 import { useLearnMaterialUpload, useLearnPageReader } from "./useLearnLibrary";
+import type { SourceConflicts } from "./useLearnSourceConflicts";
 
 type CoursePage = { url: string; site: string };
 
@@ -228,4 +229,6 @@ export function useLearnCourseMaterials(
   };
 }
 
-export type CourseMaterials = ReturnType<typeof useLearnCourseMaterials>;
+export type CourseMaterials = ReturnType<typeof useLearnCourseMaterials> & {
+  readonly sourceConflicts?: SourceConflicts | undefined;
+};

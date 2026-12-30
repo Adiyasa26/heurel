@@ -277,6 +277,11 @@ function selectOpenCodeRuntimeTextGeneration(
         v1: v1.simplifyLearnPassage(input),
         v2: v2.simplifyLearnPassage(input),
       }),
+    compareLearnSources: (input) =>
+      byOpenCodeRuntime(resolve, {
+        v1: v1.compareLearnSources(input),
+        v2: v2.compareLearnSources(input),
+      }),
     proposeLearnSourcePatches: (input) =>
       byOpenCodeRuntime(resolve, {
         v1: v1.proposeLearnSourcePatches(input),

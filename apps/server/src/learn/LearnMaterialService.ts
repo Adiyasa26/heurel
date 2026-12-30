@@ -259,6 +259,7 @@ const toDraftFields = (draft: LearnDraft, state: MaterialState): Partial<LearnDr
               cut: item.cut,
               needsConsent: item.needsConsent,
               page: item.page,
+              addedAt: item.addedAt,
             }),
           ]
         : [],
@@ -832,6 +833,9 @@ const make = Effect.gen(function* () {
       ...prepared.record,
       name: uniqueName(prepared.record.name, new Set(kept.map((item) => item.name))),
       number: state.nextNumber,
+      ...(prepared.record.kind === "file"
+        ? { addedAt: DateTime.formatIso(yield* DateTime.now) }
+        : {}),
     };
     yield* writeState(owner, {
       items: [...kept, record],

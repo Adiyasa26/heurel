@@ -20,6 +20,7 @@ import {
   ArrowRightIcon,
   CheckCircle2Icon,
   RefreshCwIcon,
+  ScaleIcon,
   TriangleAlertIcon,
   XCircleIcon,
 } from "lucide-react";
@@ -116,6 +117,8 @@ export interface LearnLessonReaderProps extends LearnEvidenceActions {
   readonly unmetPrerequisites?: ReadonlyArray<LearnTreeNodeSummary>;
   /** The course compiler rejected this lesson: it still reads, flagged until a repair lands. */
   readonly needsRepair?: boolean;
+  /** Set when sources disagree about what this lesson teaches. */
+  readonly disagreement?: { readonly count: number; readonly review: () => void } | undefined;
   /** Room kept clear on the right for the floating details card. */
   readonly insetRight?: number;
   /** Drops the right inset at `lg+` when a side-by-side editor already clears the details card. */
@@ -190,6 +193,7 @@ export function LearnLessonReader({
   unmetPrerequisites = [],
   unlockCheck,
   needsRepair = false,
+  disagreement,
   insetRight = 0,
   clearInsetAtLg = false,
   showMasteryRule = true,
@@ -494,6 +498,18 @@ export function LearnLessonReader({
                           This lesson needs repair. You can read it, but parts may be wrong until
                           the course is fixed.
                         </T>
+                      </div>
+                    ) : null}
+                    {disagreement ? (
+                      <div className="mx-auto w-full max-w-(--learn-measure)">
+                        <Button size="xs" variant="outline" onClick={disagreement.review}>
+                          <ScaleIcon />
+                          {disagreement.count === 1 ? (
+                            <T>2 sources disagree on this topic</T>
+                          ) : (
+                            gt`Sources disagree on this topic: ${{ count: disagreement.count }}`
+                          )}
+                        </Button>
                       </div>
                     ) : null}
                     {lessonTools}

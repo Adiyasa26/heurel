@@ -128,6 +128,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   learnSimplify: Schema.optionalKey(Schema.Boolean),
   /** Serves `learn.suggestChangesFromSource`. */
   learnSourceReview: Schema.optionalKey(Schema.Boolean),
+  /** Serves `learn.listSourceConflicts`, `compareCourseSources` and `resolveSourceConflict`. */
+  learnSourceConflicts: Schema.optionalKey(Schema.Boolean),
   /** `webPageReader.*`, and the `webPageReader` setting. */
   webPageReader: Schema.optionalKey(Schema.Boolean),
   fileAttachments: Schema.optionalKey(

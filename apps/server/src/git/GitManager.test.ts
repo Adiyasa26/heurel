@@ -349,6 +349,10 @@ function createTextGeneration(
       Effect.fail(
         new TextGenerationError({ operation: "simplifyLearnPassage", detail: "Not used." }),
       ),
+    compareLearnSources: () =>
+      Effect.fail(
+        new TextGenerationError({ operation: "compareLearnSources", detail: "Not used." }),
+      ),
     proposeLearnSourcePatches: () =>
       Effect.fail(
         new TextGenerationError({ operation: "proposeLearnSourcePatches", detail: "Not used." }),
@@ -411,6 +415,7 @@ function createTextGeneration(
     answerLearnMarginQuestion: (input) => implementation.answerLearnMarginQuestion(input),
     simplifyLearnPassage: (input) => implementation.simplifyLearnPassage(input),
     proposeLearnSourcePatches: (input) => implementation.proposeLearnSourcePatches(input),
+    compareLearnSources: (input) => implementation.compareLearnSources(input),
   };
 }
 
