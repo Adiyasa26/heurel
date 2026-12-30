@@ -168,6 +168,57 @@ describe("LearnNoteService", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.effect("removes a note that an older course id still has, and no other note there", () =>
+    Effect.gen(function* () {
+      const { layer, textIn, workspaceRoot, write } = yield* setup;
+      yield* Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const learn = yield* LearnService.LearnService;
+        const notes = yield* LearnNoteService.LearnNoteService;
+        const overlayOf = (courseId: string) =>
+          `.heurel-learn/overlay/${courseId}/margin-notes.json`;
+        const create = (body: string) =>
+          notes.createNote({ workspaceRoot, nodeSlug: OPEN, body, isPrivate: false });
+        const first = yield* create("I mix this up with safety stock");
+        const shared = yield* fs.readFileString(
+          path.join(workspaceRoot, overlayOf("stock-basics")),
+        );
+        yield* notes.setNotePrivacy({ workspaceRoot, noteId: first.id, isPrivate: true });
+        // As a course that was separated before Heurel removed these copies.
+        yield* write(overlayOf("older-id"), shared);
+        const onlyThere = { ...first, id: "note-only-there", body: "Nobody else has this" };
+        yield* write(
+          overlayOf("oldest-id"),
+          JSON.stringify({ version: 1, notes: [first, onlyThere] }),
+        );
+
+        yield* write(overlayOf("broken-id"), "{");
+
+        const listed = yield* notes.listNotes({ workspaceRoot });
+        expect(listed).toEqual([expect.objectContaining({ id: first.id, isPrivate: true })]);
+        const inFolder = yield* textIn(workspaceRoot);
+        expect(inFolder).not.toContain(first.body);
+        expect(inFolder).toContain(onlyThere.body);
+
+        // Nobody knows what the broken file holds, so only a note that has to leave the folder waits.
+        const second = yield* create("Fridays sell out");
+        const refused = yield* Effect.flip(
+          notes.setNotePrivacy({ workspaceRoot, noteId: second.id, isPrivate: true }),
+        );
+        expect(refused._tag).toBe("LearnStorageError");
+        yield* fs.remove(path.join(workspaceRoot, overlayOf("broken-id")));
+
+        // As a read that began before the course was separated and got its id from here.
+        const { workspace } = yield* learn.readNoteCourse({ workspaceRoot });
+        yield* Effect.flip(learn.dropMarginNoteCopies(workspace, "older-id", [second]));
+        expect((yield* notes.listNotes({ workspaceRoot })).map(({ id }) => id)).toContain(
+          second.id,
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("moves a journal entry out of the course folder and back, whole", () =>
     Effect.gen(function* () {
       const { layer, stateDir, textIn, workspaceRoot, write } = yield* setup;
