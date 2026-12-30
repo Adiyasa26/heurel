@@ -9,7 +9,7 @@ One failure-bearing concept as a **Compiled Concept Card**: 1 diagram or declara
 - **Title:** at most 32 characters, 2 to 4 words, never two ideas joined by "and" or "&".
 - **Whole-task anchor:** set `parentQuestion` (the real problem this concept answers) and `wholeTaskVersion` (e.g. `v0`, `v1`) so the concept never floats free of the task.
 - **Wager (verifiable claims only):** attach frontmatter `wager` (`id`, `prompt`, `codeSnippet?`, `language?`, `options`, `correctOptionId`, `explanation`, `verificationTier`, `conceptTag?`, `misconceptionTag?`) whenever a concrete prediction can expose a misconception before reading. Never use wagers to hypercorrect ungraded prose.
-- **Visual primitives:** prefer frontmatter `visualPrimitives` (`state-memory-diff`, `execution-timeline`, `causal-parameter-explorer`, or `data-figure`) for memory layout, execution flow, causal thresholds, or quantitative comparisons.
+- **Visual primitives:** prefer frontmatter `visualPrimitives` (`state-memory-diff`, `execution-timeline`, `causal-parameter-explorer`, or `data-figure`) for memory layout, execution flow, causal thresholds, or quantitative comparisons. An article that argues from numbers carries a `data-figure` (see below) as its one visual, in place of the template's Mermaid diagram.
 - **Verification Tier:** set `verificationTier: tier2-causal-model` when the article carries a `wager` or a ruled `causal-parameter-explorer`; set `ungraded-study-aid` when it carries neither.
 - **No practice here:** no `steps`, `check`, `fileCheck`, `visualCheck`, `exercise`, `hints`, `twinRep`, or `quiz`. Practice goes in a `hands-on` node that lists this article in `prerequisites` and `companionOf`.
 - `summary` (required): one sentence, at most 110 characters, naming what the learner can predict or avoid after reading.
@@ -29,6 +29,37 @@ One failure-bearing concept as a **Compiled Concept Card**: 1 diagram or declara
 Write continuous prose by default. Set `format: beats` only when a code listing must stay on screen while the prose walks through it line by line (`+++` separates beats; ` ```stage <kind> ` pins content to the stage).
 
 `[[term]]` or `[[term|label]]` links a definition from `course/glossary.md`, shown without a model call.
+
+## Data figure
+
+Add this to an article's frontmatter when its point is a comparison of numbers:
+
+```yaml
+visualPrimitives:
+  - kind: data-figure
+    id: worst-case-comparisons
+    title: Binary search needs far fewer comparisons
+    question: How many comparisons can each search need in a sorted list of 1,000 names?
+    unit: comparisons
+    chartType: bars
+    items:
+      - label: Linear search
+        value: 1000
+      - label: Binary search
+        value: 10
+    altText: Two bars from zero. Linear search needs up to 1,000 comparisons, binary search up to 10.
+    sourceNote: "Counted for n = 1,000: linear n, binary floor(log2 n) + 1."
+    readFirstPrompt: About how many times fewer comparisons does binary search need here?
+    takeaway: About 100 times fewer, because each comparison halves the names that are left.
+```
+
+Use your lesson's real numbers, or set `schematic: true`. A figure that breaks one of these rules is hidden or fails the compile report:
+
+- Values and `denominator` are plain numbers: `value: 12.5`. Units, ids, groups, and labels (also `beforeLabel` and `afterLabel`) are text, so quote a symbol or a number: `unit: "%"`, `group: "2026"`.
+- Give 1 to 60 items across all groups; plot summaries or a stated sample of larger data.
+- `bars` items are `{ label, value }` with an optional `group` and `denominator` (a whole number, at least 1). When values mix signs, explain it in `sourceNote`.
+- `points` items are `{ label, value }`, one per observation, with an optional `group` naming the series. Put sample sizes in `sourceNote`.
+- `paired` items are `{ id, label, before, after }` with a unique `id`, and `beforeLabel` and `afterLabel` on the figure. Write a missing end as `null`; at least one item needs both.
 
 ## Template
 
