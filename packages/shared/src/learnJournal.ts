@@ -8,6 +8,7 @@ import * as Schema from "effect/Schema";
 
 import { LEGACY_LEARN_JOURNAL_MARKER } from "./legacyNames.ts";
 
+const ENTRY_MAX_CHARS = 2_000;
 const JOURNAL_HEADER = "# Learning Journal";
 const ENTRY_MARKER = new RegExp(
   String.raw`^<!--\s*(?:heurel-learn:entry|${LEGACY_LEARN_JOURNAL_MARKER})\s+([^>]*?)\s*-->[ \t]*$`,
@@ -135,11 +136,24 @@ export function updateLearnJournalMarkdown(
   return `${[...(preambleBlank ? [JOURNAL_HEADER] : []), ...kept, ...added].join("\n\n")}\n`;
 }
 
+/** Whether an entry holds more text than {@link parseLearnJournalMarkdown} returns of it. */
+export const isLearnJournalEntryCut = (markdown: string, entryId: string): boolean =>
+  parseWholeEntries(markdown).some(
+    ({ id, text }) => id === entryId && text.length > ENTRY_MAX_CHARS,
+  );
+
 /**
  * Parses `.heurel-learn/journal.md` into structured journal entries. Human edits to an entry's prose
  * are preserved; malformed markers or empty entries are skipped rather than failing the load.
  */
 export function parseLearnJournalMarkdown(markdown: string): ReadonlyArray<LearnJournalEntry> {
+  return parseWholeEntries(markdown).map((entry) => ({
+    ...entry,
+    text: entry.text.slice(0, ENTRY_MAX_CHARS),
+  }));
+}
+
+function parseWholeEntries(markdown: string): ReadonlyArray<LearnJournalEntry> {
   const lines = splitJournalLines(markdown);
   const entries: LearnJournalEntry[] = [];
   const seenIds = new Set<string>();
@@ -161,7 +175,7 @@ export function parseLearnJournalMarkdown(markdown: string): ReadonlyArray<Learn
       entries.push({
         id: current.id,
         kind: current.kind,
-        text: text.slice(0, 2_000),
+        text,
         ...(current.nodeSlug === undefined ? {} : { nodeSlug: current.nodeSlug }),
         createdAt: current.createdAt,
       });

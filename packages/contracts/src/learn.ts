@@ -3210,7 +3210,21 @@ export const LearnManualNote = Schema.Struct({
 });
 export type LearnManualNote = typeof LearnManualNote.Type;
 
-export const LearnNoteRecord = Schema.Union([LearnMarginQaNote, LearnManualNote]);
+/** A note that can stand beside a lesson. */
+export const LearnLessonNote = Schema.Union([LearnMarginQaNote, LearnManualNote]);
+export type LearnLessonNote = typeof LearnLessonNote.Type;
+
+/** A journal entry as the Notebook shows it. A shared one stays in `.heurel-learn/journal.md`. */
+export const LearnJournalNote = Schema.Struct({
+  ...LearnNoteFields,
+  kind: Schema.Literal("journal"),
+  entryKind: LearnJournalEntryKind,
+  nodeSlug: Schema.optional(LearnSlug),
+  body: LearnJournalEntry.fields.text,
+});
+export type LearnJournalNote = typeof LearnJournalNote.Type;
+
+export const LearnNoteRecord = Schema.Union([LearnMarginQaNote, LearnManualNote, LearnJournalNote]);
 export type LearnNoteRecord = typeof LearnNoteRecord.Type;
 
 const LearnNoteRefFields = { ...LearnWorkspaceFields, noteId: LearnNoteId };
@@ -3221,6 +3235,17 @@ export const LearnListNotesInput = Schema.Struct({
   nodeSlug: Schema.optional(LearnSlug),
 });
 export type LearnListNotesInput = typeof LearnListNotesInput.Type;
+
+export const LearnGetNotebookInput = Schema.Struct(LearnWorkspaceFields);
+export type LearnGetNotebookInput = typeof LearnGetNotebookInput.Type;
+
+export const LearnNotebook = Schema.Struct({
+  courseId: LearnCourseId,
+  courseTitle: Schema.String,
+  /** Every note of the course in reading order. */
+  items: Schema.Array(LearnNoteRecord),
+});
+export type LearnNotebook = typeof LearnNotebook.Type;
 
 export const LearnAskMarginQuestionInput = Schema.Struct({
   ...LearnWorkspaceFields,
@@ -3422,6 +3447,7 @@ export const LearnRequestProblem = Schema.Literals([
   "anchor-unresolved",
   "note-full",
   "note-changed",
+  "journal-entry-too-long",
   "simplify-scope-too-large",
   "simplify-nothing-to-rewrite",
   "simplify-overlap",

@@ -101,6 +101,7 @@ import {
   parseSafeCheckArgv,
 } from "@heurel/shared/learnCompiler";
 import { computeFsrsRetrievability, isFsrsDue, reviewFsrsCard } from "@heurel/shared/learnFsrs";
+import type { LearnNotebookCourse } from "@heurel/shared/learnNotebook";
 import { parseLearnPracticeUrl } from "@heurel/shared/learnPracticeUrl";
 import {
   ASSISTED_HINT_LEVEL,
@@ -286,6 +287,11 @@ export class LearnService extends Context.Service<
       input: { readonly workspaceRoot: string; readonly courseId?: string | undefined },
       options?: { readonly forChange?: boolean },
     ) => Effect.Effect<LearnNoteCourse, LearnError>;
+    /** Changes `journal.md` between the other writes to it. Returning the same list writes nothing. */
+    readonly changeJournal: (
+      workspace: LearnOverlayService.LearnWorkspace,
+      change: (entries: ReadonlyArray<LearnJournalEntry>) => ReadonlyArray<LearnJournalEntry>,
+    ) => Effect.Effect<void, LearnError>;
     /** Records a pending proposal; nothing changes until someone accepts it. */
     readonly proposePatch: (
       input: LearnProposePatchInput,
@@ -469,6 +475,7 @@ export interface LearnNoteLesson {
 export interface LearnNoteCourse {
   readonly workspace: LearnOverlayService.LearnWorkspace;
   readonly courseId: string;
+  readonly map: LearnNotebookCourse;
   /** Undefined until the course is opened for the first time. */
   readonly courseUid?: string | undefined;
   readonly ensureCourseUid: Effect.Effect<string, LearnError>;
@@ -2766,6 +2773,7 @@ const make = Effect.gen(function* () {
     return {
       workspace: state.workspace,
       courseId: state.courseId,
+      map: { title: state.course.title, clusters: state.course.clusters, nodes: state.nodes },
       courseUid: found.courseUid,
       ensureCourseUid: results.ensureCourseUid(found, toCourseMap(state)),
       findLesson: ({ lessonId, nodeSlug }) => {
@@ -2784,6 +2792,14 @@ const make = Effect.gen(function* () {
       },
     };
   });
+
+  const changeJournal: LearnService["Service"]["changeJournal"] = Effect.fn(
+    "LearnService.changeJournal",
+  )(function* (workspace, change) {
+    const entries = yield* overlay.readJournal(workspace);
+    const next = change(entries);
+    if (next !== entries) yield* overlay.writeJournal(workspace, next);
+  }, locked);
 
   const proposePatch: LearnService["Service"]["proposePatch"] = Effect.fn(
     "LearnService.proposePatch",
@@ -5376,6 +5392,7 @@ const make = Effect.gen(function* () {
     endRun,
     readNode,
     readNoteCourse,
+    changeJournal,
     proposePatch,
     proposePatches,
     readLessonTexts,

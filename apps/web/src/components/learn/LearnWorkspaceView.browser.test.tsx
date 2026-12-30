@@ -13,10 +13,12 @@ import type {
   LearnConnectedCourse,
   LearnCourseDepth,
   LearnDraft,
+  LearnLessonNote,
   LearnLibraryCourse,
   LearnMaterial,
   LearnMaterialProblem,
   LearnNodeDocument,
+  LearnNoteRecord,
   LearnPatchRecord,
   LearnSimplification,
   LearnTreeSnapshot,
@@ -81,6 +83,7 @@ const rpc = vi.hoisted(() => ({
   canRefresh: true,
   canConnectedCourses: false,
   canSimplify: false,
+  canUseNotebook: false,
   canChangeMaterial: undefined as boolean | undefined,
   canUpdateConnectedCourse: undefined as boolean | undefined,
   libraryCourses: null as ReadonlyArray<LearnLibraryCourse> | null,
@@ -210,6 +213,7 @@ vi.mock(import("../../state/entities"), async (original) => {
       return rpc.materials ||
         rpc.chapterWriterSupported ||
         rpc.canConnectedCourses ||
+        rpc.canUseNotebook ||
         rpc.canSimplify
         ? (new Map([
             [
@@ -224,6 +228,8 @@ vi.mock(import("../../state/entities"), async (original) => {
                     learnChapterWriter: rpc.chapterWriterSupported,
                     learnConnectedCourses: rpc.canConnectedCourses,
                     learnSimplify: rpc.canSimplify,
+                    learnMarginNotes: rpc.canUseNotebook,
+                    learnNotebook: rpc.canUseNotebook,
                   },
                 },
               },
@@ -730,6 +736,7 @@ async function reset(tree = makeTree(), node: LearnNodeDocument = NODE) {
   forgetLearnConnectedSession();
   rpc.canConnectedCourses = false;
   rpc.canSimplify = false;
+  rpc.canUseNotebook = false;
   rpc.canChangeMaterial = undefined;
   rpc.canUpdateConnectedCourse = undefined;
   rpc.libraryCourses = null;
@@ -2821,6 +2828,81 @@ describe("LearnWorkspaceView", () => {
     await expect.element(reader.getByRole("alert")).toHaveTextContent("Not saved.");
     await expect.element(reader.getByText(first)).toBeVisible();
     expect(save.mock.calls.map(([{ active }]) => active)).toEqual([false, true]);
+  });
+
+  it("reads all notes on one page, copies them, and goes to a passage once", async () => {
+    const passage = "Apply scale before beveling.";
+    const material = `# Bevel\n\n${"A long introduction.\n\n".repeat(60)}${passage}\n`;
+    const start = material.indexOf(passage);
+    const at = "2026-12-30T00:00:00.000Z";
+    const common = { courseId: NODE.courseId, createdAt: at, updatedAt: at };
+    const beside: LearnLessonNote = {
+      ...common,
+      id: "note-beside",
+      kind: "note",
+      nodeSlug: NODE.slug,
+      anchor: { text: passage, start, end: start + passage.length, prefix: "", suffix: "" },
+      body: "Ctrl + A does this",
+      isPrivate: true,
+    };
+    const journal: LearnNoteRecord = {
+      ...common,
+      id: "journal-1",
+      kind: "journal",
+      entryKind: "mission",
+      body: "Make a game prop",
+      isPrivate: false,
+    };
+    const [base] = makeTree().nodes;
+    const client = await reset(
+      makeTree("guided", {
+        clusters: [{ id: "edges", title: "Edge Flow", color: "amber" }],
+        nodes: [{ ...base!, cluster: "edges" }],
+      }),
+      { ...NODE, zoomContent: { ...NODE.zoomContent, material } },
+    );
+    rpc.canUseNotebook = true;
+    rpc.client = {
+      ...client,
+      listNotes: async () => ({ ok: true, data: [beside] }),
+      getNotebook: async () => ({
+        ok: true,
+        data: { courseId: NODE.courseId, courseTitle: "Blender", items: [journal, beside] },
+      }),
+    };
+    const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} initialView="map" />);
+
+    await userEvent.click(page.getByRole("button", { name: "Notebook 2" }));
+    const notebook = page.getByTestId("learn-notebook");
+    await expect.element(notebook.getByText("Make a game prop")).toBeVisible();
+    await userEvent.click(notebook.getByRole("button", { name: "Copy as Markdown" }));
+    await userEvent.click(notebook.getByRole("button", { name: "Copy shared only" }));
+    await expect.poll(() => copied.mock.calls.at(-1)?.[0]).toContain("Make a game prop");
+    expect(copied.mock.calls.at(-1)?.[0]).not.toContain("Ctrl + A");
+
+    await userEvent.click(notebook.getByRole("button", { name: "Edge Flow 1 note" }));
+    await expect.element(notebook.getByText("Ctrl + A does this")).not.toBeInTheDocument();
+    await userEvent.fill(notebook.getByRole("searchbox"), "ctrl scale");
+    await expect.element(notebook.getByText("Ctrl + A does this")).toBeVisible();
+    await expect.element(notebook.getByText("Make a game prop")).not.toBeInTheDocument();
+
+    await userEvent.click(notebook.getByRole("button", { name: /Ctrl \+ A does this/ }));
+    const reader = page.getByTestId("learn-lesson-reader");
+    await expect.element(reader.getByText(passage)).toBeInViewport();
+    await expect.element(reader.getByRole("button", { name: "Close card" })).toBeVisible();
+
+    // The learner scrolls on, and later changes of the page do not take them back.
+    const viewport = reader.element().querySelector('[data-slot="scroll-area-viewport"]')!;
+    const close = reader.getByRole("button", { name: "Close card" }).element() as HTMLElement;
+    viewport.scrollTop = 0;
+    // A real click would scroll to the button first.
+    close.click();
+    await expect
+      .element(reader.getByRole("button", { name: "Close card" }))
+      .not.toBeInTheDocument();
+    expect(viewport.scrollTop).toBeLessThan(200);
   });
 
   it("keeps the Quick reference collapsed after the article body at Standard depth", async () => {

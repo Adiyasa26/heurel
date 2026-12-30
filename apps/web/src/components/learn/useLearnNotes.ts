@@ -3,7 +3,7 @@ import type {
   LearnManualNote,
   LearnMarginQaNote,
   LearnNodeDocument,
-  LearnNoteRecord,
+  LearnLessonNote,
   LearnSelectionAnchor,
   LearnSimplifiedQuote,
 } from "@heurel/contracts/learn";
@@ -36,9 +36,16 @@ export interface LearnNoteProblem {
 
 export type LearnNoteOutcome = LearnNoteProblem | null;
 
+/** The note that the learner chose in the Notebook. */
+export interface LearnNoteTarget {
+  readonly noteId: string;
+  /** Starts choosing a new passage for it. */
+  readonly reattach: boolean;
+}
+
 /** The learner's notes on the lesson that is open, and what can be done with them. */
 export interface LearnNotes {
-  readonly notes: ReadonlyArray<LearnNoteRecord>;
+  readonly notes: ReadonlyArray<LearnLessonNote>;
   readonly questions: ReadonlyArray<LearnOpenQuestion>;
   readonly loadError: string | null;
   readonly reload: () => void;
@@ -47,6 +54,9 @@ export interface LearnNotes {
   readonly canAsk: boolean;
   readonly activeId: string | null;
   readonly setActiveId: (id: string | null) => void;
+  /** The note to scroll to once its passage is on the page. */
+  readonly target: LearnNoteTarget | null;
+  readonly settleTarget: () => void;
   /** Whether the sheet with the cards is open, on a page without room for them in the margin. */
   readonly listOpen: boolean;
   readonly setListOpen: (open: boolean) => void;
@@ -70,7 +80,7 @@ export interface LearnNotes {
   readonly continueInTutor: ((note: LearnMarginQaNote) => void) | undefined;
 }
 
-const NO_NOTES: ReadonlyArray<LearnNoteRecord> = [];
+const NO_NOTES: ReadonlyArray<LearnLessonNote> = [];
 
 /** Null while the lesson cannot have notes: locked, or on a server or connection without them. */
 export function useLearnNotes({
@@ -79,6 +89,8 @@ export function useLearnNotes({
   modelLabel,
   modelSelection,
   node,
+  onTargetSettled,
+  target = null,
   workspaceRoot,
 }: {
   readonly environmentId: EnvironmentId | null;
@@ -87,6 +99,8 @@ export function useLearnNotes({
   readonly modelSelection: ModelSelection | undefined;
   readonly modelLabel: string | undefined;
   readonly continueInTutor: ((note: LearnMarginQaNote) => void) | undefined;
+  readonly target?: LearnNoteTarget | null;
+  readonly onTargetSettled?: () => void;
 }): LearnNotes | null {
   const client = useLearnRpcClient(environmentId);
   const { canUseNotes } = useLearnPermissions(environmentId);
@@ -106,7 +120,7 @@ export function useLearnNotes({
 
   const [loaded, setLoaded] = useState<{
     readonly key: string;
-    readonly notes: ReadonlyArray<LearnNoteRecord>;
+    readonly notes: ReadonlyArray<LearnLessonNote>;
   } | null>(null);
   // Counts the changes made here, so a list that the server sent before one does not undo it.
   const changes = useRef(0);
@@ -160,7 +174,7 @@ export function useLearnNotes({
   if (lesson === null || key === null) return null;
 
   const edit = (
-    change: (notes: ReadonlyArray<LearnNoteRecord>) => ReadonlyArray<LearnNoteRecord>,
+    change: (notes: ReadonlyArray<LearnLessonNote>) => ReadonlyArray<LearnLessonNote>,
   ) => {
     changes.current += 1;
     setLoaded((current) =>
@@ -169,7 +183,7 @@ export function useLearnNotes({
         : { key, notes: change(current?.notes ?? NO_NOTES) },
     );
   };
-  const put = (note: LearnNoteRecord) =>
+  const put = (note: LearnLessonNote) =>
     edit((notes) =>
       notes.some(({ id }) => id === note.id)
         ? notes.map((other) => (other.id === note.id ? note : other))
@@ -185,7 +199,7 @@ export function useLearnNotes({
       likelySecret: result.requestProblem === "likely-secret",
     };
   };
-  const settle = (result: LearnCallResult<LearnNoteRecord>): LearnNoteOutcome => {
+  const settle = (result: LearnCallResult<LearnLessonNote>): LearnNoteOutcome => {
     if (!result.ok) return problemOf(result);
     put(result.data);
     return null;
@@ -230,6 +244,8 @@ export function useLearnNotes({
     canAsk: modelSelection !== undefined,
     activeId,
     setActiveId,
+    target,
+    settleTarget: () => onTargetSettled?.(),
     listOpen,
     setListOpen,
     reattachId,
@@ -252,8 +268,12 @@ export function useLearnNotes({
     },
     update: async ({ id, isPrivate }, body) =>
       settle(await client.updateNote({ ...course, noteId: id, body, isPrivate })),
-    setPrivate: async (noteId, isPrivate) =>
-      settle(await client.setNotePrivacy({ ...course, noteId, isPrivate })),
+    setPrivate: async (noteId, isPrivate) => {
+      const result = await client.setNotePrivacy({ ...course, noteId, isPrivate });
+      if (!result.ok) return problemOf(result);
+      if (result.data.kind !== "journal") put(result.data);
+      return null;
+    },
     reattach: async (noteId, anchor) => {
       setReattachProblem(null);
       const outcome = settle(await client.reanchorNote({ ...course, noteId, anchor }));

@@ -28,7 +28,11 @@ import {
   LearnTwinRep,
 } from "@heurel/contracts/learn";
 import { writeFileStringAtomically } from "@heurel/shared/atomicWrite";
-import { parseLearnJournalMarkdown, updateLearnJournalMarkdown } from "@heurel/shared/learnJournal";
+import {
+  isLearnJournalEntryCut,
+  parseLearnJournalMarkdown,
+  updateLearnJournalMarkdown,
+} from "@heurel/shared/learnJournal";
 import { LEGACY_LEARN_DATA_DIR } from "@heurel/shared/legacyNames";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -277,6 +281,11 @@ export class LearnOverlayService extends Context.Service<
     readonly readJournal: (
       workspace: LearnWorkspace,
     ) => Effect.Effect<ReadonlyArray<LearnJournalEntry>, LearnStorageError | LearnPathEscapeError>;
+    /** Whether an entry has more text by hand than `readJournal` returns of it. */
+    readonly isJournalEntryCut: (
+      workspace: LearnWorkspace,
+      entryId: string,
+    ) => Effect.Effect<boolean, LearnStorageError | LearnPathEscapeError>;
     readonly writeJournal: (
       workspace: LearnWorkspace,
       entries: ReadonlyArray<LearnJournalEntry>,
@@ -667,6 +676,13 @@ const make = Effect.gen(function* () {
     return text === undefined ? [] : parseLearnJournalMarkdown(text);
   });
 
+  const isJournalEntryCut: LearnOverlayService["Service"]["isJournalEntryCut"] = Effect.fn(
+    "LearnOverlayService.isJournalEntryCut",
+  )(function* (workspace, entryId) {
+    const text = yield* readData(workspace, journalPath());
+    return text !== undefined && isLearnJournalEntryCut(text, entryId);
+  });
+
   const writeJournal: LearnOverlayService["Service"]["writeJournal"] = Effect.fn(
     "LearnOverlayService.writeJournal",
   )(function* (workspace, entries) {
@@ -757,6 +773,7 @@ const make = Effect.gen(function* () {
     readPatches,
     writePatches,
     readJournal,
+    isJournalEntryCut,
     writeJournal,
     readJournalProposals,
     writeJournalProposals,
