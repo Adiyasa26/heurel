@@ -2714,14 +2714,15 @@ describe("LearnWorkspaceView", () => {
     await using _viewport = await widenViewport();
     await using _screen = await render(<Workspace projectId={PROJECT} />);
     const reader = page.getByTestId("learn-lesson-reader");
-    await expect.element(reader.getByText("Wait for the new boxes.")).toBeVisible();
+    // The controls stand in the same paragraph.
+    await expect.element(reader.getByText(/^Wait for the new boxes\./)).toBeVisible();
     await expect.element(reader.getByText(first)).not.toBeInTheDocument();
 
     save.mockResolvedValue({ ok: true, data: { ...record, active: false } });
     const showOriginal = reader.getByRole("button", { name: "Show original" });
     (showOriginal.element() as HTMLElement).focus();
     await userEvent.keyboard("{Enter}");
-    await expect.element(reader.getByText(second)).toBeVisible();
+    await expect.element(reader.getByText(/^Then anticipate/)).toBeVisible();
     const showSimpler = reader.getByRole("button", { name: "Show simpler" });
     // The original has one paragraph more, so this is another button in another place.
     await expect.element(showSimpler).toHaveFocus();
