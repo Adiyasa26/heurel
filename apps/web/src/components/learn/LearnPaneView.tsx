@@ -718,7 +718,6 @@ export function LearnPaneView({
     if (!workspaceRoot || !nodeDoc || !permissions.canResolvePatch) return;
     setBusyPatchId(patchId);
     setActionError(null);
-    const requestSeq = nodeRequestSeq.current;
     const result = await client.resolvePatch({
       workspaceRoot,
       courseId: nodeDoc.courseId,
@@ -735,9 +734,12 @@ export function LearnPaneView({
     if (
       action === "revert" &&
       patchId === nodeDoc.splitPatchId &&
-      nodeRequestSeq.current === requestSeq
+      treeViewRef.current.activeSlug === nodeDoc.slug &&
+      treeViewRef.current.tree?.courseId === nodeDoc.courseId
     ) {
       setNodeDoc(result.data);
+      setLoadingNode(false);
+      setNodeError(null);
       selectNode(result.data.slug);
     }
     await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);

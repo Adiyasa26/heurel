@@ -265,7 +265,7 @@ export function LearnPatchProposalCard({
           </p>
           {canResolvePatch ? (
             <Button
-              disabled={busyPatchId === splitPatchId}
+              disabled={busyPatchId !== null}
               size="xs"
               variant="outline"
               onClick={() => onResolvePatch(splitPatchId, "revert")}
@@ -287,7 +287,7 @@ export function LearnPatchProposalCard({
             </h2>
           </div>
           {node.pendingProposals.map((patch) => {
-            const isBusy = busyPatchId === patch.id;
+            const isBusy = busyPatchId !== null;
             const acceptButton = (
               <Button
                 disabled={!canResolvePatch || isBusy}
@@ -451,7 +451,7 @@ export function LearnPatchProposalCard({
               <CollapsiblePanel>
                 <div className="mt-2 flex flex-col gap-2">
                   {node.orphanedPatches.map((patch) => {
-                    const isBusy = busyPatchId === patch.id;
+                    const isBusy = busyPatchId !== null;
                     const isReanchoring = reanchoringPatchId === patch.id;
                     return (
                       <div
@@ -531,7 +531,7 @@ export function LearnPatchProposalCard({
             <CollapsiblePanel>
               <div className="flex flex-col gap-2 border-t border-border/70 p-2.5">
                 {node.activePatches.map((patch) => {
-                  const isBusy = busyPatchId === patch.id;
+                  const isBusy = busyPatchId !== null;
                   return (
                     <div
                       key={patch.id}
