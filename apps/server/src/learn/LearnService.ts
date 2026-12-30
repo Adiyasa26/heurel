@@ -3035,9 +3035,12 @@ const make = Effect.gen(function* () {
     const settled = markOrphans(withFiles(state, { patches }));
     yield* overlay.writePatches(state.workspace, state.courseId, settled);
     const final = withFiles(state, { patches: settled });
+    // An extra lesson goes with its suggestion, so answer with the lesson that it came from.
+    let slug: string | undefined = final.currentSlug(patch.nodeSlug);
+    while (slug !== undefined && !final.bySlug.has(slug)) slug = state.bySlug.get(slug)?.parentSlug;
     return yield* buildDocument(
       final,
-      yield* requireNode(final, final.currentSlug(patch.nodeSlug)),
+      yield* requireNode(final, slug ?? patch.nodeSlug),
       updatedAt,
     );
   }, locked);

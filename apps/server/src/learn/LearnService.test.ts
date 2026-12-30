@@ -1095,6 +1095,32 @@ describe("LearnService", () => {
             .resolvePatch({ workspaceRoot, patchId: split.id, action: "discard" })
             .pipe(Effect.flip),
         ).toMatchObject({ _tag: "LearnPatchConflictError" });
+
+        // The same save finds that the extra lesson lost its own place.
+        const extraLesson = yield* suggestLesson("short-lived", {
+          anchor: anchorOn("# Another text\n", "Another"),
+        });
+        yield* learn.resolvePatch({ workspaceRoot, patchId: extraLesson.id, action: "accept" });
+        const inExtra = yield* learn.proposePatch({
+          workspaceRoot,
+          nodeSlug: "short-lived",
+          op: { op: "rewrite", replacement: "never applied" },
+          anchor: { text: "not there", start: 0, end: 9, prefix: "", suffix: "" },
+          summary: "Lost anchor",
+        });
+        yield* learn.resolvePatch({ workspaceRoot, patchId: inExtra.id, action: "accept" });
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          `course/nodes/${nodeSlug}/material.md`,
+          "# Rewritten\n",
+        );
+        const parent = yield* learn.resolvePatch({
+          workspaceRoot,
+          patchId: inExtra.id,
+          action: "discard",
+        });
+        expect(parent.slug).toBe(nodeSlug);
+        expect(parent.orphanedPatches.map((patch) => patch.id)).toEqual([extraLesson.id]);
       }).pipe(Effect.provide(layerTest)),
   );
 
