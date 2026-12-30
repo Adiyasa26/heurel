@@ -85,6 +85,8 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
   it("declares exact read/write authorization scopes for pretest RPCs", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.learnGetPretest)).toBe(AuthFilesystemReadScope);
     expect(requiredScopeForRpcMethod(WS_METHODS.learnSubmitPretest)).toBe(AuthFilesystemWriteScope);
+    expect(requiredScopeForRpcMethod(WS_METHODS.learnGetUnlockCheck)).toBe(AuthFilesystemReadScope);
+    expect(requiredScopeForRpcMethod(WS_METHODS.learnUnlockByCheck)).toBe(AuthFilesystemWriteScope);
     expect(requiredScopeForRpcMethod(WS_METHODS.learnDismissPretest)).toBe(
       AuthFilesystemWriteScope,
     );
@@ -380,6 +382,31 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
           expect(initialTree.pretestAvailable).toBe(true);
           expect(initialTree.pretest).toBeUndefined();
 
+          const blocked = {
+            workspaceRoot: root,
+            nodeSlug: "concept-behind-lab",
+            resultsKey: initialTree.resultsKey,
+          };
+          const preview = yield* learn.readNode(blocked);
+          expect(preview).toMatchObject({ previewOnly: true, canUnlockByCheck: false });
+          expect(preview.blockingPrerequisites?.map((entry) => entry.slug)).toEqual([
+            "mem-intro",
+            "hands-on-lab",
+          ]);
+          expect(
+            yield* Effect.flip(
+              learn.unlockByCheck({
+                ...blocked,
+                sampleRevision: "fake",
+                answers: [],
+                unassisted: true,
+              }),
+            ),
+          ).toMatchObject({ reason: "hands-on-prerequisite-required" });
+          expect(
+            yield* Effect.flip(learn.markRead({ ...blocked, nodeSlug: "hands-on-lab" })),
+          ).toMatchObject({ reason: "node-locked" });
+
           const pretest = yield* learn.getPretest({ workspaceRoot: root });
           expect(pretest.available).toBe(true);
           expect(pretest.handsOnNodeCount).toBe(2);
@@ -538,6 +565,176 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
           expect(renamedTree.pretest?.testedOutSlugs).toContain("mem-intro-renamed");
           expect(renamedTree.pretest?.testedOutSlugs).not.toContain("mem-intro");
         }).pipe(Effect.provide(makeTestLayer(home)));
+      }),
+  );
+
+  it.live(
+    "shows only a teaser until an unassisted check clears the entire prerequisite chain",
+    () =>
+      Effect.gen(function* () {
+        const folder = yield* temporaryFolder;
+        const root = NodePath.join(folder, "locked");
+        const nodes = Array.from({ length: 10 }, (_, i) => ({
+          slug: "quiz-" + i,
+          title: "Lesson " + i,
+          kind: "quiz",
+          cognitiveType: "memory",
+          prerequisites: i === 0 ? [] : ["quiz-" + (i - 1)],
+        }));
+        writeText(
+          root,
+          "course/tree.json",
+          JSON.stringify({
+            id: "locked",
+            title: "Locked lessons",
+            nodes: [
+              ...nodes,
+              { slug: "target", title: "Target", kind: "article", prerequisites: ["quiz-9"] },
+              { slug: "practice", title: "Practice", kind: "practice", prerequisites: ["quiz-9"] },
+            ],
+          }),
+        );
+        for (const node of nodes) {
+          writeText(
+            root,
+            "course/nodes/" + node.slug + "/material.md",
+            [
+              "---",
+              "kind: quiz",
+              "cognitiveType: memory",
+              "quiz:",
+              "  passThreshold: 0.9",
+              "  questions:",
+              "    - id: q",
+              "      kind: single-choice",
+              "      prompt: Which option matches the diagram?",
+              "      options:",
+              "        - First",
+              "        - Second",
+              "      correctIndices: [1]",
+              "      explanation: Secret answer",
+              "---",
+              "# " + node.title,
+              "",
+              "Read the comparison before choosing.",
+            ].join("\n"),
+          );
+        }
+        writeText(
+          root,
+          "course/nodes/target/material.md",
+          [
+            "---",
+            "kind: article",
+            "cue: " + "a".repeat(620),
+            "---",
+            "# Target",
+            "",
+            "Private lesson content.",
+          ].join("\n"),
+        );
+        writeText(
+          root,
+          "course/nodes/practice/material.md",
+          [
+            "---",
+            "kind: practice",
+            "exercise: exercises/private.ts",
+            "check:",
+            "  command: node checks/verify.mjs",
+            "visualPrimitives:",
+            "  - " + JSON.stringify(SAMPLE_FIGURE),
+            "---",
+            "# Practice",
+            "",
+            "Try a comparison.",
+            "",
+            "Private steps.",
+          ].join("\n"),
+        );
+        writeText(root, "checks/verify.mjs", 'console.log("ok");');
+        yield* Effect.gen(function* () {
+          const learn = yield* LearnService.LearnService;
+          const tree = yield* learn.openCourse({ workspaceRoot: root });
+          const target = { workspaceRoot: root, nodeSlug: "target", resultsKey: tree.resultsKey };
+          const preview = yield* learn.readNode(target);
+          expect(preview.previewOnly).toBe(true);
+          expect(preview.teaser).toHaveLength(600);
+          expect(preview.canUnlockByCheck).toBe(true);
+          expect(preview.blockingPrerequisites?.map((entry) => entry.slug)).toEqual(
+            nodes.map((n) => n.slug),
+          );
+          for (const nodeSlug of ["target", "practice", "quiz-9"]) {
+            const input = { ...target, nodeSlug };
+            const doc = yield* learn.readNode(input);
+            expect(doc).toMatchObject({
+              status: "locked",
+              previewOnly: true,
+              zoomContent: { material: "", sheet: "" },
+              baseMaterial: "",
+              activePatches: [],
+              pendingProposals: [],
+              orphanedPatches: [],
+              hints: [],
+            });
+            for (const field of [
+              "quiz",
+              "wager",
+              "steps",
+              "checkSpec",
+              "fileCheck",
+              "visualCheck",
+              "visualPrimitives",
+              "glossary",
+              "exercisePath",
+              "assessmentCapability",
+            ])
+              expect(doc).not.toHaveProperty(field);
+            expect(JSON.stringify(doc)).not.toMatch(/Private|Secret|verify.mjs|private.ts/);
+            expect(yield* Effect.flip(learn.markRead(input))).toMatchObject({
+              reason: "node-locked",
+            });
+          }
+          const practiceRef = { ...target, nodeSlug: "practice" };
+          const check = yield* learn.getUnlockCheck(practiceRef);
+          expect(check.questions).toHaveLength(10);
+          expect(JSON.stringify(check)).not.toMatch(
+            /correctIndices|sampleAnswer|explanation|Secret/,
+          );
+          const answers = check.questions.map(({ nodeSlug, questionId }, i) => ({
+            nodeSlug,
+            questionId,
+            selectedIndices: [i === 0 ? 0 : 1],
+          }));
+          const attempt = {
+            ...practiceRef,
+            sampleRevision: check.sampleRevision,
+            answers,
+            unassisted: true,
+          };
+          expect(
+            yield* Effect.flip(learn.unlockByCheck({ ...attempt, unassisted: false })),
+          ).toMatchObject({ reason: "unlock-check-failed" });
+          expect(
+            yield* Effect.flip(learn.unlockByCheck({ ...attempt, answers: answers.slice(0, 9) })),
+          ).toMatchObject({ reason: "unlock-check-failed" });
+          expect(
+            yield* Effect.flip(learn.unlockByCheck({ ...attempt, sampleRevision: "stale" })),
+          ).toMatchObject({ reason: "unlock-check-changed" });
+          expect((yield* learn.getTree(target)).nodes.some((n) => n.testedOut || n.readAt)).toBe(
+            false,
+          );
+          const updated = yield* learn.unlockByCheck(attempt);
+          expect(updated.nodes.filter((n) => n.testedOut)).toHaveLength(10);
+          expect(updated.nodes.find((n) => n.slug === "practice")?.status).toBe("active");
+          expect(updated.nodes.find((n) => n.slug === "target")?.status).toBe("stub");
+          expect(updated.pretest).toBeUndefined();
+          expect((yield* learn.readNode(target)).baseMaterial).toContain("Private lesson content.");
+          const practice = yield* learn.readNode({ ...target, nodeSlug: "practice" });
+          expect(practice.exercisePath).toBe("exercises/private.ts");
+          expect(practice.visualPrimitives).toHaveLength(1);
+          expect(practice.checkSpec).toBeDefined();
+        }).pipe(Effect.provide(makeTestLayer(NodePath.join(folder, "home"))));
       }),
   );
 

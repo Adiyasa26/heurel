@@ -9,7 +9,7 @@ import {
   learnRouteGoalOf,
 } from "./LearnSavedRoutes";
 import { LearnPreflightBanner, LearnReflection, learnEvidenceActions } from "./LearnReflection";
-import { LearnPretestDialog } from "./LearnPretestDialog";
+import { LearnPretestDialog, LearnUnlockCheck } from "./LearnPretestDialog";
 import type { LearnActivityTarget } from "./LearnCourseGeneration";
 import { useLearnCourseWriting } from "./LearnStagedBuildBar";
 
@@ -642,8 +642,10 @@ export function LearnWorkspaceView({
   const depthPresentation = resolveLearnDepthPresentation(shownDepth);
   const tutorEnabled = tutor.canUseTutor;
   const needsOnboarding = workspaceRoot === null || projectId === null;
-  const nodeDoc =
+  const cachedDoc =
     activeSlug && tree ? (nodeDocs[nodeDocumentKey(tree.courseId, activeSlug)] ?? null) : null;
+  const selectedLocked = selected?.status === "locked";
+  const nodeDoc = selectedLocked && cachedDoc?.status !== "locked" ? null : cachedDoc;
   const activePracticeLessonKey =
     nodeDoc === null
       ? ""
@@ -820,31 +822,39 @@ export function LearnWorkspaceView({
     };
   }, [workspaceRoot, courseId]);
 
-  const loadNodeForEffect = useEffectEvent((slug: string, targetCourseId: string, seq: number) => {
-    if (!workspaceRoot) return;
-    void client
-      .readNode({ workspaceRoot, courseId: targetCourseId, nodeSlug: slug })
-      .then((result) => {
-        if (nodeSeq.current !== seq) return;
-        if (!result.ok) {
-          setError(result.message);
-          return;
-        }
-        setError(null);
-        cacheNodeDoc(result.data);
-      });
-  });
+  const loadNodeForEffect = useEffectEvent(
+    (slug: string, targetCourseId: string, seq: number, expectedLocked?: boolean) => {
+      if (!workspaceRoot) return;
+      void client
+        .readNode({ workspaceRoot, courseId: targetCourseId, nodeSlug: slug })
+        .then((result) => {
+          if (nodeSeq.current !== seq) return;
+          if (!result.ok) {
+            setError(result.message);
+            return;
+          }
+          setError(null);
+          cacheNodeDoc(result.data);
+          if (
+            expectedLocked !== undefined &&
+            (result.data.status === "locked") !== expectedLocked
+          ) {
+            loadTreeForEffect(++treeSeq.current, workspaceRoot, targetCourseId);
+          }
+        });
+    },
+  );
 
   const treeCourseId = tree?.courseId ?? null;
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- reads the selected node's document from the environment RPC when the selection changes
   useEffect(() => {
     if (!selectedSlug || !treeCourseId) return;
     const seq = ++nodeSeq.current;
-    loadNodeForEffect(selectedSlug, treeCourseId, seq);
+    loadNodeForEffect(selectedSlug, treeCourseId, seq, selectedLocked);
     return () => {
       if (nodeSeq.current === seq) nodeSeq.current += 1;
     };
-  }, [selectedSlug, treeCourseId]);
+  }, [selectedSlug, treeCourseId, selectedLocked]);
 
   const selectNode = (slug: string, nextView?: LearnView) => {
     setGraphSelected(true);
@@ -1378,7 +1388,15 @@ export function LearnWorkspaceView({
   // Leaving an unchecked node (an article) through its pager is what marks it read.
   const markRead = async (slug: string) => {
     const node = tree?.nodes.find((candidate) => candidate.slug === slug);
-    if (!workspaceRoot || !tree || !node || node.hasCheck || node.readAt !== undefined) return;
+    if (
+      !workspaceRoot ||
+      !tree ||
+      !node ||
+      node.status === "locked" ||
+      node.hasCheck ||
+      node.readAt !== undefined
+    )
+      return;
     if (!permissions.canMarkRead) return;
     const result = await client.markRead({
       workspaceRoot,
@@ -2538,7 +2556,7 @@ export function LearnWorkspaceView({
           ) : null}
 
           <div data-slot="learn-stage" className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-            {lessonShown && nodeDoc ? (
+            {lessonShown && nodeDoc && nodeDoc.status !== "locked" ? (
               <Dialog
                 open={mode === "reflect"}
                 onOpenChange={(open) => {
@@ -2594,6 +2612,24 @@ export function LearnWorkspaceView({
                     onResolvePatch={(patchId, action) => void resolvePatch(patchId, action)}
                     onReanchorPatch={(patchId, anchor) => resolvePatch(patchId, "reanchor", anchor)}
                     unmetPrerequisites={lessonUnmet}
+                    unlockCheck={
+                      nodeDoc?.canUnlockByCheck &&
+                      selectedLocked &&
+                      !tree?.resultsIssue &&
+                      permissions.canGetUnlockCheck &&
+                      permissions.canUnlockByCheck ? (
+                        <LearnUnlockCheck
+                          key={activePracticeLessonKey}
+                          input={{ workspaceRoot, ...learnLessonRef(nodeDoc) }}
+                          commands={client}
+                          onUnlocked={(updated) => {
+                            if (!isCurrentCourse()) return;
+                            setError(null);
+                            applyTree(updated);
+                          }}
+                        />
+                      ) : undefined
+                    }
                     needsRepair={selected !== null && learnStepNeedsRepair(selected)}
                     insetRight={detailsInset}
                     clearInsetAtLg={

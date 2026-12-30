@@ -145,6 +145,43 @@ const toAutoGradableQuestion = (
   };
 };
 
+function splitAnswerKey(picked: ReadonlyArray<CandidateQuestion>) {
+  return {
+    questions: picked.map((entry) => entry.question),
+    answerKey: picked.map((entry) => ({
+      nodeSlug: entry.question.nodeSlug,
+      questionId: entry.question.questionId,
+      correctIndices: entry.correctIndices,
+    })),
+  };
+}
+
+function choiceQuestions(node: LearnPretestCandidateNode) {
+  const seenQuestionIds = new Set<string>();
+  const autoGradable: CandidateQuestion[] = [];
+  for (const rawQuestion of node.quiz?.questions ?? []) {
+    if (seenQuestionIds.has(rawQuestion.id)) continue;
+    const candidate = toAutoGradableQuestion(node, rawQuestion);
+    if (candidate === undefined) continue;
+    seenQuestionIds.add(rawQuestion.id);
+    autoGradable.push(candidate);
+  }
+
+  return autoGradable.sort((a, b) => Number(b.hasFigure) - Number(a.hasFigure));
+}
+
+export function sampleLearnUnlockCheck(nodes: ReadonlyArray<LearnPretestCandidateNode>) {
+  const candidates = nodes.map((node) =>
+    node.hasCheck && canTestOutNodeByQuiz(node) ? choiceQuestions(node)[0] : undefined,
+  );
+  const picked = candidates.filter((candidate) => candidate !== undefined);
+  return {
+    canUnlock: candidates.map((candidate) => candidate !== undefined),
+    available: picked.length > 0 && picked.length === nodes.length,
+    ...splitAnswerKey(picked),
+  };
+}
+
 const questionKey = (nodeSlug: string, questionId: string) => `${nodeSlug}\0${questionId}`;
 
 /**
@@ -168,21 +205,8 @@ export function sampleLearnPretest(
         readiness: node.readiness,
       });
     if (eligible) {
-      const seenQuestionIds = new Set<string>();
-      const autoGradable: CandidateQuestion[] = [];
-      for (const rawQuestion of node.quiz?.questions ?? []) {
-        if (seenQuestionIds.has(rawQuestion.id)) continue;
-        const candidate = toAutoGradableQuestion(node, rawQuestion);
-        if (candidate === undefined) continue;
-        seenQuestionIds.add(rawQuestion.id);
-        autoGradable.push(candidate);
-      }
-      if (autoGradable.length > 0) {
-        // Prioritize questions linked to a data-figure while preserving authored order within ties.
-        const ordered = [
-          ...autoGradable.filter((entry) => entry.hasFigure),
-          ...autoGradable.filter((entry) => !entry.hasFigure),
-        ];
+      const ordered = choiceQuestions(node);
+      if (ordered.length > 0) {
         buckets.push({
           clusterKey: node.cluster ?? "__default__",
           questions: ordered.slice(0, MAX_PRETEST_QUESTIONS_PER_NODE),
@@ -243,12 +267,7 @@ export function sampleLearnPretest(
 
   return {
     available: true,
-    questions: picked.map((entry) => entry.question),
-    answerKey: picked.map((entry) => ({
-      nodeSlug: entry.question.nodeSlug,
-      questionId: entry.question.questionId,
-      correctIndices: entry.correctIndices,
-    })),
+    ...splitAnswerKey(picked),
     eligibleNodeCount: buckets.length,
     handsOnSlugs,
   };
@@ -260,7 +279,7 @@ export function sampleLearnPretest(
  * (all sampled questions for that node answered correctly).
  */
 export function gradeLearnPretest(
-  sample: LearnPretestSample,
+  sample: Pick<LearnPretestSample, "answerKey">,
   answers: ReadonlyArray<LearnPretestAnswer>,
 ): LearnPretestGrading {
   const answersByKey = new Map<string, ReadonlyArray<number>>();

@@ -3836,6 +3836,10 @@ const layerWsRpc = (
             learn.testOutCluster(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnRedoCluster]: (input) =>
             learn.redoCluster(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnGetUnlockCheck]: (input) =>
+            learn.getUnlockCheck(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnUnlockByCheck]: (input) =>
+            learn.unlockByCheck(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnGetPretest]: (input) =>
             learn.getPretest(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnSubmitPretest]: (input) =>

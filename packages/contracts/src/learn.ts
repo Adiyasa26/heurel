@@ -1142,7 +1142,19 @@ export const LearnGlossaryEntry = Schema.Struct({
 });
 export type LearnGlossaryEntry = typeof LearnGlossaryEntry.Type;
 
+const LearnBlockingPrerequisite = Schema.Struct({
+  slug: LearnSlug,
+  title: Schema.String,
+  kind: LearnNodeKind,
+  cognitiveType: Schema.optional(LearnCognitiveType),
+  canUnlockByQuiz: Schema.Boolean,
+});
+
 export const LearnNodeDocument = Schema.Struct({
+  previewOnly: Schema.optional(Schema.Boolean),
+  teaser: Schema.optional(Schema.String.check(Schema.isMaxLength(600))),
+  blockingPrerequisites: Schema.optional(Schema.Array(LearnBlockingPrerequisite)),
+  canUnlockByCheck: Schema.optional(Schema.Boolean),
   courseId: LearnCourseId,
   slug: LearnSlug,
   /** Send it back with a save, so a rename in the meantime does no harm. */
@@ -1752,6 +1764,26 @@ export const LearnPretestAnswer = Schema.Struct({
   selectedIndices: Schema.Array(NonNegativeInt).check(Schema.isMaxLength(20)),
 });
 export type LearnPretestAnswer = typeof LearnPretestAnswer.Type;
+
+export const LearnGetUnlockCheckInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  ...LearnLessonFields,
+});
+export type LearnGetUnlockCheckInput = typeof LearnGetUnlockCheckInput.Type;
+
+export const LearnGetUnlockCheckResult = Schema.Struct({
+  sampleRevision: LearnAssessmentRevision,
+  questions: Schema.Array(LearnPretestQuestion),
+});
+export type LearnGetUnlockCheckResult = typeof LearnGetUnlockCheckResult.Type;
+
+export const LearnUnlockByCheckInput = Schema.Struct({
+  ...LearnGetUnlockCheckInput.fields,
+  sampleRevision: LearnAssessmentRevision,
+  answers: Schema.Array(LearnPretestAnswer),
+  unassisted: Schema.Boolean,
+});
+export type LearnUnlockByCheckInput = typeof LearnUnlockByCheckInput.Type;
 
 /** Input to `learn.submitPretest`: deterministically grades answers server-side and marks eligible nodes tested out. */
 export const LearnSubmitPretestInput = Schema.Struct({

@@ -17,7 +17,6 @@ import { isLearnNodeDone, resolveLearnNodeKind } from "@heurel/shared/learnTree"
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import {
   ArrowRightIcon,
-  BookOpenIcon,
   CheckCircle2Icon,
   LockIcon,
   RefreshCwIcon,
@@ -104,7 +103,7 @@ export interface LearnLessonReaderProps extends LearnEvidenceActions {
   readonly unlocked?: ReadonlyArray<Pick<LearnTreeNodeSummary, "slug" | "title">>;
   /** What a locked quiz waits on; its attempts are practice runs until then. */
   readonly practiceRunAfter?: string | undefined;
-  /** What still blocks this lesson's check; reading it stays open. */
+  readonly unlockCheck?: ReactNode;
   readonly unmetPrerequisites?: ReadonlyArray<LearnTreeNodeSummary>;
   /** The course compiler rejected this lesson: it still reads, flagged until a repair lands. */
   readonly needsRepair?: boolean;
@@ -178,6 +177,7 @@ export function LearnLessonReader({
   unlocked = [],
   practiceRunAfter,
   unmetPrerequisites = [],
+  unlockCheck,
   needsRepair = false,
   insetRight = 0,
   clearInsetAtLg = false,
@@ -210,7 +210,13 @@ export function LearnLessonReader({
       ? reanchoringPatch
       : null;
   const wager = node?.wager ?? node?.assessmentCapability?.wager;
-  const blocked = node?.status === "locked" && unmetPrerequisites.length > 0;
+  const blockers = node?.blockingPrerequisites ?? unmetPrerequisites;
+  const requiresPractice = blockers.some(
+    (entry) =>
+      entry.cognitiveType === "procedure" ||
+      entry.cognitiveType === "design" ||
+      (entry.kind === "hands-on" && entry.cognitiveType === undefined),
+  );
   const beatLesson = node?.format === "beats" ? parseLearnBeats(node.zoomContent.material) : null;
   const kind = node === null ? null : resolveLearnNodeKind(node);
   const beats = beatLesson !== null && beatLesson.beats.length > 0;
@@ -321,7 +327,66 @@ export function LearnLessonReader({
                     } as CSSProperties)
               }
             >
-              {node ? (
+              {node?.status === "locked" ? (
+                <article
+                  data-testid="learn-locked-lesson-banner"
+                  className="mx-auto flex w-full max-w-(--learn-measure) flex-col gap-5 pt-8"
+                >
+                  <header>
+                    <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                      <LockIcon aria-hidden="true" className="size-3.5" />
+                      <T>Lesson preview</T>
+                    </p>
+                    <h1 className="learn-article-title mt-3 font-semibold text-balance text-foreground">
+                      {node.title}
+                    </h1>
+                    <p className="learn-article-lede mt-3 leading-relaxed text-pretty break-words text-muted-foreground">
+                      {node.teaser ?? node.zoomContent.cue}
+                    </p>
+                  </header>
+                  <div className="flex flex-col gap-3 rounded-xl border bg-card p-4">
+                    <h2 className="text-sm font-medium">
+                      {requiresPractice ? (
+                        <T>Complete these hands-on lessons first</T>
+                      ) : (
+                        <T>Prerequisites</T>
+                      )}
+                    </h2>
+                    <ul className="grid gap-1">
+                      {blockers.map((prereq) => (
+                        <li key={prereq.slug}>
+                          <button
+                            type="button"
+                            onClick={() => onSelectNode(prereq.slug)}
+                            className="flex w-full items-center justify-between gap-3 rounded-md px-2 py-2 text-start text-sm text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                          >
+                            <span className="min-w-0 break-words">{gt`Go to ${{ lesson: prereq.title }}`}</span>
+                            <ArrowRightIcon
+                              className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
+                              aria-hidden="true"
+                            />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    {unlockCheck ? (
+                      <div className="flex flex-wrap items-center gap-3 border-t pt-4">
+                        <span className="flex-1 text-sm text-muted-foreground">
+                          <T>Already know some of this?</T>
+                        </span>
+                        {unlockCheck}
+                      </div>
+                    ) : null}
+                  </div>
+                  {onBackToMap ? (
+                    <div>
+                      <Button variant="outline" size="sm" onClick={onBackToMap}>
+                        <T>Back to map</T>
+                      </Button>
+                    </div>
+                  ) : null}
+                </article>
+              ) : node ? (
                 <>
                   {beats ? null : (
                     <header
@@ -460,40 +525,8 @@ export function LearnLessonReader({
                       </T>
                     </div>
                   ) : null}
-                  {blocked ? (
-                    <div
-                      role="note"
-                      data-testid="learn-locked-lesson-banner"
-                      className="mx-auto flex w-full max-w-(--learn-measure) flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card px-4 py-2.5 text-sm"
-                    >
-                      {kind === "article" ? (
-                        <BookOpenIcon
-                          aria-hidden="true"
-                          className="size-4 shrink-0 text-muted-foreground"
-                        />
-                      ) : (
-                        <LockIcon
-                          aria-hidden="true"
-                          className="size-4 shrink-0 text-muted-foreground"
-                        />
-                      )}
-                      <span className="me-0.5 text-foreground">
-                        {kind === "article" ? <T>Best read after:</T> : <T>Opens after:</T>}
-                      </span>
-                      {unmetPrerequisites.map((prereq) => (
-                        <Button
-                          key={prereq.slug}
-                          size="xs"
-                          variant="outline"
-                          onClick={() => onSelectNode(prereq.slug)}
-                        >
-                          {prereq.title}
-                        </Button>
-                      ))}
-                    </div>
-                  ) : null}
                   {lessonTools}
-                  {wager && node.status !== "locked" ? (
+                  {wager ? (
                     <LearnWagerCard
                       key={wager.id}
                       wager={wager}
@@ -557,7 +590,7 @@ export function LearnLessonReader({
                         className="rounded-lg border border-border/70 bg-card/60 px-3 py-2"
                       />
                     ) : null}
-                    {kind !== "article" && node.hasCheck && node.status !== "locked" ? (
+                    {kind !== "article" && node.hasCheck ? (
                       <LearnAdaptivePractice
                         node={node}
                         courseTargetApp={handsOnCard?.courseTargetApp}
