@@ -1640,8 +1640,11 @@ const toDocument = (
   );
   const splitPatch = node.isOverlaySplit
     ? state.patches.find(
-        ({ op, status }) =>
-          status === "accepted" && op.op === "split" && op.childSlug === node.slug,
+        ({ nodeSlug, op, status }) =>
+          status === "accepted" &&
+          op.op === "split" &&
+          op.childSlug === node.slug &&
+          state.currentSlug(nodeSlug) === node.parentSlug,
       )
     : undefined;
   return {
@@ -2548,11 +2551,13 @@ const make = Effect.gen(function* () {
     const pendingJournalProposals = state.journalProposals.filter(
       (proposal) => proposal.status === "pending",
     );
-    // Only a tutor's proposal has a trigger. One whose lesson is gone or already there cannot be added.
+    // Only a tutor's proposal has a trigger. An added check can lock the lessons after it again, so
+    // that is decided in the lesson.
     const pendingSuggestions = state.patches
       .filter(({ op, status, trigger }) => {
         if (status !== "pending" || trigger === undefined) return false;
-        return op.op === "attach" || (op.op === "split" && !state.bySlug.has(op.childSlug));
+        if (op.op === "attach") return op.checkSpec === undefined;
+        return op.op === "split" && !state.bySlug.has(op.childSlug);
       })
       .map(withCurrentSlug)
       .filter(({ nodeSlug }) => state.bySlug.has(nodeSlug));

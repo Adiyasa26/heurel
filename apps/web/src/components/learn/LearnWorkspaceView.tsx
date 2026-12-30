@@ -746,10 +746,12 @@ export function LearnWorkspaceView({
   const cacheNodeDoc = (doc: LearnNodeDocument) =>
     setNodeDocs((prev) => ({ ...prev, [nodeDocumentKey(doc.courseId, doc.slug)]: doc }));
   const activeSlugRef = useRef(activeSlug);
-  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- tree refreshes land after awaits, so cache pruning must keep the slug on screen now, not the one their closure captured
+  const lessonOpenRef = useRef(lessonOpen);
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- answers land after awaits, so they must see the lesson on screen now, not the one their closure captured
   useEffect(() => {
     activeSlugRef.current = activeSlug;
-  }, [activeSlug]);
+    lessonOpenRef.current = lessonOpen;
+  }, [activeSlug, lessonOpen]);
 
   const publish = (next: {
     readonly tree: LearnTreeSnapshot | null;
@@ -1350,7 +1352,8 @@ export function LearnWorkspaceView({
     if (!isCurrentCourse()) return true;
     const isShown = activeSlugRef.current === nodeDoc.slug;
     if (next.ok) applyTree(next.data);
-    if (isShown) openLesson(result.data.slug);
+    if (isShown && lessonOpenRef.current) openLesson(result.data.slug);
+    else if (isShown) selectNode(result.data.slug, "map");
     return true;
   };
 
@@ -1371,6 +1374,8 @@ export function LearnWorkspaceView({
     if (!isCurrentCourse()) return;
     if (!result.ok) {
       setError(result.message);
+      // It can have been decided on another device, and would hide the suggestions after it.
+      if (result.code === "conflict") await refreshTree(tree.courseId);
       return;
     }
     setError(null);
@@ -1382,7 +1387,7 @@ export function LearnWorkspaceView({
       op.op === "split" &&
       isCurrentCourse() &&
       activeSlugRef.current === shown &&
-      !useLearnStudioStore.getState().lessonOpen
+      !lessonOpenRef.current
     ) {
       openLesson(op.childSlug);
     }

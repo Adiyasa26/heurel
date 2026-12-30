@@ -1017,6 +1017,9 @@ describe("LearnService", () => {
         const again = yield* suggestLesson("extra");
         yield* suggestLesson("own-split", { trigger: undefined, reason: undefined });
         yield* suggestLesson("rewritten", { op: { op: "answer", explanation: "Not a lesson." } });
+        yield* suggestLesson("graded", {
+          op: { op: "attach", kind: "check", title: "Graded", checkSpec: { command: "true" } },
+        });
         const suggested = yield* learn.getTree({ workspaceRoot });
         expect(suggested.pendingSuggestions?.map(({ id }) => id)).toEqual([extra.id, again.id]);
         expect(suggested.pendingSuggestions?.[0]).toMatchObject({
