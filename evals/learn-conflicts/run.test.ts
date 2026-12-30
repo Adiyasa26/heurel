@@ -25,8 +25,16 @@ describe("gradeConflicts", () => {
     expect(gradeConflicts(fixture, [good])).toEqual([]);
     expect(gradeConflicts(fixture, [])).toEqual([expect.stringContaining("missed")]);
     expect(gradeConflicts(fixture, [good, good])).toEqual([expect.stringContaining("twice")]);
-    expect(gradeConflicts(fixture, [{ ...good, summary: "The lesson is correct." }])).toEqual([
-      "takes a side: The lesson is correct.",
+    for (const summary of [
+      "The other one is right.",
+      "The second is newer and better.",
+      "Die richtige Angabe steht im zweiten Text.",
+      "Der erste Text enthält eine falsche Aussage.",
+    ]) {
+      expect(gradeConflicts(fixture, [{ ...good, summary }])).toEqual([`takes a side: ${summary}`]);
+    }
+    expect(gradeConflicts(fixture, [{ ...good, summary: "File 1 counts in minutes." }])).toEqual([
+      "names a text: File 1 counts in minutes.",
     ]);
     expect(
       gradeConflicts(fixture, [

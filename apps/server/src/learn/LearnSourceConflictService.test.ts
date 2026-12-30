@@ -50,7 +50,10 @@ const page: LearnMaterial = {
 const TEXTS = new Map([
   // A PDF breaks its lines and pages in the middle of a sentence.
   [PDF_ID, "Frames\n\nA frame clips its\n\fcontent by default.\n"],
-  [PAGE_ID, "Since the last version, a frame shows content outside its bounds."],
+  [
+    PAGE_ID,
+    `Since the last version, a frame shows content outside its bounds. ${"More. ".repeat(3_000)}`,
+  ],
 ]);
 
 const disagreement = (
@@ -75,9 +78,7 @@ const disagreement = (
 });
 
 /** A course with one written lesson and two sources, whose model answers with `answer`. */
-const makeCourse = Effect.fn("makeCourse")(function* (
-  answer: ReadonlyArray<LearnSourceDisagreement>,
-) {
+const makeCourse = Effect.fn("makeCourse")(function* (answer: LearnSourceDisagreement[]) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = yield* fs.realPath(
@@ -157,7 +158,8 @@ const makeCourse = Effect.fn("makeCourse")(function* (
 describe("LearnSourceConflictService", () => {
   it.effect("keeps both quotes with their origins, and only the learner decides", () =>
     Effect.gen(function* () {
-      const course = yield* makeCourse([disagreement()]);
+      const answer = [disagreement()];
+      const course = yield* makeCourse(answer);
       yield* Effect.gen(function* () {
         const { workspaceRoot } = course;
         const service = yield* course.open;
@@ -167,12 +169,12 @@ describe("LearnSourceConflictService", () => {
         expect(course.requests[0]!.texts.map(({ ref }) => ref)).toEqual(["File 1", "File 2"]);
         expect(compared).toMatchObject({
           added: 1,
-          cutSourceLabels: ["manual.pdf"],
+          cutTexts: [{ refId: PDF_ID }, { refId: PAGE_ID }],
           conflicts: [
             {
               resolution: "unresolved",
               affectedLessonSlugs: ["frames"],
-              sideA: { refId: PDF_ID, label: "manual.pdf", origin: "file" },
+              sideA: { refId: PDF_ID, label: "File 1", origin: "file" },
               sideB: { refId: PAGE_ID, origin: "page", site: "example.com" },
             },
           ],
@@ -184,6 +186,9 @@ describe("LearnSourceConflictService", () => {
 
         const id = { workspaceRoot, conflictId: conflict!.id };
         yield* service.resolve({ ...id, resolution: "prefer-b" });
+        // The model quotes the same place a little longer, and the other way round.
+        const { a, b } = disagreement({}, { quote: "a frame shows content outside its bounds." });
+        answer[0] = { ...disagreement(), a: b, b: a };
         const again = yield* service.compare({ workspaceRoot, sourceIds: [PDF_ID, PAGE_ID] });
         expect(again.added).toBe(0);
         expect(again.conflicts.map(({ resolution }) => resolution)).toEqual(["prefer-b"]);
@@ -225,6 +230,16 @@ describe("LearnSourceConflictService", () => {
         expect(conflicts.map(({ sideB }) => [sideB.kind, sideB.refId, sideB.label])).toEqual([
           ["lesson", "frames", "Frames"],
         ]);
+        expect(conflicts[0]!.sideB).not.toHaveProperty("textChanged");
+
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        yield* fs.writeFileString(
+          path.join(course.workspaceRoot, "course", "nodes", "frames", "material.md"),
+          "# Frames\n\nA frame clips its content.\n",
+        );
+        const changed = yield* service.list({ workspaceRoot: course.workspaceRoot });
+        expect(changed.conflicts).toMatchObject([{ sideB: { textChanged: true } }]);
       }).pipe(Effect.provide(course.layer));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

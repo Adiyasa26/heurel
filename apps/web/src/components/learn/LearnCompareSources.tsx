@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
+import { conflictSideName } from "./learnSourceConflict.logic";
 import type { SourceConflicts } from "./useLearnSourceConflicts";
 
 export const COMPARED_SOURCE_LIMIT = 4;
@@ -57,19 +58,24 @@ export function LearnCompareSources({
             </p>
           ) : (
             <p role="status">
-              {comparison.result.added === 0 ? (
+              {comparison.result.nothingToCompare ? (
+                <T>None of your lessons is open yet, so there was nothing to compare with.</T>
+              ) : comparison.result.added === 0 ? (
                 <T>No new disagreements found.</T>
               ) : (
                 gt`New disagreements found: ${{ count: comparison.result.added }}`
               )}
             </p>
           )}
-          {comparison.kind === "compared" &&
-            comparison.result.cutSourceLabels.map((name) => (
-              <p key={name} className="text-muted-foreground">
-                {gt`${{ name }} was shortened when you added it, so only its beginning was compared.`}
-              </p>
-            ))}
+          {comparison.kind === "compared" && comparison.result.cutTexts.length > 0 && (
+            <p className="text-muted-foreground">
+              {gt`Too long, so only the beginning was compared: ${{
+                names: comparison.result.cutTexts
+                  .map((text) => conflictSideName(text, materials))
+                  .join(", "),
+              }}`}
+            </p>
+          )}
           <Button size="xs" variant="ghost-muted" onClick={conflicts.dismissComparison}>
             <T>Dismiss</T>
           </Button>

@@ -3,7 +3,6 @@ import type {
   LearnCompareCourseSourcesResult,
   LearnConflictResolution,
   LearnListSourceConflictsResult,
-  LearnMaterial,
   LearnSourceConflict,
 } from "@heurel/contracts/learn";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -28,9 +27,7 @@ export interface SourceConflictsBridge {
     resolution: LearnConflictResolution,
   ) => Promise<LearnCallResult<LearnSourceConflict>>;
   readonly openLesson: (nodeSlug: string) => void;
-  readonly askTutor:
-    | ((conflict: LearnSourceConflict, materials: ReadonlyArray<LearnMaterial>) => void)
-    | undefined;
+  readonly askTutor: ((conflict: LearnSourceConflict) => void) | undefined;
 }
 
 export type ConflictComparison =
@@ -49,13 +46,16 @@ export function useLearnSourceConflicts(
   bridge: SourceConflictsBridge | undefined,
   /** Changes when a source or lesson may have gone away. */
   revision: string,
+  /** Changes each time the course was read, so when a lesson may say something else. */
+  textRevision: string | undefined,
 ) {
   const courseKey = bridge?.courseKey;
   const [state, setState] = useState<CourseConflicts>();
   const [reviewing, setReviewing] = useState<string>();
-  const shownKey = useRef(courseKey);
-  /** Goes up with each newer list, so an older answer cannot replace it. */
-  const version = useRef(0);
+  /** Goes up with each newer list of a course, so an older answer cannot replace it. */
+  const versions = useRef(new Map<string, number>());
+  const countVersion = (key: string) =>
+    versions.current.set(key, (versions.current.get(key) ?? 0) + 1);
   const current = state !== undefined && state.courseKey === courseKey ? state : undefined;
   const conflicts = current?.conflicts ?? [];
 
@@ -67,22 +67,26 @@ export function useLearnSourceConflicts(
       courseKey: key,
     }));
 
-  const readKey = courseKey && JSON.stringify([courseKey, revision]);
+  const readKey =
+    courseKey && JSON.stringify([courseKey, revision, conflicts.length > 0 && textRevision]);
   const lastRead = useRef(readKey);
   const read = useEffectEvent(async (wanted: string) => {
     if (bridge === undefined) return;
-    const startedAt = version.current;
+    const startedAt = versions.current.get(bridge.courseKey);
     const response = await bridge.list();
-    if (response.ok && lastRead.current === wanted && version.current === startedAt) {
+    if (
+      response.ok &&
+      lastRead.current === wanted &&
+      versions.current.get(bridge.courseKey) === startedAt
+    ) {
       update(bridge.courseKey, { conflicts: response.data.conflicts });
     }
   });
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- reads the server's list for the open course, and again when its texts change
   useEffect(() => {
-    shownKey.current = courseKey;
     lastRead.current = readKey;
     if (readKey !== undefined) void read(readKey);
-  }, [courseKey, readKey]);
+  }, [readKey]);
 
   if (bridge === undefined) return undefined;
   return {
@@ -96,17 +100,16 @@ export function useLearnSourceConflicts(
       const stop = new AbortController();
       update(key, { comparison: { kind: "comparing", stop } });
       const response = await bridge.compare(input, stop.signal);
-      if (stop.signal.aborted || shownKey.current !== key) return;
-      version.current += 1;
-      update(
-        key,
-        response.ok
-          ? {
-              conflicts: response.data.conflicts,
-              comparison: { kind: "compared", result: response.data },
-            }
-          : { comparison: { kind: "failed", error: response.message } },
-      );
+      if (stop.signal.aborted) return;
+      countVersion(key);
+      const ended: Partial<CourseConflicts> = response.ok
+        ? {
+            conflicts: response.data.conflicts,
+            comparison: { kind: "compared", result: response.data },
+          }
+        : { comparison: { kind: "failed", error: response.message } };
+      // Another course can be open by now, and this one reads its list again when it returns.
+      setState((known) => (known?.courseKey === key ? { ...known, ...ended } : known));
     },
     stop: () => {
       if (current?.comparison?.kind === "comparing") current.comparison.stop.abort();
@@ -117,7 +120,7 @@ export function useLearnSourceConflicts(
       const key = bridge.courseKey;
       const response = await bridge.resolve(conflictId, resolution);
       if (!response.ok) return response.message;
-      version.current += 1;
+      countVersion(key);
       setState((known) =>
         known?.courseKey === key
           ? {

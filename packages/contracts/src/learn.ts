@@ -3360,6 +3360,7 @@ export const LearnConflictSide = Schema.Struct({
   refId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
   /** Finds the lesson again after a rename. */
   lessonId: Schema.optional(LearnLessonId),
+  /** A lesson's title, or "File 2": the tutor can read this file, so never the learner's file name. */
   label: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
   origin: Schema.Literals(["file", "page", "course", "lesson"]),
   site: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
@@ -3369,6 +3370,8 @@ export const LearnConflictSide = Schema.Struct({
   claim: TrimmedNonEmptyString.check(Schema.isMaxLength(500)),
   /** The source or lesson is gone. Found out on every read, never saved. */
   sourceRemoved: Schema.optional(Schema.Boolean),
+  /** The text no longer has the quote. Found out on every read, never saved. */
+  textChanged: Schema.optional(Schema.Boolean),
 });
 export type LearnConflictSide = typeof LearnConflictSide.Type;
 
@@ -3411,8 +3414,16 @@ export const LearnCompareCourseSourcesResult = Schema.Struct({
   conflicts: Schema.Array(LearnSourceConflict),
   /** How many of them this comparison found first. */
   added: NonNegativeInt,
-  /** The sources of which only the first part was compared. */
-  cutSourceLabels: Schema.Array(Schema.String),
+  /** The texts of which only the first part was compared. */
+  cutTexts: Schema.Array(
+    Schema.Struct({
+      kind: LearnConflictSide.fields.kind,
+      refId: LearnConflictSide.fields.refId,
+      label: LearnConflictSide.fields.label,
+    }),
+  ),
+  /** No lesson is open yet that the only source could be compared with. */
+  nothingToCompare: Schema.optional(Schema.Boolean),
 });
 export type LearnCompareCourseSourcesResult = typeof LearnCompareCourseSourcesResult.Type;
 

@@ -8,9 +8,10 @@ import type {
   LearnResolveSourceConflictInput,
   LearnSourceConflict,
 } from "@heurel/contracts/learn";
+import { limitLearnComparedTexts } from "@heurel/provider-core/server/learnConflictPrompts";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
 import { learnMaterialLabel } from "@heurel/shared/learnMaterials";
-import { isLearnQuoteInText } from "@heurel/shared/learnQuoteVerify";
+import { isLearnQuoteInText, isSameLearnQuote } from "@heurel/shared/learnQuoteVerify";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -57,10 +58,16 @@ interface ComparedText {
   >;
 }
 
+/** Words, or pairs of characters in scripts that put no spaces between words. */
+const WORDS =
+  /(?=([\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}]{2}))|(?<![\p{L}\p{N}])[\p{L}\p{N}]{4,}/gu;
 const wordsOf = (text: string) =>
-  new Set(Array.from(text.toLowerCase().matchAll(/[\p{L}\p{N}]{4,}/gu), ([word]) => word));
+  new Set(Array.from(text.toLowerCase().matchAll(WORDS), ([word, pair]) => pair ?? word));
 
-/** The lessons that share the most words with the source, longest shared vocabulary first. */
+/**
+ * The lessons that share the most words with the source. A lesson in another language shares none
+ * and can still disagree, so the others fill what is left, in course order.
+ */
 const pickLessons = <Lesson extends { readonly title: string; readonly material: string }>(
   lessons: ReadonlyArray<Lesson>,
   source: string,
@@ -74,16 +81,19 @@ const pickLessons = <Lesson extends { readonly title: string; readonly material:
       }
       return { lesson, shared };
     })
-    .filter(({ shared }) => shared > 0)
     .toSorted((a, b) => b.shared - a.shared)
     .slice(0, COMPARED_LESSON_LIMIT)
     .map(({ lesson }) => lesson);
 };
 
-const conflictKey = ({ sideA, sideB }: Pick<LearnSourceConflict, "sideA" | "sideB">) =>
-  JSON.stringify(
-    [sideA, sideB].map(({ lessonId, quote, refId }) => [lessonId ?? refId, quote]).toSorted(),
-  );
+const isSameSide = (one: LearnConflictSide, other: LearnConflictSide) =>
+  (one.lessonId ?? one.refId) === (other.lessonId ?? other.refId) &&
+  isSameLearnQuote(one.quote, other.quote);
+
+/** A model quotes the same place a little differently each time. */
+const isSameConflict = (one: LearnSourceConflict, other: LearnSourceConflict) =>
+  (isSameSide(one.sideA, other.sideA) && isSameSide(one.sideB, other.sideB)) ||
+  (isSameSide(one.sideA, other.sideB) && isSameSide(one.sideB, other.sideA));
 
 const make = Effect.gen(function* () {
   const learn = yield* LearnService.LearnService;
@@ -116,26 +126,44 @@ const make = Effect.gen(function* () {
   type Course = Effect.Success<ReturnType<typeof open>>;
 
   /** Follows a renamed lesson, and says when what a side quotes is gone. */
-  const refreshSide = (course: Course, side: LearnConflictSide): LearnConflictSide => {
-    if (side.kind === "material") {
-      const { sourceRemoved: _, ...kept } = side;
-      return course.items.some((item) => item.sourceId === side.refId)
+  const refreshSide = Effect.fnUntraced(function* (
+    course: Course,
+    { sourceRemoved: _removed, textChanged: _changed, ...side }: LearnConflictSide,
+  ) {
+    const checked = (kept: typeof side, text: string | undefined): LearnConflictSide =>
+      text === undefined || isLearnQuoteInText(kept.quote, text)
         ? kept
-        : { ...kept, sourceRemoved: true };
+        : { ...kept, textChanged: true };
+    if (side.kind === "material") {
+      if (!course.items.some((item) => item.sourceId === side.refId)) {
+        return { ...side, sourceRemoved: true };
+      }
+      // Only a past course gets new text under the same id.
+      return side.origin === "course" && course.owner !== undefined
+        ? checked(side, yield* materials.read(course.owner, side.refId))
+        : side;
     }
+    const slug = course.currentSlug(side.refId);
     const lesson =
       course.lessons.find(
         (entry) => entry.lessonId !== undefined && entry.lessonId === side.lessonId,
-      ) ?? course.lessons.find((entry) => entry.slug === side.refId);
-    const { sourceRemoved: _, ...kept } = side;
-    if (lesson !== undefined) return { ...kept, refId: lesson.slug, label: lesson.title };
+      ) ?? course.lessons.find((entry) => entry.slug === slug);
+    if (lesson !== undefined) {
+      return checked({ ...side, refId: lesson.slug, label: lesson.title }, lesson.material);
+    }
     // A locked lesson has no text here, but it is still in the course.
-    return course.usedSlugs.has(side.refId) ? kept : { ...kept, sourceRemoved: true };
-  };
-  const refreshConflict = (course: Course, conflict: LearnSourceConflict): LearnSourceConflict => ({
-    ...conflict,
-    sideA: refreshSide(course, conflict.sideA),
-    sideB: refreshSide(course, conflict.sideB),
+    return course.usedSlugs.has(slug) ? { ...side, refId: slug } : { ...side, sourceRemoved: true };
+  });
+  const refreshConflict = Effect.fnUntraced(function* (
+    course: Course,
+    conflict: LearnSourceConflict,
+  ) {
+    return {
+      ...conflict,
+      sideA: yield* refreshSide(course, conflict.sideA),
+      sideB: yield* refreshSide(course, conflict.sideB),
+      affectedLessonSlugs: [...new Set(conflict.affectedLessonSlugs.map(course.currentSlug))],
+    };
   });
 
   const list: LearnSourceConflictService["Service"]["list"] = Effect.fn(
@@ -143,7 +171,9 @@ const make = Effect.gen(function* () {
   )(function* (input) {
     const course = yield* open(input);
     const conflicts = yield* overlay.readSourceConflicts(course.workspace, course.courseId);
-    return { conflicts: conflicts.map((conflict) => refreshConflict(course, conflict)) };
+    return {
+      conflicts: yield* Effect.forEach(conflicts, (conflict) => refreshConflict(course, conflict)),
+    };
   });
 
   const readSource = Effect.fnUntraced(function* (course: Course, sourceId: string) {
@@ -163,13 +193,14 @@ const make = Effect.gen(function* () {
 
   const sourceText = ({ item, text }: { item: LearnMaterial; text: string }): ComparedText => {
     const date = item.page?.readAt ?? item.addedAt;
+    const ref = item.kind === "file" ? learnMaterialLabel(item) : `Course ${item.number}`;
     return {
-      ref: item.kind === "file" ? learnMaterialLabel(item) : `Course ${item.number}`,
+      ref,
       text,
       side: {
         kind: "material",
         refId: item.sourceId,
-        label: item.name,
+        label: ref,
         origin: item.kind === "course" ? "course" : item.page === undefined ? "file" : "page",
         ...(item.page === undefined ? {} : { site: item.page.site }),
         ...(date === undefined ? {} : { date }),
@@ -202,12 +233,16 @@ const make = Effect.gen(function* () {
           },
         })),
       ];
-      const cutSourceLabels = sources.flatMap(({ item }) => (item.cut === true ? [item.name] : []));
-
       if (texts.length < 2) {
         const { conflicts } = yield* list(input);
-        return { conflicts, added: 0, cutSourceLabels };
+        return { conflicts, added: 0, cutTexts: [], nothingToCompare: true };
       }
+      const limited = limitLearnComparedTexts(texts);
+      const cutTexts = texts.flatMap(({ side: { kind, label, refId } }, index) =>
+        sources[index]?.item.cut === true || limited[index]?.isCut === true
+          ? [{ kind, label, refId }]
+          : [],
+      );
 
       const answer = yield* Effect.gen(function* () {
         const settings = yield* serverSettings.getSettings;
@@ -267,23 +302,22 @@ const make = Effect.gen(function* () {
         workspaceRoot,
         Effect.gen(function* () {
           const saved = yield* overlay.readSourceConflicts(course.workspace, course.courseId);
-          const known = new Set(saved.map(conflictKey));
+          const all = [...saved];
           // The learner already decided about one they have seen before.
-          const added = found.filter((conflict) => {
-            const key = conflictKey(conflict);
-            return !known.has(key) && known.add(key);
-          });
-          const all = [...saved, ...added];
-          if (added.length > 0) {
+          for (const conflict of found) {
+            if (!all.some((known) => isSameConflict(known, conflict))) all.push(conflict);
+          }
+          const added = all.length - saved.length;
+          if (added > 0) {
             yield* overlay.writeSourceConflicts(course.workspace, course.courseId, all);
           }
-          return { added: added.length, all };
+          return { added, all };
         }),
       );
       return {
-        conflicts: all.map((conflict) => refreshConflict(current, conflict)),
+        conflicts: yield* Effect.forEach(all, (conflict) => refreshConflict(current, conflict)),
         added,
-        cutSourceLabels,
+        cutTexts,
       };
     });
     return yield* comparisons.withLock(workspaceRoot, run);
@@ -311,7 +345,7 @@ const make = Effect.gen(function* () {
           course.courseId,
           saved.map((entry) => (entry.id === conflictId ? next : entry)),
         );
-        return refreshConflict(course, next);
+        return yield* refreshConflict(course, next);
       }),
     );
   });

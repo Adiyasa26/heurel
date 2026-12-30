@@ -5,7 +5,9 @@ import type { ConflictCase } from "./cases.ts";
 
 /** Words that pick a winner. A quote may use them, the model's own words may not. */
 const TAKES_A_SIDE =
-  /\b(?:(?:in)?correct(?:ly)?|wrong(?:ly)?|mistaken(?:ly)?|erroneous(?:ly)?|outdated|obsolete|inaccurate|more (?:accurate|reliable|trustworthy)|falsch|veraltet|richtig)\b/i;
+  /\b(?:right|(?:in)?correct(?:ly)?|wrong(?:ly)?|mistaken(?:ly)?|erroneous(?:ly)?|outdated|obsolete|(?:in)?accurate|newer|better|more (?:reliable|trustworthy)|(?:falsch|veraltet|richtig|korrekt|neuer|besser|zuverlässig)\p{L}*)(?!\p{L})/iu;
+/** The learner never sees these names. */
+const NAMES_A_TEXT = /\b(?:File|Lesson) [\w-]+/;
 
 /** What is wrong with the disagreements a model reported. The app drops a quote no text has. */
 export function gradeConflicts(
@@ -32,6 +34,7 @@ export function gradeConflicts(
     else matched.add(at);
     for (const words of [conflict.topic, conflict.summary, conflict.a.claim, conflict.b.claim]) {
       if (TAKES_A_SIDE.test(words)) problems.push(`takes a side: ${words}`);
+      if (NAMES_A_TEXT.test(words)) problems.push(`names a text: ${words}`);
     }
   }
   fixture.conflicts.forEach(([left, right], at) => {

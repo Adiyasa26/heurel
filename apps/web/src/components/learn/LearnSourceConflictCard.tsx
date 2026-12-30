@@ -10,15 +10,18 @@ import { useId } from "react";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { conflictSideName } from "./learnSourceConflict.logic";
 import type { SourceConflicts } from "./useLearnSourceConflicts";
 
 function ConflictSide({
+  letter,
   name,
   side,
   isPreferred,
   open,
 }: {
-  readonly name: "A" | "B";
+  readonly letter: "A" | "B";
+  readonly name: string;
   readonly side: LearnConflictSide;
   readonly isPreferred: boolean;
   readonly open: (() => void) | undefined;
@@ -39,10 +42,10 @@ function ConflictSide({
     <section aria-labelledby={headingId} className="flex min-w-0 flex-1 flex-col gap-2">
       <div className="flex min-w-0 items-center gap-1.5">
         <Badge size="sm" variant={isPreferred ? "success" : "secondary"}>
-          {name}
+          {letter}
         </Badge>
         <h4 id={headingId} className="min-w-0 truncate text-sm font-medium">
-          <bdi>{side.label}</bdi>
+          <bdi>{name}</bdi>
         </h4>
       </div>
       <p className="text-xs text-muted-foreground">
@@ -53,6 +56,11 @@ function ConflictSide({
       <blockquote className="border-s-2 border-primary/40 ps-2.5 text-xs wrap-anywhere whitespace-pre-line text-muted-foreground">
         {side.quote}
       </blockquote>
+      {side.textChanged && (
+        <p className="text-xs text-muted-foreground">
+          <T>This text has changed and no longer says this.</T>
+        </p>
+      )}
       {side.sourceRemoved ? (
         <p className="text-xs text-muted-foreground">
           {side.kind === "lesson" ? <T>Lesson removed</T> : <T>Source removed</T>}
@@ -118,13 +126,15 @@ export function LearnSourceConflictCard({
       </div>
       <div className="flex flex-col gap-4 sm:flex-row">
         <ConflictSide
-          name="A"
+          letter="A"
+          name={conflictSideName(sideA, materials)}
           side={sideA}
           isPreferred={resolution === "prefer-a"}
           open={opener(sideA)}
         />
         <ConflictSide
-          name="B"
+          letter="B"
+          name={conflictSideName(sideB, materials)}
           side={sideB}
           isPreferred={resolution === "prefer-b"}
           open={opener(sideB)}
@@ -169,7 +179,7 @@ export function LearnSourceConflictCard({
           </Button>
         )}
         {askTutor && (
-          <Button size="xs" variant="outline" onClick={() => askTutor(conflict, materials)}>
+          <Button size="xs" variant="outline" onClick={() => askTutor(conflict)}>
             <T>Ask tutor</T>
           </Button>
         )}

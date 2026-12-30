@@ -1524,9 +1524,9 @@ export function LearnWorkspaceView({
             }),
           openLesson: (slug) => selectNode(slug, "lesson"),
           askTutor: tutorEnabled
-            ? (conflict, items) =>
+            ? (conflict) =>
                 askTutor({
-                  prompt: buildConflictTutorPrompt(conflict, items),
+                  prompt: buildConflictTutorPrompt(conflict),
                   titleSeed: conflict.topic,
                 })
             : undefined,
@@ -1536,6 +1536,7 @@ export function LearnWorkspaceView({
       materials.list?.materials.map(({ sourceId }) => sourceId),
       tree?.nodes.map(({ slug, title }) => [slug, title]),
     ]),
+    tree?.updatedAt,
   );
   const lessonConflicts =
     nodeDoc === null

@@ -899,7 +899,11 @@ describe("course material", () => {
       updatedAt: tree.updatedAt,
     } as const satisfies LearnSourceConflict;
     const compare = vi.fn<SourceConflictsBridge["compare"]>(async () =>
-      ok({ conflicts: [conflict], added: 1, cutSourceLabels: [second.name] }),
+      ok({
+        conflicts: [conflict],
+        added: 1,
+        cutTexts: [{ kind: "material" as const, refId: second.sourceId, label: "File 2" }],
+      }),
     );
     const resolve = vi.fn<SourceConflictsBridge["resolve"]>(async (_id, resolution) =>
       ok({ ...conflict, resolution }),
@@ -921,6 +925,7 @@ describe("course material", () => {
           askTutor,
         },
         "",
+        undefined,
       );
       return (
         <div className="w-80">
@@ -944,7 +949,7 @@ describe("course material", () => {
       sourceIds: [first.sourceId, second.sourceId],
       includeLessons: false,
     });
-    await expect.element(page.getByText(/Lenses was shortened/)).toBeVisible();
+    await expect.element(page.getByText(/only the beginning was compared: Lenses/)).toBeVisible();
 
     await userEvent.click(button("Review"));
     await expect.element(page.getByText(conflict.sideA.quote)).toBeVisible();

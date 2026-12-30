@@ -73,17 +73,37 @@ export const normalizeLearnSourceComparison = (
     .slice(0, LEARN_CONFLICT_LIMIT),
 });
 
+/** Shares the room for all the texts: what a short text leaves over goes to the longer ones. */
+export function limitLearnComparedTexts(
+  texts: LearnSourceComparisonInput["texts"],
+): ReadonlyArray<{ readonly text: string; readonly isCut: boolean }> {
+  let room = LEARN_COMPARED_TEXT_MAX_CHARS;
+  const limits = new Map<number, number>();
+  const shortestFirst = texts
+    .map(({ text }, index) => ({ index, length: text.trim().length }))
+    .toSorted((a, b) => a.length - b.length);
+  shortestFirst.forEach(({ index, length }, at) => {
+    const limit = Math.min(length, Math.floor(room / (texts.length - at)));
+    limits.set(index, limit);
+    room -= limit;
+  });
+  return texts.map(({ text }, index) => {
+    const limit = limits.get(index) ?? 0;
+    return { text: limitSection(text.trim(), limit), isCut: text.trim().length > limit };
+  });
+}
+
 export function buildLearnSourceComparisonPrompt(
   input: Pick<LearnSourceComparisonInput, "texts" | "lessonSlugs">,
 ): {
   readonly prompt: string;
   readonly outputSchema: typeof LearnSourceComparisonRawOutput;
 } {
-  const share = Math.floor(LEARN_COMPARED_TEXT_MAX_CHARS / Math.max(1, input.texts.length));
-  const texts = input.texts.map(({ ref, text }) =>
+  const limited = limitLearnComparedTexts(input.texts);
+  const texts = input.texts.map(({ ref }, index) =>
     [
       `<compared_text name="${ref}">`,
-      escapeSourceTags(limitSection(text.trim(), share)),
+      escapeSourceTags(limited[index]?.text ?? ""),
       "</compared_text>",
     ].join("\n"),
   );
@@ -107,6 +127,7 @@ export function buildLearnSourceComparisonPrompt(
     "- a, b: the two sides, from two different texts. text is the name of the compared text.",
     "- quote: 20 to 400 characters copied character for character from that text, one unbroken passage. No ellipsis, no corrections. Leave the conflict out if you cannot quote both sides.",
     "- claim: one short sentence that says what that text claims.",
+    '- The learner does not see the names of the compared texts. In topic, summary and claim, write "one text" and "the other", never a name such as "File 1".',
     `- lessons: which of these lessons the topic belongs to, or an empty list: ${input.lessonSlugs.join(", ") || "(none)"}.`,
     "- Write topic, summary and claim in the language of the texts. Never translate a quote.",
     "",
