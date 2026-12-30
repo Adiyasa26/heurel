@@ -1424,8 +1424,8 @@ export function LearnWorkspaceView({
           canResolve: permissions.canResolvePatch,
           lessonTitle: (nodeSlug) =>
             tree.nodes.find((node) => node.slug === nodeSlug)?.title ?? nodeSlug,
-          suggest: (sourceId, signal) =>
-            client.suggestChangesFromSource(
+          suggest: async (sourceId, signal) => {
+            const result = await client.suggestChangesFromSource(
               {
                 workspaceRoot,
                 courseId: tree.courseId,
@@ -1435,7 +1435,19 @@ export function LearnWorkspaceView({
                   : {}),
               },
               signal,
-            ),
+            );
+            // The learner can have opened another lesson of this course by now.
+            const shown = activeSlugRef.current;
+            if (result.ok && shown !== null && isCurrentCourse()) {
+              const reread = await client.readNode({
+                workspaceRoot,
+                courseId: tree.courseId,
+                nodeSlug: shown,
+              });
+              if (reread.ok && isCurrentCourse()) cacheNodeDoc(reread.data);
+            }
+            return result;
+          },
           resolve: (patchId, action) =>
             client.resolvePatch({ workspaceRoot, courseId: tree.courseId, patchId, action }),
           settle: async () => {

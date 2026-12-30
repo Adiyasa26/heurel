@@ -373,6 +373,8 @@ export const make = Effect.gen(function* () {
           null,
           (service, modelSelection) =>
             service.proposeLearnSourcePatches({ ...input, modelSelection }),
+          // The learner agreed to send their file to the model they were shown.
+          false,
         );
       },
     ),

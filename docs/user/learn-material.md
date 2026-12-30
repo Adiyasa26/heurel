@@ -63,7 +63,7 @@ Open the course details and find **Your material** to add, replace, or remove it
 
 ### Review suggested changes
 
-Heurel sends the source and parts of your lessons to your AI provider, and shows up to 8 suggestions. From a long source, only the first part is read. Nothing changes until you accept it, and suggestions never add a command or touch your progress.
+Heurel sends the source and parts of your lessons to your AI provider, and shows up to 8 suggestions. From a long source, only the first part is read, and lessons that are still locked are left out. Nothing changes until you accept it, and suggestions never add a command or touch your progress.
 
 Accept or discard each change, or all of them at once. Suggestions you leave open wait in their lessons. An accepted change names its source in the lesson, and **Revert** there takes it out again. If you remove the source later, the changes you accepted stay.
 

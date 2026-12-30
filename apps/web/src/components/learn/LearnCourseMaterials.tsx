@@ -203,7 +203,6 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
     const stop = new AbortController();
     void change(sourceId, { kind: "suggesting", stop }, async () => {
       const response = await sourceReview.suggest(sourceId, stop.signal);
-      await sourceReview.settle();
       if (response.ok) {
         if (!stop.signal.aborted && response.data.proposedPatches.length) setReviewing(sourceId);
         return { kind: "suggested", result: response.data, decided: new Map() };

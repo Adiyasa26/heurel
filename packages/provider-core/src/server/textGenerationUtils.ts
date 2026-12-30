@@ -27,12 +27,15 @@ export function toJsonSchemaObject(schema: Schema.Top): unknown {
   return document.schema;
 }
 
-export function limitSection(value: string, maxChars: number): string {
+/** Half an emoji serializes to a lone surrogate escape, which provider JSON parsers reject. */
+export function sliceText(value: string, maxChars: number): string {
   if (value.length <= maxChars) return value;
-  // Half an emoji serializes to a lone surrogate escape, which provider JSON parsers reject.
   const last = value.charCodeAt(maxChars - 1);
-  const truncated = value.slice(0, last >= 0xd800 && last <= 0xdbff ? maxChars - 1 : maxChars);
-  return `${truncated}\n\n[truncated]`;
+  return value.slice(0, Math.max(0, last >= 0xd800 && last <= 0xdbff ? maxChars - 1 : maxChars));
+}
+
+export function limitSection(value: string, maxChars: number): string {
+  return value.length <= maxChars ? value : `${sliceText(value, maxChars)}\n\n[truncated]`;
 }
 
 export function sanitizeCommitSubject(raw: string): string {

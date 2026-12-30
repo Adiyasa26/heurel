@@ -226,6 +226,8 @@ type PatchOp<Op extends LearnPatchOp["op"]> = Extract<LearnPatchOp, { readonly o
 /** A proposal made from an untrusted source: prose only, so it can never bring a command. */
 export interface LearnSourcePatch {
   readonly nodeSlug: string;
+  /** The lesson that had this slug when the source was read. */
+  readonly lessonId: string | undefined;
   readonly op:
     | PatchOp<"insert">
     | PatchOp<"rewrite">
@@ -292,7 +294,10 @@ export class LearnService extends Context.Service<
       readonly sourceId: LearnMaterialId;
       readonly patches: ReadonlyArray<LearnSourcePatch>;
     }) => Effect.Effect<ReadonlyArray<LearnPatchRecord>, LearnError>;
-    /** The written lessons as the learner sees them, with accepted patches, and every used slug. */
+    /**
+     * The written lessons as the learner sees them, with accepted patches, and every used slug.
+     * Locked lessons are left out: their text is not shown yet.
+     */
     readonly readLessonTexts: (input: {
       readonly workspaceRoot: string;
       readonly courseId?: string | undefined;
@@ -2748,8 +2753,8 @@ const make = Effect.gen(function* () {
     return {
       workspaceRoot: state.workspace.root,
       courseId: state.courseId,
-      lessons: state.nodes.flatMap(({ projection, slug, title }) =>
-        projection.material.trim() === ""
+      lessons: state.nodes.flatMap(({ projection, slug, status, title }) =>
+        status === "locked" || projection.material.trim() === ""
           ? []
           : [
               {
@@ -2771,9 +2776,10 @@ const make = Effect.gen(function* () {
     const taken = usedSlugs(state);
     const createdAt = yield* now;
     const records: LearnPatchRecord[] = [];
-    for (const { anchor, nodeSlug, op, summary } of patches) {
+    for (const { anchor, lessonId, nodeSlug, op, summary } of patches) {
       const node = state.bySlug.get(nodeSlug);
       if (node === undefined || node.projection.material.trim() === "") continue;
+      if (node.status === "locked" || state.results.lessonIds.get(nodeSlug) !== lessonId) continue;
       if (op.op === "split") {
         if (taken.has(op.childSlug)) continue;
         taken.add(op.childSlug);

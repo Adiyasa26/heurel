@@ -901,7 +901,7 @@ describe("course material", () => {
     await using _screen = await render(<client.Course />);
     const addPage = async () => {
       await userEvent.click(button("Add"));
-      await userEvent.click(menu("Web page…"));
+      await userEvent.click(menu("Web page..."));
       await userEvent.fill(page.getByRole("textbox"), "https://photos.test/lenses");
       await userEvent.click(button("Add page"));
     };
@@ -928,11 +928,12 @@ describe("course material", () => {
     await ask();
     const dialog = page.getByRole("dialog", { name: "Suggested changes" });
     // Long text shows whole: the learner decides here, away from the lesson.
-    await expect.element(dialog.getByText("Line 12")).toBeInTheDocument();
+    await expect.element(dialog.getByText(/Line 12$/)).toBeInTheDocument();
     await userEvent.click(dialog.getByRole("button", { name: "Accept", exact: true }).first());
     await userEvent.click(dialog.getByRole("button", { name: "Revert", exact: true }));
     await userEvent.click(dialog.getByRole("button", { name: "Discard", exact: true }));
-    await expect.element(dialog.getByText("Discarded").nth(1)).toBeVisible();
+    await expect.element(dialog.getByText("Reverted")).toBeVisible();
+    await expect.element(dialog.getByText("Discarded")).toBeVisible();
     expect(resolve.mock.calls).toEqual([
       ["one", "accept"],
       ["one", "revert"],

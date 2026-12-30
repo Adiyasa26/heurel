@@ -38,7 +38,14 @@ export type MaterialWork =
     }
   | { kind: "removed"; page: boolean };
 
-export type SourceChangeDecision = "accepted" | "discarded";
+/** `unplaced`: accepted, but an earlier change took its place in the lesson away. */
+export type SourceChangeDecision =
+  | "accepted"
+  | "discarded"
+  | "reverted"
+  | "unplaced"
+  /** In the lesson itself or in another window. */
+  | "decided-elsewhere";
 export type SourceChangeAction = "accept" | "discard" | "revert";
 
 // A replacement belongs to the old row. Each addition gets a separate key until it is saved.

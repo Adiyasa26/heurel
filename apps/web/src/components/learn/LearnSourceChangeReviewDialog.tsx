@@ -4,7 +4,7 @@ import type {
 } from "@heurel/contracts/learn";
 import { T, useGT } from "gt-react";
 import { CheckIcon, Trash2Icon, Undo2Icon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -42,6 +42,7 @@ export function LearnSourceChangeReviewDialog({
   const gt = useGT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const panel = useRef<HTMLDivElement>(null);
   const patches = result.proposedPatches;
   const open = patches.filter((patch) => !decided.has(patch.id));
   const lessons = [...new Set(patches.map((patch) => patch.nodeSlug))];
@@ -53,13 +54,31 @@ export function LearnSourceChangeReviewDialog({
     const next = new Map(decided);
     for (const patch of targets) {
       const response = await bridge.resolve(patch.id, action);
-      if (!response.ok) {
+      if (response.ok) {
+        const isUnplaced = response.data.orphanedPatches.some(({ id }) => id === patch.id);
+        next.set(
+          patch.id,
+          action === "discard"
+            ? "discarded"
+            : action === "revert"
+              ? "reverted"
+              : isUnplaced
+                ? "unplaced"
+                : "accepted",
+        );
+      } else if (response.code === "conflict" && response.saveProblem === undefined) {
+        next.set(patch.id, "decided-elsewhere");
+      } else {
         setError(response.message);
         break;
       }
-      next.set(patch.id, action === "accept" ? "accepted" : "discarded");
       onDecided(new Map(next));
     }
+    // The buttons that were used are gone, so the focus goes on to what is left to decide.
+    const following = patches.find((patch) => !next.has(patch.id)) ?? targets[0];
+    panel.current
+      ?.querySelector<HTMLElement>(`[data-learn-source-change-id="${CSS.escape(following!.id)}"]`)
+      ?.focus();
     await bridge.settle();
     setBusy(false);
   };
@@ -80,7 +99,10 @@ export function LearnSourceChangeReviewDialog({
             {gt`From ${{ source }}. Nothing changes until you accept it.`}
           </DialogDescription>
         </DialogHeader>
-        <DialogPanel>
+        <DialogPanel ref={panel}>
+          <p role="status" className="sr-only">
+            {decided.size > 0 ? gt`Changes to review: ${{ count: open.length }}` : null}
+          </p>
           {result.summary && <p className="text-sm">{result.summary}</p>}
           {lessons.map((slug) => (
             <section key={slug} className="flex flex-col gap-2">
@@ -92,7 +114,9 @@ export function LearnSourceChangeReviewDialog({
                   <article
                     key={patch.id}
                     data-learn-source-change-id={patch.id}
-                    className="rounded-lg border border-border/80 bg-card/60 p-3"
+                    tabIndex={-1}
+                    aria-label={patch.summary}
+                    className="rounded-lg border border-border/80 bg-card/60 p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
@@ -137,11 +161,27 @@ export function LearnSourceChangeReviewDialog({
                           </>
                         ) : (
                           <Badge size="sm" variant="outline">
-                            <T>Discarded</T>
+                            {decision === "discarded" ? (
+                              <T>Discarded</T>
+                            ) : decision === "reverted" ? (
+                              <T>Reverted</T>
+                            ) : decision === "unplaced" ? (
+                              <T>Couldn't be placed</T>
+                            ) : (
+                              <T>Already decided</T>
+                            )}
                           </Badge>
                         )}
                       </div>
                     </div>
+                    {decision === "unplaced" && (
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        <T>
+                          Another change took its place in the text. You can attach it again in the
+                          lesson.
+                        </T>
+                      </p>
+                    )}
                     {patch.anchor?.text && patch.op.op !== "rewrite" ? (
                       <blockquote className="mt-2 border-l-2 border-primary/40 pl-2 text-xs whitespace-pre-wrap text-muted-foreground">
                         {patch.anchor.text}

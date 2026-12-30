@@ -5,6 +5,7 @@ import {
   type LearnSuggestChangesFromSourceResult,
 } from "@heurel/contracts/learn";
 import type { LearnSourceSuggestion } from "@heurel/provider-core/server/textGeneration";
+import { sliceText } from "@heurel/provider-core/server/textGenerationUtils";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
 import { resolveLearnSelectionAnchor, slugifyLearnName } from "@heurel/shared/learnTree";
 import * as Context from "effect/Context";
@@ -27,6 +28,7 @@ import * as LearnService from "./LearnService.ts";
 
 const SUGGEST_RESPONSE_TIMEOUT = "120 seconds" as const;
 const QUOTE_MIN_CHARS = 20;
+const QUOTE_MAX_CHARS = 600;
 const ANCHOR_CONTEXT_CHARS = 64;
 
 const isLearnSlug = Schema.is(LearnSlug);
@@ -45,7 +47,7 @@ export class LearnSourceReviewService extends Context.Service<
 /** The one place in the lesson with this text, or undefined when a model misquoted it. */
 const anchorQuote = (material: string, quoted: string): LearnSelectionAnchor | undefined => {
   const text = quoted.trim();
-  if (text.length < QUOTE_MIN_CHARS) return undefined;
+  if (text.length < QUOTE_MIN_CHARS || text.length > QUOTE_MAX_CHARS) return undefined;
   const range = resolveLearnSelectionAnchor(material, {
     text,
     start: 0,
@@ -64,21 +66,26 @@ const anchorQuote = (material: string, quoted: string): LearnSelectionAnchor | u
   };
 };
 
+/** Whether replacing the quote would take out most of a lesson, or a block that is not prose. */
+const isTooMuchToReplace = (material: string, { text }: LearnSelectionAnchor) =>
+  text.length * 2 > material.trim().length || /^(?:---|[ \t>]*(?:`{3}|~{3}))/m.test(text);
+
 /** Turns what a model answered into proposals that can only ever add or replace prose. */
 const toSourcePatches = (
   suggestions: ReadonlyArray<LearnSourceSuggestion>,
   { lessons, usedSlugs }: Pick<LearnService.LearnLessonTexts, "lessons" | "usedSlugs">,
 ): ReadonlyArray<LearnService.LearnSourcePatch> => {
-  const materials = new Map(lessons.map(({ material, slug }) => [slug, material]));
+  const bySlug = new Map(lessons.map((lesson) => [lesson.slug, lesson]));
   const taken = new Set(usedSlugs);
   return suggestions.flatMap((suggestion): ReadonlyArray<LearnService.LearnSourcePatch> => {
     const { lesson: nodeSlug, markdown, summary } = suggestion;
-    const material = materials.get(nodeSlug);
-    if (material === undefined) return [];
+    const lesson = bySlug.get(nodeSlug);
+    if (lesson === undefined) return [];
+    const { lessonId, material } = lesson;
     switch (suggestion.op) {
       case "attach": {
         const { kind, title } = suggestion;
-        return [{ nodeSlug, op: { op: "attach", kind, title, markdown }, summary }];
+        return [{ nodeSlug, lessonId, op: { op: "attach", kind, title, markdown }, summary }];
       }
       case "split": {
         const { childSlug: wanted, title: childTitle } = suggestion;
@@ -88,6 +95,7 @@ const toSourcePatches = (
         return [
           {
             nodeSlug,
+            lessonId,
             op: { op: "split", childSlug, childTitle, childMaterial: markdown },
             summary,
           },
@@ -97,15 +105,25 @@ const toSourcePatches = (
       case "rewrite": {
         const anchor = anchorQuote(material, suggestion.quote);
         // Without its anchor a rewrite would replace the whole lesson.
-        if (anchor === undefined) {
-          const title = summary.slice(0, 200).trim();
-          return [{ nodeSlug, op: { op: "attach", kind: "reference", title, markdown }, summary }];
+        if (
+          anchor === undefined ||
+          (suggestion.op === "rewrite" && isTooMuchToReplace(material, anchor))
+        ) {
+          const title = sliceText(summary, 200).trim();
+          return [
+            {
+              nodeSlug,
+              lessonId,
+              op: { op: "attach", kind: "reference", title, markdown },
+              summary,
+            },
+          ];
         }
         const op =
           suggestion.op === "insert"
             ? ({ op: "insert", markdown, position: suggestion.position } as const)
             : ({ op: "rewrite", replacement: markdown } as const);
-        return [{ nodeSlug, op, anchor, summary }];
+        return [{ nodeSlug, lessonId, op, anchor, summary }];
       }
     }
   });

@@ -8,7 +8,6 @@ import {
   LearnResultsIssue,
   type LearnRequestProblem,
   LearnRpcError,
-  type LearnRequestProblem,
   type LearnRpcErrorCode,
   type LearnSaveProblem,
 } from "@heurel/contracts/learn";
@@ -624,7 +623,7 @@ export class LearnGenerationError extends Schema.TaggedError<LearnGenerationErro
         case "failed":
           return "Failed to get suggestions from this source. Try again.";
         case "rate_limited":
-          break;
+          return "The selected model is currently rate-limited. Wait or choose another one.";
       }
     }
     switch (this.reason) {
@@ -777,7 +776,6 @@ const requestProblemOf = (error: LearnError): LearnRequestProblem | undefined =>
 export const toLearnRpcError = (error: LearnError) => {
   const requestProblem = requestProblemOf(error);
   const saveProblem = saveProblemOf(error);
-  const requestProblem = requestProblemOf(error);
   const code: LearnRpcErrorCode =
     error._tag === "LearnGenerationError" &&
     (error.reason === "vision_unsupported" || error.reason === "rate_limited")
@@ -797,6 +795,5 @@ export const toLearnRpcError = (error: LearnError) => {
     ...(error._tag === "LearnInvalidRequestError" && error.reason === "likely-secret"
       ? { profileProblem: "likely-secret" as const }
       : {}),
-    ...(requestProblem === undefined ? {} : { requestProblem }),
   });
 };

@@ -190,6 +190,14 @@ describe("LearnSourceReviewService", () => {
             markdown: "More practice.",
             summary: "More practice",
           },
+          // Replacing this much would take the whole lesson out.
+          {
+            op: "rewrite",
+            lesson: "frames",
+            quote: MATERIAL.trim(),
+            markdown: "Gone.",
+            summary: "Replaces everything",
+          },
           { ...attach, lesson: "no-such-lesson" },
           { ...attach, lesson: "later" },
           {
@@ -216,6 +224,7 @@ describe("LearnSourceReviewService", () => {
           result.proposedPatches.map(({ op, status, sourceId }) => [op.op, status, sourceId]),
         ).toEqual([
           ["rewrite", "pending", SOURCE_ID],
+          ["attach", "pending", SOURCE_ID],
           ["attach", "pending", SOURCE_ID],
           ["attach", "pending", SOURCE_ID],
         ]);
