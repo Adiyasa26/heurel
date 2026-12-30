@@ -176,6 +176,7 @@ vi.mock(import("../../rpc/learn"), async (original) => {
       canTestOutCluster: true,
       canRedoCluster: true,
       canChooseResults: true,
+      canReviewPracticeSnapshot: true,
     }),
   };
 });
@@ -328,6 +329,7 @@ vi.mock(import("./useLearnTutor"), async () => {
       };
     },
     useLearnTutorRotationReason: () => null,
+    readTutorExplicitModelSelection: () => undefined,
   };
 });
 const sidebarPicks = vi.hoisted(() => ({
@@ -553,6 +555,7 @@ function createClient(tree: LearnTreeSnapshot, node: LearnNodeDocument = NODE) {
     ),
     redoCluster: vi.fn(async () => ok(tree)),
     updateRoutes: vi.fn(async () => ok(tree)),
+    reviewPracticeSnapshot: vi.fn(async () => ok({ hint: "Check your frame width." })),
   } as unknown as LearnStudioRpcClient & {
     readonly recordWager: ReturnType<typeof vi.fn>;
     readonly preflight: ReturnType<typeof vi.fn>;

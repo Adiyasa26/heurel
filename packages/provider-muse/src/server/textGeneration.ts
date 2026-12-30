@@ -28,6 +28,7 @@ import {
   investigationUnsupported,
   timeoutResponse,
   TranscriptionPostProcessingOutput,
+  visionUnsupported,
 } from "@heurel/provider-core/server/textGenerationOperations";
 import {
   buildLearnIntakePrompt,
@@ -474,5 +475,7 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     generateLearnIntake,
     generateLearnWarmup,
     generateLearnWizard,
+    reviewLearnPracticeSnapshot: () =>
+      Effect.fail(visionUnsupported("reviewLearnPracticeSnapshot")),
   } satisfies ProviderTextGeneration;
 });

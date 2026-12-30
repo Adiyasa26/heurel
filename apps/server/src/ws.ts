@@ -356,6 +356,7 @@ import * as FirecrawlLocal from "./webReader/FirecrawlLocal.ts";
 import * as LearnIntakeService from "./learn/LearnIntakeService.ts";
 import * as LearnLibraryService from "./learn/LearnLibraryService.ts";
 import * as LearnMapIds from "./learn/LearnMapIds.ts";
+import * as LearnPracticeReviewService from "./learn/LearnPracticeReviewService.ts";
 import * as LearnProfileService from "./learn/LearnProfileService.ts";
 import * as LearnService from "./learn/LearnService.ts";
 import * as LearnObservationBroker from "./mcp/LearnObservationBroker.ts";
@@ -3523,6 +3524,7 @@ const layerWsRpc = (
         const firecrawlLocal = yield* FirecrawlLocal.FirecrawlLocal;
         const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
         const learnProfile = yield* LearnProfileService.LearnProfileService;
+        const learnPracticeReview = yield* LearnPracticeReviewService.LearnPracticeReviewService;
         const learnObservationBroker = yield* LearnObservationBroker.LearnObservationBroker;
         const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
         const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
@@ -3908,6 +3910,10 @@ const layerWsRpc = (
           [WS_METHODS.learnGetProfile]: () => learnProfile.getProfile,
           [WS_METHODS.learnUpdateProfile]: (input) =>
             learnProfile.updateProfile(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnReviewPracticeSnapshot]: (input) =>
+            learnPracticeReview
+              .reviewPracticeSnapshot(input)
+              .pipe(Effect.mapError(toLearnRpcError)),
           [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: (input) =>
             threadManagement.stopWorkflow(input),
           [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: (input) =>
@@ -5576,6 +5582,9 @@ export const layer = Layer.unwrap(
                     Layer.provide(
                       Layer.succeed(LearnProfileService.LearnProfileService, learnProfile),
                     ),
+                  ),
+                  LearnPracticeReviewService.layer.pipe(
+                    Layer.provide(Layer.succeed(LearnService.LearnService, learn)),
                   ),
                 ),
               ),

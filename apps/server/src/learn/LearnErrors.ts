@@ -130,6 +130,7 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
       "anchor-unresolved",
       "split-slug-taken",
       "no-node-to-check",
+      "lesson-has-no-check",
       "check-cwd-missing",
       "node-locked",
       "node-not-owned",
@@ -157,6 +158,8 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
       "web-address-too-long",
       "web-page-secret",
       "likely-secret",
+      "invalid-image",
+      "image-too-large",
     ]),
     nodeSlug: Schema.optional(Schema.String),
     cause: Schema.optional(Schema.Defect()),
@@ -174,6 +177,8 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
         return "The anchor's text was not found in the node's material.";
       case "split-slug-taken":
         return `The course already has a node ${this.nodeSlug ?? ""}.`;
+      case "lesson-has-no-check":
+        return "This lesson has no check. Ask for a hint instead.";
       case "no-node-to-check":
         return "Name the node to check: no node matches that file and none is active.";
       case "check-cwd-missing":
@@ -226,6 +231,10 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
         return "This page may contain a password or key, so its text is not shown.";
       case "likely-secret":
         return "Your profile text looks like it contains a password, token, or API key, so it was not saved. Remove any secrets and try again.";
+      case "invalid-image":
+        return "That screenshot is not a supported PNG, JPEG, or WebP image.";
+      case "image-too-large":
+        return "That screenshot exceeds the 2 MB size limit.";
     }
   }
 }
@@ -511,37 +520,61 @@ export class LearnStorageError extends Schema.TaggedError<LearnStorageError>()(
 export class LearnGenerationError extends Schema.TaggedError<LearnGenerationError>()(
   "LearnGenerationError",
   {
-    operation: Schema.Literals(["planIntake", "generateWarmup", "regenerateTitle"]),
-    reason: Schema.Literals(["provider_unavailable", "invalid_output", "timeout", "failed"]),
+    operation: Schema.Literals([
+      "planIntake",
+      "generateWarmup",
+      "regenerateTitle",
+      "reviewPracticeSnapshot",
+    ]),
+    reason: Schema.Literals([
+      "provider_unavailable",
+      "vision_unsupported",
+      "rate_limited",
+      "invalid_output",
+      "timeout",
+      "failed",
+    ]),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message(): string {
     switch (this.reason) {
+      case "vision_unsupported":
+        return "Your selected tutor model doesn't support pictures. Switch to a vision-capable model to use 'Show my tutor'.";
+      case "rate_limited":
+        return "Your selected tutor model is currently rate-limited. Wait or switch models in Settings.";
       case "provider_unavailable":
         return this.operation === "planIntake"
           ? "No text generation provider is available to plan this course. Enable a provider in Settings."
           : this.operation === "regenerateTitle"
             ? "No text generation provider is available to name this course. Enable a provider in Settings."
-            : "No text generation provider is available to build this warm-up. Enable a provider in Settings.";
+            : this.operation === "reviewPracticeSnapshot"
+              ? "Your selected tutor model is not available right now. Check Settings → Providers and try again."
+              : "No text generation provider is available to build this warm-up. Enable a provider in Settings.";
       case "timeout":
         return this.operation === "planIntake"
           ? "Planning took too long. Try again."
           : this.operation === "regenerateTitle"
             ? "Generating a title took too long. Try again."
-            : "Building the warm-up took too long. Try again.";
+            : this.operation === "reviewPracticeSnapshot"
+              ? "Reviewing the picture took too long. Try again."
+              : "Building the warm-up took too long. Try again.";
       case "invalid_output":
         return this.operation === "planIntake"
           ? "The model returned an unusable intake plan. Try again."
           : this.operation === "regenerateTitle"
             ? "The model returned an unusable course title. Try again."
-            : "The model returned an unsafe or invalid warm-up widget. Try again.";
+            : this.operation === "reviewPracticeSnapshot"
+              ? "The model returned an unusable picture hint. Try again."
+              : "The model returned an unsafe or invalid warm-up widget. Try again.";
       case "failed":
         return this.operation === "planIntake"
           ? "Failed to plan this course intake. Try again."
           : this.operation === "regenerateTitle"
             ? "Failed to generate a new course title. Try again."
-            : "Failed to build the warm-up activity. Try again.";
+            : this.operation === "reviewPracticeSnapshot"
+              ? "Failed to review the practice picture. Try again."
+              : "Failed to build the warm-up activity. Try again.";
     }
   }
 }
@@ -629,8 +662,13 @@ const saveProblemOf = (error: LearnError): LearnSaveProblem | undefined => {
 /** Messages are built from each error's own attributes, never its cause, so clients may see them. */
 export const toLearnRpcError = (error: LearnError) => {
   const saveProblem = saveProblemOf(error);
+  const code: LearnRpcErrorCode =
+    error._tag === "LearnGenerationError" &&
+    (error.reason === "vision_unsupported" || error.reason === "rate_limited")
+      ? error.reason
+      : RPC_CODES[error._tag];
   return new LearnRpcError({
-    code: RPC_CODES[error._tag],
+    code,
     message: error.message,
     ...(saveProblem === undefined ? {} : { saveProblem }),
     ...(error._tag === "LearnMaterialError" ? { materialProblem: error.reason } : {}),

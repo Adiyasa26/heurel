@@ -9,6 +9,14 @@ const decodeJsonThreadTitle = Schema.decodeOption(
   Schema.fromJsonString(Schema.Struct({ title: Schema.String })),
 );
 
+/** Matches provider/CLI error messages indicating the selected model does not accept image inputs. */
+export const TEXT_GENERATION_IMAGES_UNSUPPORTED_RE =
+  /(?:image(?:_url|\s+input|\s+content|\s+block)?|vision|multimodal)[^\n]*(?:not\s+support|unsupported|only\s+supported\s+by\s+(?:certain|other|some)|cannot|does\s+not\s+(?:accept|allow|support)|not\s+(?:allowed|accepted|enabled)|disabled)|(?:not\s+support|unsupported|does\s+not\s+(?:accept|allow|support))[^\n]*(?:image(?:_url|\s+input|\s+content|\s+block)?|vision|multimodal)|only\s+supports?\s+text/i;
+
+/** Matches provider/CLI runtime error messages indicating rate limits or exhausted usage quota. */
+export const TEXT_GENERATION_RATE_LIMITED_RE =
+  /\b(?:rate[\s_-]?limit(?:ed|s|_error)?|hit\s+your\s+(?:usage|weekly|daily|monthly)\s+limit|too\s+many\s+requests|429|usage\s+limit\s+reached|quota\s+(?:exceeded|exhausted|reached)|overloaded_error)\b/i;
+
 export function toJsonSchemaObject(schema: Schema.Top): unknown {
   const document = Schema.toJsonSchemaDocument(Schema.toType(schema), {
     onExcessProperty: "error",

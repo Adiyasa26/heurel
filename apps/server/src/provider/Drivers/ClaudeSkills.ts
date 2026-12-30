@@ -11,6 +11,7 @@ import * as HostProcess from "@heurel/shared/HostProcess";
 import { parseCliArgs, tokenizeCliArgs } from "@heurel/shared/cliArgs";
 import { fromLenientJson } from "@heurel/shared/schemaJson";
 import { SKILL_MENTION_PATTERN } from "@heurel/shared/composerInlineTokens";
+import { deepMerge } from "@heurel/shared/Struct";
 
 import { expandHomePath } from "@heurel/provider-core/server/pathExpansion";
 
@@ -947,19 +948,39 @@ const decodeSettingsRecord = Schema.decodeUnknownEffect(
   fromLenientJson(Schema.Record(Schema.String, Schema.Unknown)),
 );
 
-/** Claude's user settings file as written; undefined when it is missing or not a JSON object. */
+/** Missing settings use CLI defaults. An unreadable file may contain a custom endpoint. */
 export const readClaudeUserSettings = Effect.fn("readClaudeUserSettings")(function* (
   config: Pick<ClaudeSettings, "homePath">,
   cwd: string | undefined,
   environment: NodeJS.ProcessEnv,
-): Effect.fn.Return<Record<string, unknown> | undefined, never, FileSystem.FileSystem | Path.Path> {
+) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const configDirPath = yield* resolveClaudeConfigDirPath(config, environment, cwd);
   return yield* fileSystem.readFileString(path.join(configDirPath, "settings.json")).pipe(
     Effect.flatMap(decodeSettingsRecord),
-    Effect.orElseSucceed(() => undefined),
+    Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined),
   );
+});
+
+/** Managed settings override `--settings`. Missing files are ignored; unreadable ones fail closed. */
+export const readClaudeManagedSettings = Effect.fn("readClaudeManagedSettings")(function* (
+  environment: NodeJS.ProcessEnv,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const platform = yield* HostProcess.Platform;
+  let merged: Record<string, unknown> | undefined;
+  for (const settingsPath of claudeManagedSettingsPaths(path, platform, environment)) {
+    const parsed = yield* fileSystem.readFileString(settingsPath).pipe(
+      Effect.flatMap(decodeSettingsRecord),
+      Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined),
+    );
+    if (parsed !== undefined) {
+      merged = merged === undefined ? parsed : deepMerge(merged, parsed);
+    }
+  }
+  return merged;
 });
 
 /** The host of an `ANTHROPIC_BASE_URL` that is not Anthropic's own API. */

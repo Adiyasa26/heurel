@@ -801,6 +801,26 @@ export const DesktopPreviewScreenshotArtifactSchema: Schema.Codec<DesktopPreview
     createdAt: Schema.String,
   });
 
+/** In-memory screenshot of a desktop preview tab, never written to disk. */
+export interface DesktopPreviewMemorySnapshot {
+  tabId: string;
+  imageBase64: string;
+  mimeType: "image/png" | "image/jpeg";
+  width: number;
+  height: number;
+  sizeBytes: number;
+}
+
+export const DesktopPreviewMemorySnapshotSchema: Schema.Codec<DesktopPreviewMemorySnapshot> =
+  Schema.Struct({
+    tabId: DesktopPreviewTabIdSchema,
+    imageBase64: Schema.String,
+    mimeType: Schema.Literals(["image/png", "image/jpeg"]),
+    width: Schema.Int,
+    height: Schema.Int,
+    sizeBytes: Schema.Int,
+  });
+
 export interface PickedElementStackFrame {
   functionName: string | null;
   fileName: string | null;
@@ -2162,6 +2182,10 @@ export interface DesktopPreviewBridge {
   captureScreenshot: (
     tabId: string,
   ) => Promise<DesktopPreviewScreenshotArtifact | PreviewCaptureFailureEncoded>;
+  /** Captures one in-memory screenshot (<= 2 MB) without persisting any file on disk. */
+  captureMemorySnapshot: (
+    tabId: string,
+  ) => Promise<DesktopPreviewMemorySnapshot | PreviewCaptureFailureEncoded>;
   revealArtifact: (path: string) => Promise<void>;
   copyArtifactToClipboard: (path: string) => Promise<void>;
   /** Reads a capture this app saved, by its artifact id; rejects files over `maxBytes`. */

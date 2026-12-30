@@ -281,3 +281,155 @@ it.effect.each([
     expect(sentModel).toBe(expected);
   }),
 );
+
+it.effect(
+  "sends inlineImage in OpenAI-compatible and Anthropic vision payloads and maps unsupported image rejections",
+  () =>
+    Effect.gen(function* () {
+      const tinyPng = new Uint8Array(
+        Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+          "base64",
+        ),
+      );
+      const bodies: Array<{ url: string; body: unknown }> = [];
+      let rejectMode: "none" | "vision" | "vision_certain_models" | "rate_limit" = "none";
+      const upstream = vi.fn<typeof fetch>(async (url, init) => {
+        const parsed = JSON.parse(String(init?.body));
+        bodies.push({ url: String(url), body: parsed });
+        if (rejectMode === "vision") {
+          return Response.json(
+            {
+              error: {
+                message: "This model does not support image_url inputs. SECRET_ECHOED_BYTES",
+              },
+            },
+            { status: 400 },
+          );
+        }
+        if (rejectMode === "vision_certain_models") {
+          return Response.json(
+            { error: { message: "image_url is only supported by certain models" } },
+            { status: 400 },
+          );
+        }
+        if (rejectMode === "rate_limit") {
+          return Response.json(
+            { error: { message: "You have hit your weekly limit" } },
+            { status: 400 },
+          );
+        }
+        if (String(url).endsWith("/messages")) {
+          return Response.json({
+            stop_reason: "end_turn",
+            content: [{ type: "text", text: '{"hint":"Anthropic hint","verdict":null}' }],
+          });
+        }
+        return Response.json({
+          choices: [
+            {
+              finish_reason: "stop",
+              message: { content: '{"hint":"OpenAI hint","verdict":null}' },
+            },
+          ],
+        });
+      });
+
+      const openAiGenerators = yield* TextGenerators.TextGenerators.pipe(
+        Effect.provide(layer({ kind: "openaiCompatible", apiKey: "secret" })),
+      );
+      const openAiRunner = yield* openAiGenerators.runner(ID);
+      const openAiReply = yield* openAiRunner!({
+        ...request,
+        operation: "reviewLearnPracticeSnapshot",
+        inlineImage: { bytes: tinyPng, mimeType: "image/png" },
+        outputSchema: Schema.Struct({ hint: Schema.String, verdict: Schema.NullOr(Schema.String) }),
+      }).pipe(Effect.provideService(FetchHttpClient.Fetch, upstream));
+      expect(openAiReply).toEqual({ hint: "OpenAI hint", verdict: null });
+      expect(bodies[0]?.body).toMatchObject({
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: request.prompt },
+              {
+                type: "image_url",
+                image_url: { url: expect.stringMatching(/^data:image\/png;base64,/) },
+              },
+            ],
+          },
+        ],
+      });
+
+      const anthropicGenerators = yield* TextGenerators.TextGenerators.pipe(
+        Effect.provide(
+          layer({ kind: "anthropic", baseUrl: "https://anthropic.test/v1", apiKey: "secret" }),
+        ),
+      );
+      const anthropicRunner = yield* anthropicGenerators.runner(ID);
+      const anthropicReply = yield* anthropicRunner!({
+        ...request,
+        operation: "reviewLearnPracticeSnapshot",
+        inlineImage: { bytes: tinyPng, mimeType: "image/png" },
+        outputSchema: Schema.Struct({ hint: Schema.String, verdict: Schema.NullOr(Schema.String) }),
+      }).pipe(Effect.provideService(FetchHttpClient.Fetch, upstream));
+      expect(anthropicReply).toEqual({ hint: "Anthropic hint", verdict: null });
+      expect(bodies[1]?.body).toMatchObject({
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: request.prompt },
+              {
+                type: "image",
+                source: { type: "base64", media_type: "image/png" },
+              },
+            ],
+          },
+        ],
+      });
+
+      rejectMode = "vision";
+      const visionError = yield* Effect.flip(
+        openAiRunner!({
+          ...request,
+          operation: "reviewLearnPracticeSnapshot",
+          inlineImage: { bytes: tinyPng, mimeType: "image/png" },
+          outputSchema: Schema.Struct({
+            hint: Schema.String,
+            verdict: Schema.NullOr(Schema.String),
+          }),
+        }).pipe(Effect.provideService(FetchHttpClient.Fetch, upstream)),
+      );
+      expect(visionError.reason).toBe("vision_unsupported");
+      expect(JSON.stringify(visionError)).not.toContain("SECRET_ECHOED_BYTES");
+
+      rejectMode = "vision_certain_models";
+      const visionCertainModelsError = yield* Effect.flip(
+        openAiRunner!({
+          ...request,
+          operation: "reviewLearnPracticeSnapshot",
+          inlineImage: { bytes: tinyPng, mimeType: "image/png" },
+          outputSchema: Schema.Struct({
+            hint: Schema.String,
+            verdict: Schema.NullOr(Schema.String),
+          }),
+        }).pipe(Effect.provideService(FetchHttpClient.Fetch, upstream)),
+      );
+      expect(visionCertainModelsError.reason).toBe("vision_unsupported");
+
+      rejectMode = "rate_limit";
+      const rateLimitError = yield* Effect.flip(
+        openAiRunner!({
+          ...request,
+          operation: "reviewLearnPracticeSnapshot",
+          inlineImage: { bytes: tinyPng, mimeType: "image/png" },
+          outputSchema: Schema.Struct({
+            hint: Schema.String,
+            verdict: Schema.NullOr(Schema.String),
+          }),
+        }).pipe(Effect.provideService(FetchHttpClient.Fetch, upstream)),
+      );
+      expect(rateLimitError.reason).toBe("rate_limited");
+    }),
+);

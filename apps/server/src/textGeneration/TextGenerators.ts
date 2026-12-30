@@ -94,13 +94,19 @@ export const make = Effect.gen(function* () {
       const label = generatorLabel(config);
       return connect(config).pipe(
         Effect.flatMap((connection) =>
-          driver.generate(connection, request.modelSelection.model, request.prompt),
+          driver.generate(
+            connection,
+            request.modelSelection.model,
+            request.prompt,
+            request.inlineImage,
+          ),
         ),
         Effect.provideService(HttpClient.HttpClient, http),
         Effect.mapError(
           (error) =>
             new TextGenerationError({
               operation: request.operation,
+              ...(error.reason === undefined ? {} : { reason: error.reason }),
               detail: error.detail,
               cause: error,
             }),

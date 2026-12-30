@@ -1,4 +1,10 @@
+import { TextGenerationFailureReason } from "@heurel/contracts/git";
 import type { TextGeneratorKind, TextGeneratorModel } from "@heurel/contracts/settings";
+import type { InlineImage } from "@heurel/provider-core/server/textGenerationOperations";
+import {
+  TEXT_GENERATION_IMAGES_UNSUPPORTED_RE,
+  TEXT_GENERATION_RATE_LIMITED_RE,
+} from "@heurel/provider-core/server/textGenerationUtils";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -17,7 +23,11 @@ export interface TextGeneratorConnection {
 /** Why a model API call failed, worded for the person who configured it. */
 export class TextGeneratorRequestError extends Schema.TaggedError<TextGeneratorRequestError>()(
   "TextGeneratorRequestError",
-  { detail: Schema.String, cause: Schema.optional(Schema.Defect()) },
+  {
+    detail: Schema.String,
+    reason: Schema.optional(TextGenerationFailureReason),
+    cause: Schema.optional(Schema.Defect()),
+  },
 ) {}
 
 export interface TextGeneratorDriver {
@@ -26,6 +36,7 @@ export interface TextGeneratorDriver {
     connection: TextGeneratorConnection,
     model: string,
     prompt: string,
+    inlineImage?: InlineImage,
   ) => Effect.Effect<string, TextGeneratorRequestError, HttpClient.HttpClient>;
   readonly listModels: (
     connection: TextGeneratorConnection,
@@ -78,6 +89,7 @@ const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends Schema
   label: string,
   request: HttpClientRequest.HttpClientRequest,
   schema: S,
+  options?: { readonly hasInlineImage?: boolean },
 ) {
   const http = yield* HttpClient.HttpClient;
   const response: HttpClientResponse.HttpClientResponse = yield* http.execute(request).pipe(
@@ -88,7 +100,7 @@ const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends Schema
       (cause) =>
         new TextGeneratorRequestError({
           detail: `Couldn't reach ${label}. Check the base URL and your connection.`,
-          cause,
+          ...(options?.hasInlineImage ? {} : { cause }),
         }),
     ),
   );
@@ -97,8 +109,20 @@ const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends Schema
     const message = decodeApiErrorBody(body).pipe((option) =>
       option._tag === "Some" ? option.value.error.message : undefined,
     );
+    const visionUnsupported =
+      options?.hasInlineImage === true &&
+      (response.status === 400 || response.status === 422) &&
+      message !== undefined &&
+      TEXT_GENERATION_IMAGES_UNSUPPORTED_RE.test(message);
+    const reason = visionUnsupported
+      ? ("vision_unsupported" as const)
+      : response.status === 429 ||
+          (options?.hasInlineImage && TEXT_GENERATION_RATE_LIMITED_RE.test(message ?? ""))
+        ? ("rate_limited" as const)
+        : undefined;
     return yield* new TextGeneratorRequestError({
-      detail: describeStatus(label, response.status, message),
+      detail: describeStatus(label, response.status, options?.hasInlineImage ? undefined : message),
+      ...(reason === undefined ? {} : { reason }),
     });
   }
   return yield* Schema.decodeUnknownEffect(schema)(body).pipe(
@@ -106,7 +130,7 @@ const sendJson = Effect.fn("TextGenerator.sendJson")(function* <S extends Schema
       (cause) =>
         new TextGeneratorRequestError({
           detail: `${label} returned a reply Heurel couldn't read.`,
-          cause,
+          ...(options?.hasInlineImage ? {} : { cause }),
         }),
     ),
   );
@@ -149,13 +173,27 @@ const OpenAIModelList = Schema.Struct({
 
 const openAICompatible: TextGeneratorDriver = {
   kind: "openaiCompatible",
-  generate: (connection, model, prompt) => {
+  generate: (connection, model, prompt, inlineImage) => {
     const { label } = connection;
+    const content =
+      inlineImage === undefined
+        ? prompt
+        : [
+            { type: "text", text: prompt },
+            {
+              type: "image_url",
+              image_url: {
+                url: `data:${inlineImage.mimeType};base64,${Buffer.from(inlineImage.bytes).toString("base64")}`,
+              },
+            },
+          ];
     let request = HttpClientRequest.post(endpoint(connection, "/chat/completions")).pipe(
-      HttpClientRequest.bodyJsonUnsafe({ model, messages: [{ role: "user", content: prompt }] }),
+      HttpClientRequest.bodyJsonUnsafe({ model, messages: [{ role: "user", content }] }),
     );
     if (connection.apiKey) request = HttpClientRequest.bearerToken(request, connection.apiKey);
-    return sendJson(label, request, ChatCompletion).pipe(
+    return sendJson(label, request, ChatCompletion, {
+      hasInlineImage: inlineImage !== undefined,
+    }).pipe(
       Effect.flatMap((completion) => {
         const choice = completion.choices[0];
         const text = choice?.message.content?.trim();
@@ -208,19 +246,35 @@ const anthropicRequest = (request: HttpClientRequest.HttpClientRequest, apiKey: 
 
 const anthropic: TextGeneratorDriver = {
   kind: "anthropic",
-  generate: (connection, model, prompt) => {
+  generate: (connection, model, prompt, inlineImage) => {
     const { label } = connection;
+    const content =
+      inlineImage === undefined
+        ? prompt
+        : [
+            { type: "text", text: prompt },
+            {
+              type: "image",
+              source: {
+                type: "base64",
+                media_type: inlineImage.mimeType,
+                data: Buffer.from(inlineImage.bytes).toString("base64"),
+              },
+            },
+          ];
     const request = anthropicRequest(
       HttpClientRequest.post(endpoint(connection, "/messages")).pipe(
         HttpClientRequest.bodyJsonUnsafe({
           model,
           max_tokens: 8192,
-          messages: [{ role: "user", content: prompt }],
+          messages: [{ role: "user", content }],
         }),
       ),
       connection.apiKey,
     );
-    return sendJson(label, request, AnthropicMessage).pipe(
+    return sendJson(label, request, AnthropicMessage, {
+      hasInlineImage: inlineImage !== undefined,
+    }).pipe(
       Effect.flatMap((message) => {
         if (message.stop_reason === "max_tokens") {
           return Effect.fail(

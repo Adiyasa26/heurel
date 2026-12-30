@@ -1,3 +1,5 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Directory junctions need no privilege on Windows.
+import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
@@ -9,6 +11,8 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import * as HostProcess from "@heurel/shared/HostProcess";
 import { createModelSelection } from "@heurel/shared/model";
 import { expect } from "vite-plus/test";
 
@@ -42,6 +46,9 @@ interface FakeCodexInput {
   requireCanonicalOutputPath?: boolean;
   requireDaybreakOff?: boolean;
   cliProbeVersion?: string | null | undefined;
+  recordImagePathFile?: string;
+  hangAfterImageRecord?: boolean;
+  failWithStderr?: string;
 }
 
 function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
@@ -53,7 +60,10 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
     requireInstructions: input.requireInstructions ?? null,
     requireCanonicalOutputPath: input.requireCanonicalOutputPath ?? false,
     requireDaybreakOff: input.requireDaybreakOff ?? false,
-    cliProbeVersion: input.cliProbeVersion === undefined ? "0.174.0" : input.cliProbeVersion,
+    cliProbeVersion: input.cliProbeVersion === undefined ? "0.180.0" : input.cliProbeVersion,
+    recordImagePathFile: input.recordImagePathFile ?? null,
+    hangAfterImageRecord: input.hangAfterImageRecord ?? false,
+    failWithStderr: input.failWithStderr ?? null,
     output: input.output,
   });
   return Effect.gen(function* () {
@@ -97,6 +107,23 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         '  } else if (args[index] === "--output-last-message") {',
         "    index += 1;",
         "    outputPath = args[index] ?? null;",
+        '  } else if (args[index] === "--image") {',
+        "    index += 1;",
+        "    const imagePath = args[index] ?? '';",
+        "    if (check.recordImagePathFile !== null) {",
+        '      const catalogArg = args.find(arg => arg.startsWith("model_catalog_json="));',
+        '      const catalog = JSON.parse(NodeFS.readFileSync(JSON.parse(catalogArg.split("=")[1]),"utf8"));',
+        "      const model = catalog.models[0];",
+        '      if(model.slug !== args[args.indexOf("--model")+1] || model.shell_type !== "disabled" || model.tool_mode !== "default" || model.apply_patch_tool_type || model.experimental_supported_tools.length) fail("unsafe model catalog", 17);',
+        '      for (const off of ["--disable goals","--disable code_mode","--disable host_skills_read","tools.experimental_request_user_input.enabled=false"]) if(!originalArgs.includes(off)) fail("missing tool restriction",18);',
+        '      const tmp = check.recordImagePathFile + ".tmp";',
+        "      NodeFS.writeFileSync(tmp, JSON.stringify({ imagePath, existsDuringRun: NodeFS.existsSync(imagePath) }));",
+        "      NodeFS.renameSync(tmp, check.recordImagePathFile);",
+        "    }",
+        "    if (check.hangAfterImageRecord) {",
+        "      setInterval(() => {}, 60_000);",
+        "      await new Promise(() => {});",
+        "    }",
         "  }",
         "}",
         "for await (const _ of process.stdin) {}",
@@ -137,6 +164,9 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "if (check.forbidArg !== null && originalArgs.includes(` ${check.forbidArg} `)) {",
         '  fail("forbidden arg: " + check.forbidArg, 9);',
         "}",
+        "if (check.failWithStderr !== null) {",
+        "  fail(check.failWithStderr, 1);",
+        "}",
         'if (outputPath !== null) NodeFS.writeFileSync(outputPath, check.output + "\\n");',
         "",
       ].join("\n"),
@@ -144,12 +174,13 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
   });
 }
 
-function setTempDirectory(directory: string): () => void {
-  const previous = process.env.TMPDIR;
-  process.env.TMPDIR = directory;
+function setTempDirectory(directory: string, windows: boolean): () => void {
+  const key = windows ? "TEMP" : "TMPDIR";
+  const previous = process.env[key];
+  process.env[key] = directory;
   return () => {
-    if (previous === undefined) delete process.env.TMPDIR;
-    else process.env.TMPDIR = previous;
+    if (previous === undefined) delete process.env[key];
+    else process.env[key] = previous;
   };
 }
 
@@ -424,8 +455,8 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
       const realTemp = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-codex-real-" });
       const linkParent = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-codex-link-" });
       const linkedTemp = path.join(linkParent, "tmp");
-      yield* fs.symlink(realTemp, linkedTemp);
-      const restoreTempDirectory = setTempDirectory(linkedTemp);
+      yield* Effect.promise(() => NodeFSP.symlink(realTemp, linkedTemp, "junction"));
+      const restoreTempDirectory = setTempDirectory(linkedTemp, yield* HostProcess.isWindows);
       yield* Effect.addFinalizer(() => Effect.sync(restoreTempDirectory));
       yield* withFakeCodexEnv(
         {
@@ -443,5 +474,185 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
           }),
       );
     }),
+  );
+
+  it.effect(
+    "passes inlineImage via --image temp file and removes it unconditionally in Effect.ensuring on both success and failure",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const logDir = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-codex-inline-log-" });
+        const tinyPng = new Uint8Array(
+          Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+            "base64",
+          ),
+        );
+
+        // 1. Success path: disables shell/exec/web tools even over conflicting --enable launch args,
+        //    temp file exists during codex exec, and dir is deleted immediately afterward.
+        const successRecord = path.join(logDir, "success.json");
+        yield* withFakeCodexEnv(
+          {
+            output: JSON.stringify({ hint: "Check frame width.", verdict: "not_yet" }),
+            launchArgs:
+              "--enable code_mode --enable=host_skills_read --enable shell_tool --enable=unified_exec --enable view_image --enable=browser_use -c features.shell_tool=true",
+            recordImagePathFile: successRecord,
+            forbidArg: "--enable",
+            requireArg:
+              '--config web_search="disabled" --config features.shell_tool=false --config features.unified_exec=false --config features.shell_snapshot=false --config features.view_image=false',
+          },
+          (textGeneration) =>
+            Effect.gen(function* () {
+              const result = yield* textGeneration.reviewLearnPracticeSnapshot({
+                cwd: logDir,
+                lessonTitle: "Draw a frame",
+                recordAsCheck: true,
+                inlineImage: { bytes: tinyPng, mimeType: "image/png" },
+                modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+              });
+              expect(result).toEqual({ hint: "Check frame width.", verdict: "not_yet" });
+            }),
+        );
+        const recordedSuccess = JSON.parse(yield* fs.readFileString(successRecord)) as {
+          imagePath: string;
+          existsDuringRun: boolean;
+        };
+        expect(recordedSuccess.existsDuringRun).toBe(true);
+        expect(recordedSuccess.imagePath.endsWith(".png")).toBe(true);
+        expect(yield* fs.exists(recordedSuccess.imagePath)).toBe(false);
+        expect(yield* fs.exists(path.dirname(recordedSuccess.imagePath))).toBe(false);
+
+        yield* withFakeCodexEnv({ output: "", cliProbeVersion: null }, (service) =>
+          Effect.gen(function* () {
+            const error = yield* Effect.flip(
+              service.reviewLearnPracticeSnapshot({
+                cwd: logDir,
+                lessonTitle: "No tool guarantee",
+                recordAsCheck: false,
+                inlineImage: { bytes: tinyPng, mimeType: "image/png" },
+                modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+              }),
+            );
+            expect(error.reason).toBe("vision_unsupported");
+          }),
+        );
+
+        // 2. Unlisted model MUST fail explicitly without silently substituting another model.
+        yield* withFakeCodexEnv(
+          {
+            output: JSON.stringify({ hint: "wrong model", verdict: null }),
+            models: ["gpt-6-astra"],
+          },
+          (textGeneration) =>
+            Effect.gen(function* () {
+              const error = yield* Effect.flip(
+                textGeneration.reviewLearnPracticeSnapshot({
+                  cwd: logDir,
+                  lessonTitle: "Draw a frame",
+                  recordAsCheck: false,
+                  inlineImage: { bytes: tinyPng, mimeType: "image/png" },
+                  modelSelection: createModelSelection(
+                    ProviderInstanceId.make("codex"),
+                    "missing-model",
+                  ),
+                }),
+              );
+              expect(error.detail).toContain("missing-model");
+            }),
+        );
+
+        // 3. Failure path (image unsupported): maps to vision_unsupported AND still removes temp dir.
+        const failureRecord = path.join(logDir, "failure.json");
+        yield* withFakeCodexEnv(
+          {
+            output: "",
+            recordImagePathFile: failureRecord,
+            failWithStderr: "Error: selected model does not support image input",
+          },
+          (textGeneration) =>
+            Effect.gen(function* () {
+              const error = yield* Effect.flip(
+                textGeneration.reviewLearnPracticeSnapshot({
+                  cwd: logDir,
+                  lessonTitle: "Draw a frame",
+                  recordAsCheck: false,
+                  inlineImage: { bytes: tinyPng, mimeType: "image/png" },
+                  modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+                }),
+              );
+              expect(error.reason).toBe("vision_unsupported");
+            }),
+        );
+        const recordedFailure = JSON.parse(yield* fs.readFileString(failureRecord)) as {
+          imagePath: string;
+          existsDuringRun: boolean;
+        };
+        expect(recordedFailure.existsDuringRun).toBe(true);
+        expect(yield* fs.exists(recordedFailure.imagePath)).toBe(false);
+        expect(yield* fs.exists(path.dirname(recordedFailure.imagePath))).toBe(false);
+
+        // 4. Interruption path: interrupting mid-exec still removes the scoped temp image file & directory.
+        const interruptRecord = path.join(logDir, "interrupt.json");
+        yield* withFakeCodexEnv(
+          {
+            output: "",
+            recordImagePathFile: interruptRecord,
+            hangAfterImageRecord: true,
+          },
+          (textGeneration) =>
+            Effect.gen(function* () {
+              const imageWritten = yield* fs.watch(logDir).pipe(
+                Stream.filterEffect(() => fs.exists(interruptRecord)),
+                Stream.runHead,
+                Effect.forkScoped,
+              );
+              const fiber = yield* textGeneration
+                .reviewLearnPracticeSnapshot({
+                  cwd: logDir,
+                  lessonTitle: "Draw a frame",
+                  recordAsCheck: false,
+                  inlineImage: { bytes: tinyPng, mimeType: "image/png" },
+                  modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+                })
+                .pipe(Effect.forkScoped);
+
+              yield* Fiber.join(imageWritten);
+
+              yield* Fiber.interrupt(fiber);
+              const exit = yield* Fiber.await(fiber);
+              expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+            }),
+        );
+        const recordedInterrupt = JSON.parse(yield* fs.readFileString(interruptRecord)) as {
+          imagePath: string;
+          existsDuringRun: boolean;
+        };
+        expect(recordedInterrupt.existsDuringRun).toBe(true);
+        expect(yield* fs.exists(recordedInterrupt.imagePath)).toBe(false);
+        expect(yield* fs.exists(path.dirname(recordedInterrupt.imagePath))).toBe(false);
+
+        // 5. Runtime CLI rate limit maps to reason: "rate_limited".
+        yield* withFakeCodexEnv(
+          {
+            output: "",
+            failWithStderr: "You've hit your usage limit",
+          },
+          (textGeneration) =>
+            Effect.gen(function* () {
+              const error = yield* Effect.flip(
+                textGeneration.reviewLearnPracticeSnapshot({
+                  cwd: logDir,
+                  lessonTitle: "Draw a frame",
+                  recordAsCheck: false,
+                  inlineImage: { bytes: tinyPng, mimeType: "image/png" },
+                  modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+                }),
+              );
+              expect(error.reason).toBe("rate_limited");
+            }),
+        );
+      }),
   );
 });

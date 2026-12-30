@@ -262,6 +262,11 @@ function selectOpenCodeRuntimeTextGeneration(
         v1: v1.generateLearnWizard(input),
         v2: v2.generateLearnWizard(input),
       }),
+    reviewLearnPracticeSnapshot: (input) =>
+      byOpenCodeRuntime(resolve, {
+        v1: v1.reviewLearnPracticeSnapshot(input),
+        v2: v2.reviewLearnPracticeSnapshot(input),
+      }),
   };
 }
 

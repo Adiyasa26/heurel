@@ -1541,6 +1541,15 @@ export const LearnResolveMistakeInput = Schema.Struct({
 });
 export type LearnResolveMistakeInput = typeof LearnResolveMistakeInput.Type;
 
+const checkConsistentExternalCheckOutcome = Schema.makeFilter<{
+  readonly passed: boolean;
+  readonly outcomeStatus?: "inconclusive" | undefined;
+}>(
+  (input) =>
+    !(input.outcomeStatus === "inconclusive" && input.passed) ||
+    'An inconclusive external check cannot have "passed: true".',
+);
+
 export const LearnRecordExternalCheckInput = Schema.Struct({
   ...LearnWorkspaceFields,
   ...LearnLessonFields,
@@ -1563,7 +1572,9 @@ export const LearnRecordExternalCheckInput = Schema.Struct({
   assisted: Schema.optional(Schema.Boolean),
   /** The revision the client graded, so a stale quiz cannot certify a newer check. */
   assessmentRevision: Schema.optional(LearnAssessmentRevision),
-});
+  /** Explicit inconclusive outcome (e.g. picture could not decide); never valid alongside `passed: true`. */
+  outcomeStatus: Schema.optional(Schema.Literal("inconclusive")),
+}).check(checkConsistentExternalCheckOutcome);
 export type LearnRecordExternalCheckInput = typeof LearnRecordExternalCheckInput.Type;
 
 /** The client's `learn.recordExternalCheck`: the in-lesson quiz also files how each question went. */
@@ -1574,7 +1585,7 @@ export const LearnRecordLessonCheckInput = Schema.Struct({
       Schema.isMaxLength(LEARN_QUIZ_ATTEMPT_MAX_QUESTIONS),
     ),
   ),
-});
+}).check(checkConsistentExternalCheckOutcome);
 export type LearnRecordLessonCheckInput = typeof LearnRecordLessonCheckInput.Type;
 
 const observationByteLength = (observation: SnapShotAccessibility): number =>
@@ -2878,11 +2889,75 @@ export type LearnUpdateProfileInput = typeof LearnUpdateProfileInput.Type;
 export const LearnProfileProblem = Schema.Literals(["likely-secret"]);
 export type LearnProfileProblem = typeof LearnProfileProblem.Type;
 
+export const LEARN_PRACTICE_SNAPSHOT_MAX_BYTES = 2 * 1024 * 1024;
+export const LEARN_PRACTICE_SNAPSHOT_QUESTION_MAX_CHARS = 300;
+const LEARN_PRACTICE_SNAPSHOT_MAX_BASE64_CHARS =
+  Math.ceil(LEARN_PRACTICE_SNAPSHOT_MAX_BYTES / 3) * 4;
+const BASE64_PATTERN = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+function decodedBase64ByteLength(encoded: string): number {
+  if (encoded.length === 0 || encoded.length % 4 !== 0 || !BASE64_PATTERN.test(encoded)) {
+    return -1;
+  }
+  const padding = encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0;
+  return (encoded.length / 4) * 3 - padding;
+}
+
+export const LearnPracticeSnapshotMimeType = Schema.Literals([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+]);
+export type LearnPracticeSnapshotMimeType = typeof LearnPracticeSnapshotMimeType.Type;
+
+export const LearnPracticeSnapshotVerdict = Schema.Literals(["pass", "not_yet", "unclear"]);
+export type LearnPracticeSnapshotVerdict = typeof LearnPracticeSnapshotVerdict.Type;
+
+/** Input to `learn.reviewPracticeSnapshot`: one in-memory screenshot from the learner-only practice tab. */
+export const LearnReviewPracticeSnapshotInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  ...LearnLessonFields,
+  imageBase64: Schema.String.check(
+    Schema.isNonEmpty(),
+    Schema.isMaxLength(LEARN_PRACTICE_SNAPSHOT_MAX_BASE64_CHARS),
+    Schema.makeFilter((value) => {
+      const bytes = decodedBase64ByteLength(value);
+      return (
+        (bytes > 0 && bytes <= LEARN_PRACTICE_SNAPSHOT_MAX_BYTES) ||
+        `Screenshot must be valid base64 and at most ${LEARN_PRACTICE_SNAPSHOT_MAX_BYTES} bytes.`
+      );
+    }),
+  ),
+  mimeType: LearnPracticeSnapshotMimeType,
+  learnerQuestion: Schema.optional(
+    TrimmedString.check(
+      Schema.isMaxLength(LEARN_PRACTICE_SNAPSHOT_QUESTION_MAX_CHARS),
+      Schema.isPattern(/^[^\r\n\u2028\u2029]*$/),
+    ),
+  ),
+  /** When true, also records a Silver-capped `agent` verdict (or `inconclusive` if unclear). */
+  recordAsCheck: Schema.optional(Schema.Boolean),
+  /** The learner's selected tutor model; never silently substituted with another provider. */
+  modelSelection: Schema.optional(ModelSelection),
+});
+export type LearnReviewPracticeSnapshotInput = typeof LearnReviewPracticeSnapshotInput.Type;
+
+/** Result of `learn.reviewPracticeSnapshot`: an ephemeral hint and optional Silver-capped check update. */
+export const LearnReviewPracticeSnapshotResult = Schema.Struct({
+  hint: TrimmedNonEmptyString,
+  verdict: Schema.optional(LearnPracticeSnapshotVerdict),
+  recordedCheck: Schema.optional(Schema.Boolean),
+  node: Schema.optional(LearnNodeDocument),
+});
+export type LearnReviewPracticeSnapshotResult = typeof LearnReviewPracticeSnapshotResult.Type;
+
 export const LearnRpcErrorCode = Schema.Literals([
   "invalid_request",
   "not_found",
   "conflict",
   "unavailable",
+  "vision_unsupported",
+  "rate_limited",
 ]);
 export type LearnRpcErrorCode = typeof LearnRpcErrorCode.Type;
 

@@ -272,6 +272,22 @@ describe("buildLearnContextRecord", () => {
     expect(record.holdBackPolicy).toContain("ran out of time");
     expect(record.holdBackPolicy).not.toContain("failing invariant");
 
+    const unclear = buildLearnContextRecord({
+      ...node,
+      lastCheck: {
+        ...node.lastCheck!,
+        verifier: "agent",
+        exitCode: null,
+        outcomeStatus: "inconclusive",
+        output: "Picture unclear",
+        misconceptionTag: "unconfirmed",
+      },
+    });
+    expect(unclear.lastCheckTail).toContain("inconclusive");
+    expect(unclear.lastCheckTail).not.toContain("failed");
+    expect(unclear.holdBackPolicy).not.toContain("failing invariant");
+    expect(unclear.activeMisconceptions).toBeUndefined();
+
     const passed = { ...node.lastCheck!, passed: true, exitCode: 0 };
     const soloLap = buildLearnContextRecord({
       ...node,

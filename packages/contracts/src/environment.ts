@@ -118,6 +118,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   learnPageRefresh: Schema.optionalKey(Schema.Boolean),
   /** Serves the learner-only side-by-side practice tab beside lessons. */
   learnPracticeTab: Schema.optionalKey(Schema.Boolean),
+  /** Serves `learn.reviewPracticeSnapshot` ("Show my tutor" in the practice tab). */
+  learnPracticeSnapshot: Schema.optionalKey(Schema.Boolean),
   /** `webPageReader.*`, and the `webPageReader` setting. */
   webPageReader: Schema.optionalKey(Schema.Boolean),
   fileAttachments: Schema.optionalKey(

@@ -19,6 +19,10 @@ export const makeProcessProbe = Effect.gen(function* () {
         }
       }
     });
+    // Windows resets the socket when a test interrupts the child after its PID arrived.
+    socket.on("error", (error: NodeJS.ErrnoException) => {
+      if (error.code !== "ECONNRESET" || !output.includes("\n")) throw error;
+    });
     socket.on("close", () => {
       sockets.delete(socket);
       Deferred.doneUnsafe(exited, Effect.void);

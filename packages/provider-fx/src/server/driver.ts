@@ -42,6 +42,7 @@ import {
   type ProviderSnapshotSettings,
 } from "@heurel/provider-core/server/snapshotSettings";
 import type { ProviderTextGeneration } from "@heurel/provider-core/server/textGeneration";
+import { visionUnsupported } from "@heurel/provider-core/server/textGenerationOperations";
 import { FX_DRIVER_KIND, FxProviderCapabilities } from "./constants.ts";
 
 const decodeFxSettings = Schema.decodeSync(FxSettings);
@@ -65,6 +66,8 @@ const unsupportedTextGeneration: ProviderTextGeneration = (() => {
     generateLearnIntake: () => unsupported("generateLearnIntake"),
     generateLearnWarmup: () => unsupported("generateLearnWarmup"),
     generateLearnWizard: () => unsupported("generateLearnWizard"),
+    reviewLearnPracticeSnapshot: () =>
+      Effect.fail(visionUnsupported("reviewLearnPracticeSnapshot")),
   };
 })();
 

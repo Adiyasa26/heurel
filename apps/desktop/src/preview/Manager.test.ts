@@ -2826,6 +2826,55 @@ describe("PreviewManager", () => {
           code: -20,
           description: "ERR_BLOCKED_BY_CLIENT",
         });
+
+        // captureMemorySnapshot captures a learnerOnly tab strictly in memory without writing to disk or attaching CDP.
+        const tinyPng = Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+          "base64",
+        );
+        const fakeImage = {
+          getSize: () => ({ width: 1, height: 1 }),
+          toBitmap: () => Buffer.from([255, 255, 255, 255]),
+          toPNG: () => tinyPng,
+          toJPEG: () => tinyPng,
+          resize: () => fakeImage,
+        };
+        (wc as unknown as { capturePage: () => Promise<Electron.NativeImage> }).capturePage = vi.fn(
+          async () => fakeImage as unknown as Electron.NativeImage,
+        );
+        const snapshot = yield* manager.captureMemorySnapshot("tab_practice");
+        expect(snapshot).toEqual({
+          tabId: "tab_practice",
+          imageBase64: tinyPng.toString("base64"),
+          mimeType: "image/png",
+          width: 1,
+          height: 1,
+          sizeBytes: tinyPng.byteLength,
+        });
+        // Oversized PNG falls back to JPEG in memory without touching disk.
+        const oversizedPng = Buffer.alloc(2 * 1024 * 1024 + 16, 0x01);
+        const fakeJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+        const largeImage = {
+          getSize: () => ({ width: 1280, height: 720 }),
+          toBitmap: () => Buffer.from([255, 255, 255, 255]),
+          toPNG: () => oversizedPng,
+          toJPEG: () => fakeJpeg,
+          resize: () => largeImage,
+        };
+        (wc as unknown as { capturePage: () => Promise<Electron.NativeImage> }).capturePage = vi.fn(
+          async () => largeImage as unknown as Electron.NativeImage,
+        );
+        const jpegSnapshot = yield* manager.captureMemorySnapshot("tab_practice");
+        expect(jpegSnapshot).toEqual({
+          tabId: "tab_practice",
+          imageBase64: fakeJpeg.toString("base64"),
+          mimeType: "image/jpeg",
+          width: 1280,
+          height: 720,
+          sizeBytes: fakeJpeg.byteLength,
+        });
+        expect(wc.debugger.attach).not.toHaveBeenCalled();
+        expect(lines).toEqual([]);
       }).pipe(
         Effect.provide(
           managerLayer().pipe(

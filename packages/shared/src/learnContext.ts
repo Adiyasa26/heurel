@@ -106,13 +106,15 @@ function lastCheckTail(node: LearnContextNode): string | undefined {
       ? "environment_blocked (setup/toolchain issue, not learner mistake)"
       : isLearnCheckTimedOut(check)
         ? "ran out of time, not graded (slow computer or code that never finishes, not a wrong answer)"
-        : check.passed
-          ? soloLapTimedOut(node)
-            ? "passed, but the solo lap ran out of time and was not graded"
-            : "passed"
-          : check.exitCode === null
-            ? "failed (no exit code)"
-            : `failed (exit ${check.exitCode})`;
+        : check.outcomeStatus === "inconclusive"
+          ? "inconclusive (not graded)"
+          : check.passed
+            ? soloLapTimedOut(node)
+              ? "passed, but the solo lap ran out of time and was not graded"
+              : "passed"
+            : check.exitCode === null
+              ? "failed (no exit code)"
+              : `failed (exit ${check.exitCode})`;
   return [verdict, check.feedback?.trim(), check.output.trim()]
     .filter((part): part is string => part !== undefined && part.length > 0)
     .join("\n");
@@ -164,7 +166,8 @@ function collectActiveMisconceptions(node: LearnContextNode): ReadonlyArray<stri
   if (
     node.lastCheck !== undefined &&
     !node.lastCheck.passed &&
-    node.lastCheck.outcomeStatus !== "environment_blocked"
+    node.lastCheck.outcomeStatus !== "environment_blocked" &&
+    node.lastCheck.outcomeStatus !== "inconclusive"
   ) {
     add(node.lastCheck.misconceptionTag);
   }
@@ -188,6 +191,9 @@ function buildHoldBackPolicy(
         ? "Direct help is active: answer clearly"
         : `Hold back full solutions unless explicitly asked (rung ${node.hintLevel})`
     }, and never claim formal mastery from prose explain-back.`;
+  }
+  if (node.lastCheck?.outcomeStatus === "inconclusive") {
+    return `The last check was inconclusive. Ask for clearer evidence without assuming a mistake. ${directHelp ? "Direct help is active. Answer clearly." : "Hold back full solutions unless explicitly asked."} Never claim formal mastery from prose explain-back.`;
   }
   if (directHelp) {
     return "Direct help is active for this step: answer clearly without recording a mistake, and never claim formal mastery from prose explain-back.";

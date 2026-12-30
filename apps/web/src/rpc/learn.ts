@@ -77,6 +77,8 @@ import type {
   LearnUpdateConnectedCourseInput,
   LearnLearnerProfile,
   LearnProfileProblem,
+  LearnReviewPracticeSnapshotInput,
+  LearnReviewPracticeSnapshotResult,
   LearnUpdateProfileInput,
 } from "@heurel/contracts/learn";
 import type {
@@ -393,6 +395,10 @@ const learnEnvironment = {
     label: "environment-data:learn:updateProfile",
     tag: WS_METHODS.learnUpdateProfile,
   }),
+  reviewPracticeSnapshot: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:reviewPracticeSnapshot",
+    tag: WS_METHODS.learnReviewPracticeSnapshot,
+  }),
 };
 
 /** Library Home's snapshot query atom, keyed `{ environmentId, input: {} }`. */
@@ -557,6 +563,7 @@ export interface LearnStudioPermissions extends LearnPermissions {
   readonly canTestOutCluster: boolean;
   readonly canRedoCluster: boolean;
   readonly canChooseResults: boolean;
+  readonly canReviewPracticeSnapshot: boolean;
 }
 
 export function useLearnPermissions(environmentId: EnvironmentId | null): LearnStudioPermissions {
@@ -602,6 +609,9 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
   const canChooseResults = useAtomValue(
     learnEnvironment.chooseResults.permissionAtom(environmentId),
   );
+  const canReviewPracticeSnapshot = useAtomValue(
+    learnEnvironment.reviewPracticeSnapshot.permissionAtom(environmentId),
+  );
   return {
     canProposePatch,
     canResolvePatch,
@@ -625,6 +635,7 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
     canTestOutCluster,
     canRedoCluster,
     canChooseResults,
+    canReviewPracticeSnapshot,
   };
 }
 
@@ -841,6 +852,9 @@ export interface LearnStudioRpcClient extends LearnRpcClient {
   readonly chooseResults: (
     input: LearnChooseResultsInput,
   ) => Promise<LearnCallResult<LearnTreeSnapshot>>;
+  readonly reviewPracticeSnapshot: (
+    input: LearnReviewPracticeSnapshotInput,
+  ) => Promise<LearnCallResult<LearnReviewPracticeSnapshotResult>>;
 }
 
 export interface LearnLibraryRpcClient {
@@ -1139,6 +1153,9 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
   const runChooseResults = useAtomCommand(learnEnvironment.chooseResults, {
     reportFailure: false,
   });
+  const runReviewPracticeSnapshot = useAtomCommand(learnEnvironment.reviewPracticeSnapshot, {
+    reportFailure: false,
+  });
 
   const requireEnvironment = <A>(): LearnCallResult<A> => ({
     ok: false,
@@ -1345,6 +1362,14 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
         m,
         await runRedoCluster({ environmentId, input }),
         m(msg("Failed to reset cluster progress.")),
+      );
+    },
+    reviewPracticeSnapshot: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runReviewPracticeSnapshot({ environmentId, input }),
+        m(msg("Failed to review the practice picture.")),
       );
     },
   };

@@ -29,6 +29,8 @@ export type {
   CommitMessageGenerationResult,
   LearnIntakeGenerationInput,
   LearnIntakeGenerationResult,
+  LearnPracticeSnapshotReviewInput,
+  LearnPracticeSnapshotReviewResult,
   LearnWarmupGenerationInput,
   LearnWarmupGenerationResult,
   LearnWizardGenerationInput,
@@ -37,6 +39,7 @@ export type {
   PrContentGenerationResult,
   ReviewGuideGenerationInput,
   ReviewGuideGenerationResult,
+  TextGenerationInlineImage,
   ThreadTitleGenerationInput,
   ThreadTitleGenerationResult,
   TranscriptionPostProcessingInput,
@@ -56,7 +59,8 @@ type TextGenerationOp =
   | "generateTranscriptionPostProcessing"
   | "generateLearnIntake"
   | "generateLearnWarmup"
-  | "generateLearnWizard";
+  | "generateLearnWizard"
+  | "reviewLearnPracticeSnapshot";
 
 const resolveInstance = (
   registry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
@@ -96,7 +100,9 @@ export const make = Effect.gen(function* () {
     const rejectedId = selection.instanceId;
     if (textGenerator !== undefined && operation !== "generateReviewGuide") {
       return yield* invoke(
-        TextGenerationOperations.fromRunner("TextGenerator", textGenerator),
+        TextGenerationOperations.fromRunner("TextGenerator", textGenerator, {
+          supportsInlineImage: true,
+        }),
         selection,
       );
     }
@@ -109,6 +115,50 @@ export const make = Effect.gen(function* () {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const selected = snapshots.find((provider) => provider.instanceId === selection.instanceId);
     const selectedDisabled = selected?.enabled === false;
+    const selectedModel = selected?.models.find((model) => model.slug === selection.model);
+    // Practice screenshots never silently fall back to a different AI provider or model.
+    if (operation === "reviewLearnPracticeSnapshot") {
+      if (selectedDisabled) {
+        return yield* new TextGenerationError({
+          operation,
+          detail:
+            "Your selected tutor provider is turned off. Enable it or switch tutor models in Settings → Providers.",
+        });
+      }
+      if (
+        selected?.enabled === true &&
+        (!isProviderTextGenerationCapable(selected) ||
+          selectedModel?.supportsTextGeneration === false ||
+          selectedModel?.capabilities?.imageInput === false)
+      ) {
+        return yield* TextGenerationOperations.visionUnsupported(operation);
+      }
+      if (
+        selected?.enabled === true &&
+        selected.status === "error" &&
+        (!selected.installed || selected.auth.status === "unauthenticated")
+      ) {
+        return yield* new TextGenerationError({
+          operation,
+          detail:
+            "Your selected tutor provider is not ready. Sign in or switch tutor models in Settings → Providers.",
+        });
+      }
+      if (exhaustedUsageWindow(selected, now, selection.model)) {
+        return yield* new TextGenerationError({
+          operation,
+          reason: "rate_limited",
+          detail:
+            "Your selected tutor model is currently rate-limited. Wait or switch tutor models in Settings → Providers.",
+        });
+      }
+      return yield* installationGate.execute(
+        selection.instanceId,
+        resolveInstance(registry, operation, selection.instanceId).pipe(
+          Effect.flatMap((service) => invoke(service, selection)),
+        ),
+      );
+    }
     // A review guide reaches a text generator or non-investigating agent only through a fallback.
     const cannotInvestigate =
       operation === "generateReviewGuide" &&
@@ -120,8 +170,7 @@ export const make = Effect.gen(function* () {
       selectedDisabled ||
       (selected?.enabled === true &&
         (!isProviderTextGenerationCapable(selected) ||
-          selected.models.find((model) => model.slug === selection.model)
-            ?.supportsTextGeneration === false ||
+          selectedModel?.supportsTextGeneration === false ||
           (selected.status === "error" &&
             (!selected.installed || selected.auth.status === "unauthenticated"))));
     if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
@@ -263,6 +312,17 @@ export const make = Effect.gen(function* () {
         (service, modelSelection) => service.generateLearnWizard({ ...input, modelSelection }),
       );
     }),
+    reviewLearnPracticeSnapshot: Effect.fn("TextGeneration.reviewLearnPracticeSnapshot")(
+      function (input) {
+        return generate(
+          "reviewLearnPracticeSnapshot",
+          input.modelSelection,
+          null,
+          (service, modelSelection) =>
+            service.reviewLearnPracticeSnapshot({ ...input, modelSelection }),
+        );
+      },
+    ),
     generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function (input) {
       return generate(
         "generateThreadTitle",

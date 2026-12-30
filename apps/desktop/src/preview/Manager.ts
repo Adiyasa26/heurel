@@ -12,6 +12,7 @@ import {
   type DesktopPreviewColorScheme,
   type DesktopPreviewFavicon,
   type DesktopPreviewFindResultEvent,
+  type DesktopPreviewMemorySnapshot,
   type DesktopPreviewOpenLinkEvent,
   type DesktopPreviewPointerEvent,
   type PreviewAnnotationPayload,
@@ -3075,6 +3076,84 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     };
   });
 
+  const MEMORY_SNAPSHOT_MAX_BYTES = 2 * 1024 * 1024;
+  const encodeMemorySnapshot = (
+    tabId: string,
+    webContentsId: number,
+    image: Electron.NativeImage,
+  ): Effect.Effect<DesktopPreviewMemorySnapshot, PreviewOperationError> =>
+    Effect.suspend<DesktopPreviewMemorySnapshot, PreviewOperationError, never>(() => {
+      const flattened = flattenOntoWhite(image);
+      const size = flattened.getSize();
+      const png = flattened.toPNG();
+      if (png.byteLength > 0 && png.byteLength <= MEMORY_SNAPSHOT_MAX_BYTES) {
+        return Effect.succeed({
+          tabId,
+          imageBase64: png.toString("base64"),
+          mimeType: "image/png" as const,
+          width: size.width,
+          height: size.height,
+          sizeBytes: png.byteLength,
+        });
+      }
+      for (const quality of [85, 70, 55] as const) {
+        const jpeg = flattened.toJPEG(quality);
+        if (jpeg.byteLength > 0 && jpeg.byteLength <= MEMORY_SNAPSHOT_MAX_BYTES) {
+          return Effect.succeed({
+            tabId,
+            imageBase64: jpeg.toString("base64"),
+            mimeType: "image/jpeg" as const,
+            width: size.width,
+            height: size.height,
+            sizeBytes: jpeg.byteLength,
+          });
+        }
+      }
+      if (size.width > 640) {
+        const resized = flattened.resize({
+          width: Math.max(640, Math.round(size.width * 0.65)),
+        });
+        const resizedSize = resized.getSize();
+        for (const quality of [75, 55] as const) {
+          const jpeg = resized.toJPEG(quality);
+          if (jpeg.byteLength > 0 && jpeg.byteLength <= MEMORY_SNAPSHOT_MAX_BYTES) {
+            return Effect.succeed({
+              tabId,
+              imageBase64: jpeg.toString("base64"),
+              mimeType: "image/jpeg" as const,
+              width: resizedSize.width,
+              height: resizedSize.height,
+              sizeBytes: jpeg.byteLength,
+            });
+          }
+        }
+      }
+      return Effect.fail(
+        new PreviewOperationError({
+          operation: "captureMemorySnapshot.encode",
+          tabId,
+          webContentsId,
+          cause: new Error("The captured screenshot is empty or exceeds the 2 MB limit."),
+        }),
+      );
+    });
+
+  const captureMemorySnapshot = Effect.fn("PreviewManager.captureMemorySnapshot")(function* (
+    tabId: string,
+  ) {
+    const wc = yield* requireWebContents(tabId);
+    const image = yield* capturePageWithRetry(
+      {
+        operation: "captureMemorySnapshot.capturePage",
+        tabId,
+        webContentsId: wc.id,
+      },
+      tabId,
+      wc,
+    );
+    return yield* encodeMemorySnapshot(tabId, wc.id, image);
+  });
+
   const captureStillImage = Effect.fn("PreviewManager.captureStillImage")(function* (
     errorContext: PreviewOperationContext,
     tabId: string,
@@ -4131,6 +4210,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
   return {
     cancelPickElement,
     captureScreenshot,
+    captureMemorySnapshot,
     closeTab,
     copyArtifactToClipboard,
     createTab,
@@ -4425,6 +4505,9 @@ export class PreviewManager extends Context.Service<
     readonly captureScreenshot: (
       tabId: string,
     ) => Effect.Effect<DesktopPreviewScreenshotArtifact, PreviewManagerError>;
+    readonly captureMemorySnapshot: (
+      tabId: string,
+    ) => Effect.Effect<DesktopPreviewMemorySnapshot, PreviewManagerError>;
     readonly revealArtifact: (path: string) => Effect.Effect<void, PreviewManagerError>;
     readonly copyArtifactToClipboard: (path: string) => Effect.Effect<void, PreviewManagerError>;
     readonly readArtifact: (
@@ -4595,6 +4678,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     updateAnnotationVoice: operations.updateAnnotationVoice,
     cancelPickElement: operations.cancelPickElement,
     captureScreenshot: operations.captureScreenshot,
+    captureMemorySnapshot: operations.captureMemorySnapshot,
     revealArtifact: operations.revealArtifact,
     copyArtifactToClipboard: operations.copyArtifactToClipboard,
     readArtifact: operations.readArtifact,

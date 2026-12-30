@@ -37,26 +37,34 @@ const WIZARD_TOTAL_TIMEOUT = "50 seconds" as const;
 const isTextGenerationError = Schema.is(TextGenerationError);
 const TIMEOUT_DETAIL = /\b(?:timed out|took too long|did not answer in time)\b/iu;
 const UNAVAILABLE_DETAIL =
-  /\b(?:no text generation provider|no provider instance|is off|not available on path|does not provide application text generation|sign in|unauthenticated|rejected the api key)\b/iu;
+  /\b(?:no text generation provider|no provider instance|is off|turned off|not ready|rate-limited|not available on path|does not provide application text generation|sign in|unauthenticated|rejected the api key)\b/iu;
 const INVALID_OUTPUT_DETAIL =
-  /\b(?:invalid structured output|invalid learn intake|placeholder title|warm-up|heurel-learn:result)\b/iu;
+  /\b(?:invalid structured output|invalid learn intake|invalid practice snapshot|placeholder title|warm-up|heurel-learn:result)\b/iu;
 
 const failureReason = (cause: unknown): LearnGenerationError["reason"] =>
   !isTextGenerationError(cause)
     ? "failed"
-    : TIMEOUT_DETAIL.test(cause.detail)
-      ? "timeout"
-      : UNAVAILABLE_DETAIL.test(cause.detail)
-        ? "provider_unavailable"
-        : INVALID_OUTPUT_DETAIL.test(cause.detail)
-          ? "invalid_output"
-          : "failed";
+    : cause.reason === "vision_unsupported"
+      ? "vision_unsupported"
+      : cause.reason === "rate_limited"
+        ? "rate_limited"
+        : TIMEOUT_DETAIL.test(cause.detail)
+          ? "timeout"
+          : UNAVAILABLE_DETAIL.test(cause.detail)
+            ? "provider_unavailable"
+            : INVALID_OUTPUT_DETAIL.test(cause.detail)
+              ? "invalid_output"
+              : "failed";
 
 export const classifyLearnGenerationFailure = (
   operation: LearnGenerationError["operation"],
   cause: unknown,
 ): LearnGenerationError =>
-  new LearnGenerationError({ operation, reason: failureReason(cause), cause });
+  new LearnGenerationError({
+    operation,
+    reason: failureReason(cause),
+    ...(operation === "reviewPracticeSnapshot" ? {} : { cause }),
+  });
 
 export class LearnIntakeService extends Context.Service<
   LearnIntakeService,

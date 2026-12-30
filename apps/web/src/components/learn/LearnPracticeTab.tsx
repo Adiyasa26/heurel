@@ -5,13 +5,22 @@ import {
   squashAtomCommandFailure,
 } from "@heurel/client-runtime/state/runtime";
 import { type EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import {
+  LEARN_PRACTICE_SNAPSHOT_MAX_BYTES,
+  LEARN_PRACTICE_SNAPSHOT_QUESTION_MAX_CHARS,
+  type LearnPracticeSnapshotMimeType,
+  type LearnReviewPracticeSnapshotResult,
+} from "@heurel/contracts/learn";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import { parseLearnPracticeUrl } from "@heurel/shared/learnPracticeUrl";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
+  CameraIcon,
   ExternalLinkIcon,
   GlobeIcon,
+  LightbulbIcon,
   RefreshCwIcon,
   ShieldCheckIcon,
   XIcon,
@@ -26,6 +35,7 @@ import { previewBridge } from "~/components/preview/previewBridge";
 import { PreviewPanelShell } from "~/components/preview/PreviewPanelShell";
 import { usePreviewSession } from "~/components/preview/usePreviewSession";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { Input } from "~/components/ui/input";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
@@ -36,6 +46,7 @@ import {
   previewNavStatus,
   useThreadPreviewState,
 } from "~/previewStateStore";
+import type { LearnCallResult } from "~/rpc/learn";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { previewEnvironment } from "~/state/preview";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -43,21 +54,122 @@ import { useAtomCommand } from "~/state/use-atom-command";
 const PRACTICE_TAB_WIDTH_STORAGE_KEY = "heurel:learn-practice-tab-width";
 const PRACTICE_TAB_DEFAULT_WIDTH = 560;
 const PRIVACY_BANNER_DISMISSED_KEY = "heurel:learn-practice-tab:privacy-dismissed";
+const SNAPSHOT_PRIVACY_SEEN_KEY = "heurel:learn-practice-snapshot:privacy-seen";
 
-function readPrivacyBannerDismissed(): boolean {
+export interface CapturedPracticeSnapshot {
+  readonly imageBase64: string;
+  readonly mimeType: LearnPracticeSnapshotMimeType;
+  readonly previewDataUrl: string;
+  readonly sizeBytes: number;
+}
+
+export interface PracticeSnapshotReviewRequest {
+  readonly imageBase64: string;
+  readonly mimeType: LearnPracticeSnapshotMimeType;
+  readonly learnerQuestion?: string | undefined;
+  readonly recordAsCheck: boolean;
+  readonly modelSelection?: ModelSelection | undefined;
+}
+
+interface PendingPracticeSnapshot extends CapturedPracticeSnapshot {
+  readonly lessonKey: string;
+  readonly modelSelection?: ModelSelection | undefined;
+  readonly modelLabel?: string | undefined;
+}
+
+function readLocalFlag(key: string): boolean {
   if (typeof window === "undefined") return false;
   try {
-    return window.localStorage.getItem(PRIVACY_BANNER_DISMISSED_KEY) === "1";
+    return window.localStorage.getItem(key) === "1";
   } catch {
     return false;
   }
 }
 
-function writePrivacyBannerDismissed(): void {
+function writeLocalFlag(key: string): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(PRIVACY_BANNER_DISMISSED_KEY, "1");
+    window.localStorage.setItem(key, "1");
   } catch {}
+}
+
+function readPrivacyBannerDismissed(): boolean {
+  return readLocalFlag(PRIVACY_BANNER_DISMISSED_KEY);
+}
+
+function writePrivacyBannerDismissed(): void {
+  writeLocalFlag(PRIVACY_BANNER_DISMISSED_KEY);
+}
+
+function readSnapshotPrivacySeen(): boolean {
+  return readLocalFlag(SNAPSHOT_PRIVACY_SEEN_KEY);
+}
+
+function writeSnapshotPrivacySeen(): void {
+  writeLocalFlag(SNAPSHOT_PRIVACY_SEEN_KEY);
+}
+
+function dataUrlToBase64AndSize(
+  dataUrl: string,
+): { readonly base64: string; readonly sizeBytes: number } | null {
+  const comma = dataUrl.indexOf(",");
+  if (comma === -1) return null;
+  const base64 = dataUrl.slice(comma + 1);
+  if (base64.length === 0) return null;
+  const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+  const sizeBytes = Math.floor((base64.length * 3) / 4) - padding;
+  return sizeBytes > 0 ? { base64, sizeBytes } : null;
+}
+
+function captureCanvasSnapshot(canvas: HTMLCanvasElement): CapturedPracticeSnapshot | null {
+  if (canvas.width <= 0 || canvas.height <= 0) return null;
+  try {
+    const pngUrl = canvas.toDataURL("image/png");
+    const png = dataUrlToBase64AndSize(pngUrl);
+    if (png && png.sizeBytes <= LEARN_PRACTICE_SNAPSHOT_MAX_BYTES) {
+      return {
+        imageBase64: png.base64,
+        mimeType: "image/png",
+        previewDataUrl: pngUrl,
+        sizeBytes: png.sizeBytes,
+      };
+    }
+    for (const quality of [0.85, 0.7, 0.55]) {
+      const jpegUrl = canvas.toDataURL("image/jpeg", quality);
+      const jpeg = dataUrlToBase64AndSize(jpegUrl);
+      if (jpeg && jpeg.sizeBytes <= LEARN_PRACTICE_SNAPSHOT_MAX_BYTES) {
+        return {
+          imageBase64: jpeg.base64,
+          mimeType: "image/jpeg",
+          previewDataUrl: jpegUrl,
+          sizeBytes: jpeg.sizeBytes,
+        };
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+async function captureDesktopMemorySnapshot(
+  runtimeTabId: string,
+): Promise<CapturedPracticeSnapshot | null> {
+  if (!previewBridge) return null;
+  try {
+    const captured = await previewBridge.captureMemorySnapshot(runtimeTabId);
+    if (captured.sizeBytes <= 0 || captured.sizeBytes > LEARN_PRACTICE_SNAPSHOT_MAX_BYTES) {
+      return null;
+    }
+    return {
+      imageBase64: captured.imageBase64,
+      mimeType: captured.mimeType,
+      previewDataUrl: `data:${captured.mimeType};base64,${captured.imageBase64}`,
+      sizeBytes: captured.sizeBytes,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function openExternalUrl(url: string): void {
@@ -75,6 +187,26 @@ export interface LearnPracticeTabProps {
   readonly url: string;
   readonly visible: boolean;
   readonly onClose: () => void;
+  /** Active lesson slug; switching lessons clears ephemeral practice hints and previews. */
+  readonly lessonSlug?: string | undefined;
+  /** Stable lesson/results key; changing it invalidates in-flight captures and reviews. */
+  readonly lessonKey?: string | undefined;
+  /** Resolved tutor model selection bound into the preview confirmation. */
+  readonly targetModelSelection?: ModelSelection | undefined;
+  /** Human-readable provider/model name shown in the preview confirmation. */
+  readonly targetModelLabel?: string | undefined;
+  /** Enables the "Show my tutor" one-picture button when supported by the server. */
+  readonly canShowTutor?: boolean | undefined;
+  /** Offers "Check with this picture" (Silver at most) inside the preview dialog. */
+  readonly canCheckWithPicture?: boolean | undefined;
+  /** Sends the confirmed in-memory screenshot to the tool-free vision review RPC. */
+  readonly onReviewSnapshot?:
+    | ((
+        request: PracticeSnapshotReviewRequest,
+      ) => Promise<LearnCallResult<LearnReviewPracticeSnapshotResult>>)
+    | undefined;
+  /** Optional capture override for deterministic tests. */
+  readonly captureSnapshot?: (() => Promise<CapturedPracticeSnapshot | null>) | undefined;
 }
 
 /**
@@ -87,6 +219,14 @@ export function LearnPracticeTab({
   url,
   visible,
   onClose,
+  lessonSlug,
+  lessonKey,
+  targetModelSelection,
+  targetModelLabel,
+  canShowTutor = false,
+  canCheckWithPicture = false,
+  onReviewSnapshot,
+  captureSnapshot,
 }: LearnPracticeTabProps) {
   const gt = useGT();
   const m = useMessages();
@@ -105,12 +245,37 @@ export function LearnPracticeTab({
   const [openError, setOpenError] = useState<string | null>(null);
   const [addressError, setAddressError] = useState<string | null>(null);
   const [privacyDismissed, setPrivacyDismissed] = useState(readPrivacyBannerDismissed);
+  const [snapshotPrivacySeen, setSnapshotPrivacySeen] = useState(readSnapshotPrivacySeen);
+  const effectiveLessonKey = lessonKey ?? lessonSlug ?? "";
+  const [capturingSnapshot, setCapturingSnapshot] = useState(false);
+  const [pendingSnapshot, setPendingSnapshot] = useState<PendingPracticeSnapshot | null>(null);
+  const [snapshotQuestion, setSnapshotQuestion] = useState("");
+  const [recordAsCheck, setRecordAsCheck] = useState(false);
+  const [sendingSnapshot, setSendingSnapshot] = useState(false);
+  const [snapshotError, setSnapshotError] = useState<string | null>(null);
+  const [hintResult, setHintResult] = useState<LearnReviewPracticeSnapshotResult | null>(null);
   const serverSurfaceRef = useRef<ServerBrowserHandle | null>(null);
   const activeTabIdRef = useRef<string | null>(null);
   const openingRef = useRef(false);
   const lastRequestedUrlRef = useRef<string | null>(null);
   const pendingNavUrlRef = useRef<string | null>(null);
   const sessionGenerationRef = useRef(0);
+  const snapshotGenerationRef = useRef(0);
+  const lessonKeyRef = useRef(effectiveLessonKey);
+
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- invalidates in-flight captures/reviews and drops ephemeral hints when switching lessons or result sets
+  useEffect(() => {
+    if (lessonKeyRef.current === effectiveLessonKey) return;
+    lessonKeyRef.current = effectiveLessonKey;
+    snapshotGenerationRef.current += 1;
+    setCapturingSnapshot(false);
+    setSendingSnapshot(false);
+    setPendingSnapshot(null);
+    setSnapshotQuestion("");
+    setRecordAsCheck(false);
+    setSnapshotError(null);
+    setHintResult(null);
+  }, [effectiveLessonKey]);
 
   const learnerSessions = Object.values(previewState.sessions).filter(
     (session) => session.learnerOnly === true,
@@ -122,6 +287,7 @@ export function LearnPracticeTab({
     ? previewRuntimeTabId(threadRef, previewState.serverEpoch, tabId)
     : null;
   const isServerTab = activeSnapshot ? activeSnapshot.runtime === "server" : !useDesktopRuntime;
+  const effectiveOpenError = activeSnapshot ? null : openError;
   const isServerReady = !isServerTab || (tabId !== null && serverReadyTabId === tabId);
   const desktopOverlay =
     tabId && !isServerTab ? (previewState.desktopByTabId[tabId] ?? null) : null;
@@ -206,27 +372,33 @@ export function LearnPracticeTab({
   );
 
   const readInitialUrl = useEffectEvent(() => lastRequestedUrlRef.current ?? url);
+  const readInitialExistingTabId = useEffectEvent(() => learnerSessions[0]?.tabId ?? null);
 
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- owns the learner-only preview session lifecycle for the mounted practice tab and closes all learner sessions on unmount
   useEffect(() => {
     const generation = ++sessionGenerationRef.current;
     const initialUrl = readInitialUrl();
     lastRequestedUrlRef.current = initialUrl;
-    void startPracticeSession(initialUrl, generation).then((outcome) => {
-      if (!outcome || sessionGenerationRef.current !== generation) return;
-      if (!outcome.ok) {
-        setOpenError(outcome.error);
-        return;
-      }
-      activeTabIdRef.current = outcome.tabId;
-      const latestUrl = lastRequestedUrlRef.current;
-      if (latestUrl && latestUrl !== initialUrl) {
-        const parsedLatest = parseLearnPracticeUrl(latestUrl);
-        if (parsedLatest !== undefined) pendingNavUrlRef.current = parsedLatest.href;
-      }
-      setOpenError(null);
-      setOwnedTabId(outcome.tabId);
-    });
+    const existingTabId = readInitialExistingTabId();
+    if (existingTabId !== null) {
+      activeTabIdRef.current = existingTabId;
+    } else {
+      void startPracticeSession(initialUrl, generation).then((outcome) => {
+        if (!outcome || sessionGenerationRef.current !== generation) return;
+        if (!outcome.ok) {
+          setOpenError(outcome.error);
+          return;
+        }
+        activeTabIdRef.current = outcome.tabId;
+        const latestUrl = lastRequestedUrlRef.current;
+        if (latestUrl && latestUrl !== initialUrl) {
+          const parsedLatest = parseLearnPracticeUrl(latestUrl);
+          if (parsedLatest !== undefined) pendingNavUrlRef.current = parsedLatest.href;
+        }
+        setOpenError(null);
+        setOwnedTabId(outcome.tabId);
+      });
+    }
     return () => {
       sessionGenerationRef.current += 1;
       const closing = activeTabIdRef.current;
@@ -282,10 +454,112 @@ export function LearnPracticeTab({
   }, [tabId, runtimeTabId, isServerTab, isServerReady]);
 
   const handleClose = () => {
+    snapshotGenerationRef.current += 1;
+    setPendingSnapshot(null);
+    setSnapshotQuestion("");
+    setRecordAsCheck(false);
+    setSnapshotError(null);
+    setHintResult(null);
     const closing = activeTabIdRef.current ?? tabId;
     activeTabIdRef.current = null;
     closeAllLearnerSessions(closing);
     onClose();
+  };
+
+  const handleCaptureSnapshot = () => {
+    if (!canShowTutor || !onReviewSnapshot || capturingSnapshot || sendingSnapshot) return;
+    if (!tabId || !runtimeTabId) return;
+    const generation = ++snapshotGenerationRef.current;
+    const capturedLessonKey = effectiveLessonKey;
+    const boundModelSelection = targetModelSelection;
+    const boundModelLabel = targetModelLabel;
+    setCapturingSnapshot(true);
+    setSnapshotError(null);
+    const capturePromise: Promise<CapturedPracticeSnapshot | null> = captureSnapshot
+      ? captureSnapshot()
+      : isServerTab
+        ? Promise.resolve(
+            serverSurfaceRef.current?.canvas()
+              ? captureCanvasSnapshot(serverSurfaceRef.current.canvas()!)
+              : null,
+          )
+        : captureDesktopMemorySnapshot(runtimeTabId);
+    void capturePromise.then((captured) => {
+      if (
+        snapshotGenerationRef.current !== generation ||
+        lessonKeyRef.current !== capturedLessonKey
+      ) {
+        return;
+      }
+      setCapturingSnapshot(false);
+      if (captured === null) {
+        setSnapshotError(
+          gt`Could not capture a picture of the practice tab right now. Try again once the page finishes drawing.`,
+        );
+        return;
+      }
+      setPendingSnapshot({
+        ...captured,
+        lessonKey: capturedLessonKey,
+        ...(boundModelSelection === undefined ? {} : { modelSelection: boundModelSelection }),
+        ...(boundModelLabel === undefined ? {} : { modelLabel: boundModelLabel }),
+      });
+      setSnapshotQuestion("");
+      setRecordAsCheck(false);
+    });
+  };
+
+  const handleCancelSnapshot = () => {
+    snapshotGenerationRef.current += 1;
+    setPendingSnapshot(null);
+    setSnapshotQuestion("");
+    setRecordAsCheck(false);
+    setSendingSnapshot(false);
+    setSnapshotError(null);
+  };
+
+  const handleSendSnapshot = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!pendingSnapshot || !onReviewSnapshot || sendingSnapshot) return;
+    const generation = ++snapshotGenerationRef.current;
+    const snapshot = pendingSnapshot;
+    const trimmedQuestion = snapshotQuestion.replace(/[\r\n\u2028\u2029]+/g, " ").trim();
+    const shouldCheck = canCheckWithPicture && recordAsCheck;
+    setSendingSnapshot(true);
+    setSnapshotError(null);
+    if (!snapshotPrivacySeen) {
+      writeSnapshotPrivacySeen();
+      setSnapshotPrivacySeen(true);
+    }
+    void onReviewSnapshot({
+      imageBase64: snapshot.imageBase64,
+      mimeType: snapshot.mimeType,
+      ...(trimmedQuestion.length > 0 ? { learnerQuestion: trimmedQuestion } : {}),
+      recordAsCheck: shouldCheck,
+      ...(snapshot.modelSelection === undefined ? {} : { modelSelection: snapshot.modelSelection }),
+    }).then((result) => {
+      if (
+        snapshotGenerationRef.current !== generation ||
+        lessonKeyRef.current !== snapshot.lessonKey
+      ) {
+        return;
+      }
+      setSendingSnapshot(false);
+      if (!result.ok) {
+        setSnapshotError(
+          result.code === "vision_unsupported"
+            ? gt`Your selected tutor model doesn't support pictures. Switch to a vision-capable model to use 'Show my tutor'.`
+            : result.code === "rate_limited"
+              ? gt`Your selected tutor model is currently rate-limited. Wait or switch models in Settings.`
+              : result.message,
+        );
+        return;
+      }
+      setPendingSnapshot(null);
+      setSnapshotQuestion("");
+      setRecordAsCheck(false);
+      setHintResult(result.data);
+    });
   };
 
   const handleBack = () => {
@@ -398,6 +672,26 @@ export function LearnPracticeTab({
             />
           </form>
 
+          {canShowTutor && onReviewSnapshot ? (
+            <Button
+              size="xs"
+              variant="outline"
+              data-testid="learn-practice-show-tutor"
+              disabled={
+                !tabId ||
+                !runtimeTabId ||
+                blockedByGuard ||
+                effectiveOpenError !== null ||
+                capturingSnapshot ||
+                sendingSnapshot
+              }
+              onClick={handleCaptureSnapshot}
+            >
+              <CameraIcon />
+              <T>Show my tutor</T>
+            </Button>
+          ) : null}
+
           <SharedTooltipTrigger
             label={gt`Open in browser`}
             render={
@@ -462,15 +756,76 @@ export function LearnPracticeTab({
           </div>
         ) : null}
 
+        {snapshotError && pendingSnapshot === null ? (
+          <div
+            role="alert"
+            data-testid="learn-practice-snapshot-error"
+            className="flex items-center gap-2 border-b border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-destructive"
+          >
+            <p className="min-w-0 flex-1">{snapshotError}</p>
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label={gt`Dismiss error`}
+              onClick={() => setSnapshotError(null)}
+            >
+              <XIcon />
+            </Button>
+          </div>
+        ) : null}
+
+        {hintResult ? (
+          <div
+            role="status"
+            data-testid="learn-practice-snapshot-hint"
+            className="flex items-start gap-2 border-b border-border bg-muted/40 px-3 py-2 text-xs"
+          >
+            <LightbulbIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-primary" />
+            <div className="min-w-0 flex-1 space-y-1">
+              {hintResult.verdict === "pass" ? (
+                <p
+                  data-testid="learn-practice-snapshot-verdict"
+                  className="font-medium text-foreground"
+                >
+                  <T>Passed (Silver, tutor picture check)</T>
+                </p>
+              ) : hintResult.verdict === "not_yet" ? (
+                <p
+                  data-testid="learn-practice-snapshot-verdict"
+                  className="font-medium text-foreground"
+                >
+                  <T>Not quite yet</T>
+                </p>
+              ) : hintResult.verdict === "unclear" ? (
+                <p
+                  data-testid="learn-practice-snapshot-verdict"
+                  className="font-medium text-muted-foreground"
+                >
+                  <T>Could not check this from the picture (not counted as a mistake)</T>
+                </p>
+              ) : null}
+              <p className="whitespace-pre-wrap text-foreground">{hintResult.hint}</p>
+            </div>
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label={gt`Dismiss hint`}
+              onClick={() => setHintResult(null)}
+            >
+              <XIcon />
+            </Button>
+          </div>
+        ) : null}
+
         <div className="relative flex min-h-0 flex-1 flex-col">
-          {openError ? (
+          {effectiveOpenError ? (
             <div
               role="alert"
               data-testid="learn-practice-tab-error"
               className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
             >
               <GlobeIcon aria-hidden="true" className="size-6 text-muted-foreground" />
-              <p className="max-w-xs text-sm text-muted-foreground">{openError}</p>
+              <p className="max-w-xs text-sm text-muted-foreground">{effectiveOpenError}</p>
               <div className="flex flex-wrap justify-center gap-2">
                 {safeFallbackUrl ? (
                   <Button
@@ -510,10 +865,109 @@ export function LearnPracticeTab({
               ) : (
                 <BrowserSurfaceSlot
                   tabId={runtimeTabId}
-                  visible={visible && !blockedByGuard}
+                  visible={visible && !blockedByGuard && pendingSnapshot === null}
                   className="min-h-0 flex-1"
                 />
               )}
+              {pendingSnapshot ? (
+                <form
+                  onSubmit={handleSendSnapshot}
+                  data-testid="learn-practice-snapshot-preview"
+                  aria-label={gt`Preview picture before sending`}
+                  className="absolute inset-0 z-20 flex flex-col gap-3 overflow-auto bg-background p-4"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-medium text-foreground">
+                      <T>Show my tutor</T>
+                    </h3>
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      disabled={sendingSnapshot}
+                      aria-label={gt`Cancel`}
+                      onClick={handleCancelSnapshot}
+                    >
+                      <XIcon />
+                    </Button>
+                  </div>
+                  <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md border border-border bg-muted/30 p-2">
+                    <img
+                      src={pendingSnapshot.previewDataUrl}
+                      alt={gt`Practice tab screenshot preview`}
+                      className="max-h-64 max-w-full rounded object-contain"
+                    />
+                  </div>
+                  <p
+                    data-testid="learn-practice-snapshot-privacy"
+                    className="text-xs text-muted-foreground"
+                  >
+                    {pendingSnapshot.modelLabel ? (
+                      <T>
+                        This picture goes to <Var>{pendingSnapshot.modelLabel}</Var> and is not
+                        saved. Use a practice file without private info.
+                      </T>
+                    ) : (
+                      <T>
+                        This picture goes to your chosen AI provider and is not saved. Use a
+                        practice file without private info.
+                      </T>
+                    )}
+                  </p>
+                  <Input
+                    size="sm"
+                    maxLength={LEARN_PRACTICE_SNAPSHOT_QUESTION_MAX_CHARS}
+                    disabled={sendingSnapshot}
+                    aria-label={gt`Optional question for your tutor`}
+                    placeholder={gt`Optional 1-line question (e.g. Why isn't my frame aligned?)`}
+                    value={snapshotQuestion}
+                    onChange={(event) => setSnapshotQuestion(event.currentTarget.value)}
+                  />
+                  {canCheckWithPicture ? (
+                    <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
+                      <Checkbox
+                        checked={recordAsCheck}
+                        disabled={sendingSnapshot}
+                        data-testid="learn-practice-snapshot-check-toggle"
+                        onCheckedChange={(checked) => setRecordAsCheck(checked === true)}
+                      />
+                      <span>
+                        <T>Check with this picture (Silver at most)</T>
+                      </span>
+                    </label>
+                  ) : null}
+                  {snapshotError ? (
+                    <div
+                      role="alert"
+                      data-testid="learn-practice-snapshot-preview-error"
+                      className="rounded-md border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-destructive"
+                    >
+                      {snapshotError}
+                    </div>
+                  ) : null}
+                  <div className="flex items-center justify-end gap-2">
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost-muted"
+                      data-testid="learn-practice-snapshot-cancel"
+                      disabled={sendingSnapshot}
+                      onClick={handleCancelSnapshot}
+                    >
+                      <T>Cancel</T>
+                    </Button>
+                    <Button
+                      type="submit"
+                      size="xs"
+                      data-testid="learn-practice-snapshot-send"
+                      disabled={sendingSnapshot}
+                    >
+                      {sendingSnapshot ? <Spinner size="xs" /> : null}
+                      <T>Send</T>
+                    </Button>
+                  </div>
+                </form>
+              ) : null}
               {blockedByGuard ? (
                 <div
                   role="alert"
