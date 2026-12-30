@@ -188,6 +188,7 @@ vi.mock(import("../../rpc/learn"), async (original) => {
       canDismissPretest: true,
       canStartCapstoneChallenge: true,
       canCancelCapstoneChallenge: true,
+      canDismissEscalation: true,
       canChooseResults: true,
       canReviewPracticeSnapshot: true,
     }),
@@ -618,6 +619,7 @@ function createClient(tree: LearnTreeSnapshot, node: LearnNodeDocument = NODE) {
       }),
     ),
     startCapstoneChallenge: vi.fn(async () => ok(tree)),
+    dismissEscalation: vi.fn(async () => ok(node)),
     updateRoutes: vi.fn(async () => ok(tree)),
     reviewPracticeSnapshot: vi.fn(async () => ok({ hint: "Check your frame width." })),
   } as unknown as LearnStudioRpcClient & {
@@ -642,6 +644,7 @@ function createClient(tree: LearnTreeSnapshot, node: LearnNodeDocument = NODE) {
     readonly submitPretest: ReturnType<typeof vi.fn>;
     readonly dismissPretest: ReturnType<typeof vi.fn>;
     readonly startCapstoneChallenge: ReturnType<typeof vi.fn>;
+    readonly dismissEscalation: ReturnType<typeof vi.fn>;
     readonly updateRoutes: ReturnType<typeof vi.fn>;
   };
 }
@@ -6775,5 +6778,65 @@ describe("LearnWorkspaceView Hands-On session", () => {
       await userEvent.click(page.getByRole("button", { name: "Graph", exact: true }));
       await expect.element(token("Clean Boolean Cutouts, Skipped")).toBeVisible();
     }
+  });
+
+  it("offers a hint, another explanation, then an earlier lesson as failures add up", async () => {
+    await using _viewport = await widenViewport();
+    const failing = (
+      failureEscalation: NonNullable<LearnNodeDocument["failureEscalation"]>,
+      patch: Partial<LearnNodeDocument> = {},
+    ): LearnNodeDocument => ({ ...NODE, ...patch, failureEscalation });
+    const help = page.getByTestId("learn-failure-help");
+
+    const hint = failing({ consecutiveFailures: 3, tier: "hint" });
+    const client = await reset(makeTree(), hint);
+    tutor.canUseTutor = true;
+    client.dismissEscalation.mockResolvedValue({
+      ok: true,
+      data: failing({ consecutiveFailures: 3, tier: "hint", dismissedAtStreak: 3 }),
+    });
+    useLearnStudioStore.getState().setLessonOpen(true);
+    {
+      await using _screen = await render(<Workspace />);
+      // The only one: the offer takes the place of the lesson's own hint bar.
+      await expect.element(page.getByRole("button", { name: "Show a hint" })).toBeVisible();
+      await userEvent.click(help.getByRole("button", { name: "Not now" }));
+      expect(client.dismissEscalation).toHaveBeenCalledWith(
+        expect.objectContaining({ nodeSlug: "bevel", streak: 3 }),
+      );
+      await expect.element(help).not.toBeInTheDocument();
+    }
+
+    // The next rung is the solution, so the offer becomes another explanation.
+    await reset(makeTree(), failing({ consecutiveFailures: 4, tier: "hint" }, { hintLevel: 3 }));
+    tutor.canUseTutor = true;
+    useLearnStudioStore.getState().setLessonOpen(true);
+    {
+      await using _screen = await render(<Workspace />);
+      await userEvent.click(help.getByRole("button", { name: "Try a different explanation" }));
+      await expect.poll(() => tutor.sendToTutor.mock.calls.length).toBe(1);
+      expect(tutor.sendToTutor.mock.calls[0]?.[0]).toMatchObject({
+        prompt: expect.stringContaining("4 times in a row"),
+      });
+    }
+
+    const steppingBack = await reset(
+      makeRouteTree(),
+      failing({
+        consecutiveFailures: 7,
+        tier: "step-back",
+        recommendedPrerequisite: { slug: "basics", title: "Viewport Basics" },
+      }),
+    );
+    tutor.canUseTutor = true;
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _screen = await render(<Workspace followSelection />);
+    await expect
+      .element(help.getByRole("button", { name: "Review Viewport Basics" }))
+      .toBeVisible();
+    await userEvent.click(help.getByRole("button", { name: "Review Viewport Basics" }));
+    await expect
+      .poll(() => steppingBack.readNode)
+      .toHaveBeenLastCalledWith(expect.objectContaining({ nodeSlug: "basics" }));
   });
 });

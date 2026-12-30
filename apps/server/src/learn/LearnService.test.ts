@@ -15,6 +15,8 @@ import {
   type LearnTreeSnapshot,
 } from "@heurel/contracts/learn";
 import { LEGACY_LEARN_DATA_DIR } from "@heurel/shared/legacyNames";
+import { isLearnFailureHelpOffered } from "@heurel/shared/learnTree";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -31,6 +33,7 @@ import {
 } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as Fixtures from "./__fixtures__/ooxmlFixtures.ts";
+import { countLearnFailureStreak } from "./learnFailureStreak.ts";
 import * as LearnFileVerifier from "./LearnFileVerifier.ts";
 import * as LearnProgressStore from "./LearnProgressStore.ts";
 import * as LearnService from "./LearnService.ts";
@@ -202,6 +205,116 @@ describe("LearnService", () => {
       expect(plain.glossary).toEqual(beats.glossary);
     }).pipe(Effect.provide(layerTest)),
   );
+
+  describe("help after repeated failures", () => {
+    it("counts only real failures since the latest pass", () => {
+      const at = (second: number) => DateTime.formatIso(DateTime.makeUnsafe(second * 1_000));
+      const failed = (second: number, extra: object = {}) => ({
+        ranAt: at(second),
+        passed: false,
+        ...extra,
+      });
+      expect(
+        countLearnFailureStreak([
+          failed(0),
+          { ranAt: at(10), passed: true },
+          failed(20),
+          failed(30, { outcomeStatus: "inconclusive" }),
+          failed(40, { outcomeStatus: "environment_blocked", reasonCode: "exit_nonzero" }),
+          ...(
+            [
+              "timeout",
+              "spawn_error",
+              "no_check",
+              "file_missing",
+              "file_too_large",
+              "file_unreadable",
+            ] as const
+          ).map((reasonCode, index) => failed(50 + index * 10, { reasonCode })),
+          failed(200, { reasonCode: "assertion_failed", assessmentRevision: "a" }),
+          // A double click, a slow second try, and a try at a changed check.
+          failed(202, { reasonCode: "assertion_failed", assessmentRevision: "a" }),
+          failed(205, { reasonCode: "assertion_failed", assessmentRevision: "a" }),
+          failed(206, { reasonCode: "assertion_failed", assessmentRevision: "b" }),
+        ]),
+      ).toBe(4);
+    });
+
+    it.effect("offers more at 3, 5 and 7, and stays closed until the next tier", () =>
+      Effect.gen(function* () {
+        const learn = yield* LearnService.LearnService;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const workspaceRoot = yield* makeWorkspace;
+        yield* writePracticeFixture({ workspaceRoot });
+        const record = Effect.fn("test.record")(function* (
+          nodeSlug: string,
+          passed: boolean,
+          verifier: "quiz" | "uia" = "uia",
+        ) {
+          yield* TestClock.adjust("1 minute");
+          return yield* learn.recordExternalCheck({
+            workspaceRoot,
+            nodeSlug,
+            passed,
+            verifier,
+            ...(verifier === "quiz" ? { score: passed ? 1 : 0 } : {}),
+            summary: passed ? "Good." : "Not yet.",
+          });
+        });
+        const opened = yield* record("type-narrowing", true);
+        expect(opened.failureEscalation).toBeUndefined();
+
+        const lesson = "generic-unwrap";
+        yield* record(lesson, false, "quiz");
+        expect((yield* record(lesson, false)).failureEscalation).toEqual({
+          consecutiveFailures: 2,
+          tier: "none",
+        });
+        expect((yield* record(lesson, false)).failureEscalation?.tier).toBe("hint");
+        const closed = yield* learn.dismissEscalation({
+          workspaceRoot,
+          nodeSlug: lesson,
+          streak: 3,
+        });
+        expect(isLearnFailureHelpOffered(closed.failureEscalation!)).toBe(false);
+
+        const tree = yield* learn.getTree({ workspaceRoot });
+        const file = path.join(workspaceRoot, "course", "tree.json");
+        const course = JSON.parse(yield* fileSystem.readFileString(file));
+        const renamedLesson = course.nodes[0].children[1];
+        renamedLesson.id = tree.nodes.find((node) => node.slug === lesson)?.lessonId;
+        renamedLesson.slug = "unwrap-generics";
+        course.nodes[1].prerequisites = ["discriminated-unions", "unwrap-generics"];
+        yield* fileSystem.rename(
+          path.join(workspaceRoot, "course", "nodes", lesson),
+          path.join(workspaceRoot, "course", "nodes", "unwrap-generics"),
+        );
+        yield* fileSystem.writeFileString(file, JSON.stringify(course));
+
+        const fourth = yield* record("unwrap-generics", false);
+        expect(fourth.failureEscalation).toMatchObject({
+          consecutiveFailures: 4,
+          dismissedAtStreak: 3,
+        });
+        expect(isLearnFailureHelpOffered(fourth.failureEscalation!)).toBe(false);
+        const fifth = yield* record("unwrap-generics", false);
+        expect(fifth.failureEscalation?.tier).toBe("explain");
+        expect(isLearnFailureHelpOffered(fifth.failureEscalation!)).toBe(true);
+        yield* record("unwrap-generics", false);
+        expect((yield* record("unwrap-generics", false)).failureEscalation).toMatchObject({
+          tier: "step-back",
+          recommendedPrerequisite: { slug: "type-narrowing" },
+        });
+
+        expect((yield* record("unwrap-generics", true)).failureEscalation).toBeUndefined();
+        yield* record("unwrap-generics", false);
+        yield* record("unwrap-generics", false);
+        const again = yield* record("unwrap-generics", false);
+        expect(again.failureEscalation).toEqual({ consecutiveFailures: 3, tier: "hint" });
+      }).pipe(Effect.provide(layerTest)),
+    );
+  });
 
   describe("early final project", () => {
     const capstoneSlug = "typed-event-pipeline";

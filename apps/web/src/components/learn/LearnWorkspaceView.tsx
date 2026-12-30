@@ -180,6 +180,7 @@ import {
 } from "./learnQuickHelpStore";
 import { matchLearnShortcut, useLearnShortcutOverrides } from "./learnShortcuts";
 import { LearnEnrichCourse, useLearnEnrichRun } from "./LearnEnrichCourse";
+import { LearnFailureHelp, learnFailureOffer } from "./LearnFailureHelp";
 import { LearnFinalProjectBanner } from "./LearnFinalProjectBanner";
 import { LearnSkillTreeCanvas } from "./LearnSkillTreeCanvas";
 import {
@@ -204,6 +205,7 @@ import {
   buildAskTutorSelectionPrompt,
   buildContinueMarginNotePrompt,
   buildRewriteSelectionPrompt,
+  buildDifferentExplanationPrompt,
   buildExplainNodePrompt,
   LEARN_SNAP_PROMPTS,
 } from "./learnTutor.logic";
@@ -1922,6 +1924,28 @@ export function LearnWorkspaceView({
     cacheNodeDoc(result.data);
     await refreshTree(result.data.courseId);
   };
+  const dismissFailureHelp = async () => {
+    const streak = nodeDoc?.failureEscalation?.consecutiveFailures;
+    if (!workspaceRoot || !nodeDoc || streak === undefined || hintPending) return;
+    setHintPending(true);
+    const result = await client.dismissEscalation({
+      workspaceRoot,
+      ...learnLessonRef(nodeDoc),
+      streak,
+    });
+    setHintPending(false);
+    if (result.ok) cacheNodeDoc(result.data);
+    else setError(result.message);
+  };
+  // The offer of a hint takes the hint bar's place instead of repeating it.
+  const hintsInHelp =
+    nodeDoc !== null &&
+    nodeDoc.status !== "locked" &&
+    learnFailureOffer(nodeDoc, {
+      canHint: permissions.canRequestHint,
+      canExplain: tutorEnabled && tutorNodeContext !== null,
+      canReview: true,
+    }) === "hint";
   const canRequestSelectedHint =
     permissions.canRequestHint &&
     nodeDoc !== null &&
@@ -2222,6 +2246,16 @@ export function LearnWorkspaceView({
       ? nodeDoc.exercisePath
       : null;
   const editorOpen = Boolean(environmentId && editablePath && editorSlug === nodeDoc?.slug);
+  const openExerciseButton =
+    nodeDoc && editablePath && environmentId && !editorOpen ? (
+      <Button size="xs" variant="outline" onClick={() => setEditorSlug(nodeDoc.slug)}>
+        <T>Open exercise</T>
+      </Button>
+    ) : null;
+  const hintBarStyle =
+    detailsInset > 0
+      ? ({ "--learn-lesson-inset-right": `${detailsInset + 16}px` } as CSSProperties)
+      : undefined;
   const lessonUnmet =
     tree && lessonShown && selected
       ? unmetLearnPrerequisites(selected, new Map(tree.nodes.map((node) => [node.slug, node])))
@@ -3024,19 +3058,43 @@ export function LearnWorkspaceView({
                     </Suspense>
                   ) : null}
                 </div>
+                {nodeDoc && nodeDoc.status !== "locked" ? (
+                  <LearnFailureHelp
+                    node={nodeDoc}
+                    busy={hintPending}
+                    showHint={hintsInHelp || nodeDoc.quiz !== undefined}
+                    onHint={permissions.canRequestHint ? () => void requestHint() : undefined}
+                    onExplain={
+                      tutorEnabled && tutorNodeContext
+                        ? () =>
+                            askTutor({
+                              prompt: buildDifferentExplanationPrompt({
+                                ...tutorNodeContext,
+                                exercisePath: nodeDoc.exercisePath,
+                                failures: nodeDoc.failureEscalation?.consecutiveFailures ?? 0,
+                              }),
+                              titleSeed: `Explain ${tutorNodeContext.nodeTitle}`,
+                            })
+                        : undefined
+                    }
+                    onReview={openLesson}
+                    onDismiss={
+                      permissions.canDismissEscalation ? () => void dismissFailureHelp() : undefined
+                    }
+                    className="border-t border-border/70 bg-card/85 px-4 py-2 md:pe-(--learn-lesson-inset-right)"
+                    style={hintBarStyle}
+                  >
+                    {hintsInHelp ? openExerciseButton : null}
+                  </LearnFailureHelp>
+                ) : null}
                 {nodeDoc &&
                 nodeDoc.status !== "locked" &&
+                !hintsInHelp &&
                 (nodeDoc.hasCheck || nodeDoc.wager || nodeDoc.assessmentCapability?.wager) &&
                 !nodeDoc.quiz ? (
                   <div
                     className="flex flex-wrap items-center gap-2.5 border-t border-border/70 bg-background/80 px-4 py-2 text-xs md:pe-(--learn-lesson-inset-right)"
-                    style={
-                      detailsInset > 0
-                        ? ({
-                            "--learn-lesson-inset-right": `${detailsInset + 16}px`,
-                          } as CSSProperties)
-                        : undefined
-                    }
+                    style={hintBarStyle}
                   >
                     <LightbulbIcon
                       aria-hidden="true"
@@ -3047,15 +3105,7 @@ export function LearnWorkspaceView({
                         <T>Stuck? Ask for a hint.</T>
                       )}
                     </p>
-                    {editablePath && environmentId && !editorOpen ? (
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        onClick={() => setEditorSlug(nodeDoc.slug)}
-                      >
-                        <T>Open exercise</T>
-                      </Button>
-                    ) : null}
+                    {openExerciseButton}
                     <Button
                       size="xs"
                       variant="outline"

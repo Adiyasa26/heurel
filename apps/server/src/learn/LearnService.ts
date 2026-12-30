@@ -17,6 +17,8 @@ import {
   type LearnCourseCompileReport,
   type LearnCourseIdSource,
   type LearnCancelCapstoneChallengeInput,
+  type LearnDismissEscalationInput,
+  type LearnFailureEscalation,
   type LearnDismissPretestInput,
   type LearnStartCapstoneChallengeInput,
   type LearnDisputeEntry,
@@ -117,6 +119,7 @@ import {
   isLearnNodeDone,
   learnNodeCompletesOnRead,
   nextLearnHintLevel,
+  learnFailureTier,
   normalizeLearnTarget,
   parseLearnNodeMarkdown,
   parseLearnRelationshipsJson,
@@ -178,6 +181,7 @@ import {
   isLearnReadinessCertifiable,
   LEARN_MASTERY_QUIZ_THRESHOLD,
 } from "./learnMasteryGate.ts";
+import { countLearnFailureStreak } from "./learnFailureStreak.ts";
 import * as LearnCourseResults from "./LearnCourseResults.ts";
 import * as LearnFileVerifier from "./LearnFileVerifier.ts";
 import {
@@ -335,6 +339,10 @@ export class LearnService extends Context.Service<
       input: LearnStartCapstoneChallengeInput,
     ) => Effect.Effect<LearnTreeSnapshot, LearnError>;
     /** Puts the final project back behind its prerequisites, unless it is passed already. */
+    /** Hides the help offer after repeated failures until the next tier. */
+    readonly dismissEscalation: (
+      input: LearnDismissEscalationInput,
+    ) => Effect.Effect<LearnNodeDocument, LearnError>;
     readonly cancelCapstoneChallenge: (
       input: LearnCancelCapstoneChallengeInput,
     ) => Effect.Effect<LearnTreeSnapshot, LearnError>;
@@ -1476,6 +1484,72 @@ const lockedPreview = (state: Assembled, node: AssembledNode): LearnNodeDocument
   };
 };
 
+/** A pass ends the offer, so failures after it are offered help from the first tier again. */
+const withoutEndedDismissals = (
+  progress: LearnOverlayService.LearnProgress,
+): LearnOverlayService.LearnProgress => {
+  const { dismissedEscalation, ...rest } = progress;
+  if (dismissedEscalation === undefined) return progress;
+  const open = Object.entries(dismissedEscalation).filter(
+    ([slug]) => countLearnFailureStreak(nodeProgress(progress, slug).checkHistory) > 0,
+  );
+  return open.length === 0 ? rest : { ...rest, dismissedEscalation: Object.fromEntries(open) };
+};
+
+/** Weakest first; a locked lesson is a last resort, since the learner cannot study it yet. */
+const REVIEW_ORDER: ReadonlyArray<LearnNodeStatus> = [
+  "active",
+  "assisted",
+  "verified",
+  "owned",
+  "locked",
+];
+
+const prerequisiteToReview = (state: Assembled, node: AssembledNode) => {
+  const prerequisites = node.prerequisites?.length
+    ? node.prerequisites
+    : node.parentSlug === undefined
+      ? []
+      : [node.parentSlug];
+  const masteredAt = (slug: string) => {
+    const { fsrs, lastCheck, readAt } = nodeProgress(state.progress, slug);
+    return fsrs?.lastReviewedAt ?? lastCheck?.ranAt ?? readAt ?? "";
+  };
+  return prerequisites
+    .flatMap((slug) => {
+      const candidate = slug === node.slug ? undefined : state.bySlug.get(slug);
+      return candidate === undefined || candidate.status === "stub" ? [] : [candidate];
+    })
+    .toSorted(
+      (left, right) =>
+        REVIEW_ORDER.indexOf(left.status) - REVIEW_ORDER.indexOf(right.status) ||
+        masteredAt(left.slug).localeCompare(masteredAt(right.slug)),
+    )[0];
+};
+
+const failureEscalationOf = (
+  state: Assembled,
+  node: AssembledNode,
+): LearnFailureEscalation | undefined => {
+  const consecutiveFailures = countLearnFailureStreak(
+    nodeProgress(state.progress, node.slug).checkHistory,
+  );
+  if (consecutiveFailures === 0) return undefined;
+  const tier = learnFailureTier(consecutiveFailures);
+  const prerequisite = tier === "step-back" ? prerequisiteToReview(state, node) : undefined;
+  const dismissedAtStreak = state.progress.dismissedEscalation?.[node.slug];
+  return {
+    consecutiveFailures,
+    tier,
+    ...(prerequisite === undefined
+      ? {}
+      : {
+          recommendedPrerequisite: { slug: prerequisite.slug, title: prerequisite.title },
+        }),
+    ...(dismissedAtStreak === undefined ? {} : { dismissedAtStreak }),
+  };
+};
+
 const toDocument = (
   state: Assembled,
   node: AssembledNode,
@@ -1494,6 +1568,7 @@ const toDocument = (
     parseLearnPracticeUrl(node.target?.practiceUrl)?.href ??
     parseLearnPracticeUrl(state.course.practiceUrl)?.href ??
     parseLearnPracticeUrl(state.course.target?.practiceUrl)?.href;
+  const failureEscalation = failureEscalationOf(state, node);
   const applied = new Set(node.projection.appliedPatchIds);
   const orphaned = new Set(node.projection.orphanedPatchIds);
   const fsrs = liveFsrs(progress.fsrs, nowIso);
@@ -1547,6 +1622,7 @@ const toDocument = (
     ...(progress.lastRecheckFailureCriteria === undefined
       ? {}
       : { lastRecheckFailureCriteria: progress.lastRecheckFailureCriteria }),
+    ...(failureEscalation === undefined ? {} : { failureEscalation }),
     ...(exercisePath === undefined ? {} : { exercisePath }),
     ...(node.prerequisites === undefined || node.prerequisites.length === 0
       ? {}
@@ -2774,7 +2850,9 @@ const make = Effect.gen(function* () {
       (latest) =>
         Result.map(change(assemble(state, latest)), ({ progress, routes, value }) => ({
           records: {
-            progress: settleCapstoneChallenge(state.nodes, progress, options?.capstoneRun),
+            progress: withoutEndedDismissals(
+              settleCapstoneChallenge(state.nodes, progress, options?.capstoneRun),
+            ),
             routes: routes ?? latest.routes,
           },
           value,
@@ -4706,6 +4784,34 @@ const make = Effect.gen(function* () {
     return yield* snapshot(saved);
   });
 
+  const dismissEscalation: LearnService["Service"]["dismissEscalation"] = Effect.fn(
+    "LearnService.dismissEscalation",
+  )(function* (input) {
+    const state = yield* loadForChange(input);
+    const saved = yield* save(state, (latest) =>
+      Result.map(findNode(latest, input), (node) => {
+        const { progress } = latest;
+        const streak = countLearnFailureStreak(nodeProgress(progress, node.slug).checkHistory);
+        return {
+          progress: {
+            ...progress,
+            dismissedEscalation: {
+              ...progress.dismissedEscalation,
+              // A failure saved since the learner looked may have reached a tier they never saw.
+              [node.slug]: Math.min(input.streak, streak),
+            },
+          },
+          value: node.slug,
+        };
+      }),
+    );
+    return yield* buildDocument(
+      saved.state,
+      yield* requireNode(saved.state, saved.value),
+      yield* now,
+    );
+  }, locked);
+
   const preflight: LearnService["Service"]["preflight"] = Effect.fn("LearnService.preflight")(
     function* (input) {
       const workspace = yield* overlay.resolveWorkspace(input.workspaceRoot);
@@ -5174,6 +5280,7 @@ const make = Effect.gen(function* () {
     dismissPretest,
     startCapstoneChallenge,
     cancelCapstoneChallenge,
+    dismissEscalation,
     preflight,
     compileCourse,
     recordWager,

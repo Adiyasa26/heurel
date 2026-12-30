@@ -231,6 +231,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.learnDismissPretest]: "learn",
   [WS_METHODS.learnStartCapstoneChallenge]: "learn",
   [WS_METHODS.learnCancelCapstoneChallenge]: "learn",
+  [WS_METHODS.learnDismissEscalation]: "learn",
   [WS_METHODS.learnPreflight]: "learn",
   [WS_METHODS.learnCompileCourse]: "learn",
   [WS_METHODS.learnRecordWager]: "learn",

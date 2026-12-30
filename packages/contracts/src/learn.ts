@@ -1154,6 +1154,18 @@ const LearnBlockingPrerequisite = Schema.Struct({
   canUnlockByQuiz: Schema.Boolean,
 });
 
+/** Help offered after real failures in a row; the server counts them from the check history. */
+export const LearnFailureEscalation = Schema.Struct({
+  consecutiveFailures: NonNegativeInt,
+  tier: Schema.Literals(["none", "hint", "explain", "step-back"]),
+  recommendedPrerequisite: Schema.optional(
+    Schema.Struct({ slug: LearnSlug, title: Schema.String }),
+  ),
+  /** The learner closed the offer at this count; the next tier offers help again. */
+  dismissedAtStreak: Schema.optional(NonNegativeInt),
+});
+export type LearnFailureEscalation = typeof LearnFailureEscalation.Type;
+
 export const LearnNodeDocument = Schema.Struct({
   previewOnly: Schema.optional(Schema.Boolean),
   teaser: Schema.optional(Schema.String.check(Schema.isMaxLength(600))),
@@ -1192,6 +1204,8 @@ export const LearnNodeDocument = Schema.Struct({
   lastRecheckFailure: Schema.optional(LearnCheckResult),
   /** Criteria from the latest failed recheck while keeping the prior passing check intact. */
   lastRecheckFailureCriteria: Schema.optional(Schema.Array(LearnCheckCriterion)),
+  /** Absent while the latest graded check passed or none ran. */
+  failureEscalation: Schema.optional(LearnFailureEscalation),
   /** Workspace-relative path of the node's exercise file, only when it stays inside the workspace. */
   exercisePath: Schema.optional(Schema.String.check(Schema.isMaxLength(1_024))),
   prerequisites: Schema.optional(Schema.Array(LearnSlug)),
@@ -1860,6 +1874,15 @@ export const LearnCancelCapstoneChallengeInput = Schema.Struct({
   ...LearnReadResultsFields,
 });
 export type LearnCancelCapstoneChallengeInput = typeof LearnCancelCapstoneChallengeInput.Type;
+
+/** Input to `learn.dismissEscalation`: hides the help offer until the next tier. */
+export const LearnDismissEscalationInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  ...LearnLessonFields,
+  /** The failure count that the learner saw. */
+  streak: NonNegativeInt,
+});
+export type LearnDismissEscalationInput = typeof LearnDismissEscalationInput.Type;
 
 export const LearnPreflightStatus = Schema.Literals([
   "ready",

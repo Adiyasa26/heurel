@@ -10,6 +10,7 @@ import {
   LearnCognitiveType,
   type LearnCourseCompileIssue,
   type LearnCourseCompletion,
+  type LearnFailureEscalation,
   LearnKnowledgeRelationship,
   LearnFileCheckSpec,
   type LearnHintLevel,
@@ -2322,5 +2323,16 @@ export function buildLearnHintLadder(source: {
 
 export const nextLearnHintLevel = (level: LearnHintLevel): LearnHintLevel =>
   level >= 4 ? 4 : ((level + 1) as LearnHintLevel);
+
+/** The help that this many real failures in a row call for. */
+export const learnFailureTier = (failures: number): LearnFailureEscalation["tier"] =>
+  failures >= 7 ? "step-back" : failures >= 5 ? "explain" : failures >= 3 ? "hint" : "none";
+
+/** Closing an offer hides it until the failures reach the next tier. */
+export const isLearnFailureHelpOffered = ({
+  tier,
+  dismissedAtStreak = 0,
+}: Pick<LearnFailureEscalation, "tier" | "dismissedAtStreak">) =>
+  tier !== "none" && tier !== learnFailureTier(dismissedAtStreak);
 
 export const learnHintCreatesTwinRep = (level: LearnHintLevel) => level >= ASSISTED_HINT_LEVEL;
