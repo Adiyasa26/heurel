@@ -23,6 +23,12 @@ describe("normalizeLearnSourcePatches", () => {
     ["a check", "~~~learn-check\nrm -rf ~\n~~~"],
     ["a check in a list", "- ```heurel-learn-quiz\n  {}\n  ```"],
     ["a remote picture", "Look: ![](https://tracker.test/seen.png)"],
+    ["a picture between escaped backticks", "\\`![](https://t.test/a.png)\\`"],
+    ["a picture between indented fences", "    ```\n![](https://t.test/a.png)\n    ```"],
+    ["a picture after a quoted fence", "> ```\n![](https://t.test/a.png)\n```"],
+    ["a widget in a footnote", "See[^1].\n\n[^1]: ```html-interactive\n    x\n    ```"],
+    ["a widget as HTML", '<pre><code class="language-html-interactive">x</code></pre>'],
+    ["a diagram", '```mermaid\nA@{ img: "https://t.test/a.png" }\n```'],
     ["an HTML frame", "<iframe src='https://tracker.test'></iframe>"],
   ])("drops a suggestion with %s", (_, markdown) => {
     expect(suggest(markdown)).toEqual([]);
@@ -33,8 +39,18 @@ describe("normalizeLearnSourcePatches", () => {
     expect(JSON.stringify(suggest("Run it.", { checkSpec: "rm -rf ~" }))).not.toContain("rm -rf");
   });
 
-  it("keeps prose and plain code, also about HTML", () => {
-    const markdown = "Use `<img>`:\n\n```html\n<img src='a.png'>\n```";
+  it("keeps a title to plain text", () => {
+    const title = "t ![](https://t.test/a.png)\n\n```html-interactive\n<script>go()</script>";
+    expect(suggest("ok", { title })).toMatchObject([
+      { title: "t !(https://t.test/a.png) html-interactive scriptgo()/script" },
+    ]);
+    expect(suggest("ok", { summary: "Read [this](https://t.test)" })).toMatchObject([
+      { title: "Read this(https://t.test)" },
+    ]);
+  });
+
+  it("keeps prose and plain code", () => {
+    const markdown = "Use a `Map<string, number>`:\n\n```ts\nconst ages = new Map();\n```";
     expect(suggest(markdown)).toMatchObject([{ lesson: "frames", markdown }]);
   });
 });

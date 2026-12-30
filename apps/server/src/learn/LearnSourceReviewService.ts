@@ -5,9 +5,15 @@ import {
   type LearnSuggestChangesFromSourceResult,
 } from "@heurel/contracts/learn";
 import type { LearnSourceSuggestion } from "@heurel/provider-core/server/textGeneration";
-import { sliceText } from "@heurel/provider-core/server/textGenerationUtils";
+import { plainLearnTitle } from "@heurel/provider-core/server/learnSourcePrompts";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
-import { resolveLearnSelectionAnchor, slugifyLearnName } from "@heurel/shared/learnTree";
+import {
+  paragraphEnd,
+  paragraphStart,
+  resolveLearnSelectionAnchor,
+  slugifyLearnName,
+} from "@heurel/shared/learnTree";
+import { isMarkdownProseRange } from "@heurel/shared/markdownProseRange";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -66,9 +72,18 @@ const anchorQuote = (material: string, quoted: string): LearnSelectionAnchor | u
   };
 };
 
-/** Whether replacing the quote would take out most of a lesson, or a block that is not prose. */
-const isTooMuchToReplace = (material: string, { text }: LearnSelectionAnchor) =>
-  text.length * 2 > material.trim().length || /^(?:---|[ \t>]*(?:`{3}|~{3}))/m.test(text);
+/** Whether the change stays in prose and leaves most of the lesson as it is. */
+const canChangeAt = (
+  op: "insert" | "rewrite",
+  material: string,
+  { end, start, text }: LearnSelectionAnchor,
+) =>
+  op === "insert"
+    ? // The new text goes before or after the whole paragraph, which can run on into a code block.
+      isMarkdownProseRange(material, paragraphStart(material, start), paragraphEnd(material, end))
+    : text.length * 2 <= material.trim().length &&
+      !/^---/m.test(text) &&
+      isMarkdownProseRange(material, start, end);
 
 /** Turns what a model answered into proposals that can only ever add or replace prose. */
 const toSourcePatches = (
@@ -105,11 +120,9 @@ const toSourcePatches = (
       case "rewrite": {
         const anchor = anchorQuote(material, suggestion.quote);
         // Without its anchor a rewrite would replace the whole lesson.
-        if (
-          anchor === undefined ||
-          (suggestion.op === "rewrite" && isTooMuchToReplace(material, anchor))
-        ) {
-          const title = sliceText(summary, 200).trim();
+        if (anchor === undefined || !canChangeAt(suggestion.op, material, anchor)) {
+          const title = plainLearnTitle(summary);
+          if (title === "") return [];
           return [
             {
               nodeSlug,

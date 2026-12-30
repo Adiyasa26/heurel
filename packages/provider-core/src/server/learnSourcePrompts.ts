@@ -89,28 +89,36 @@ export const LearnSourcePatchesLenientRawOutput = Schema.Struct({
 });
 type LenientOutput = typeof LearnSourcePatchesLenientRawOutput.Type;
 
-const FENCE = /^[ \t>*+\-\d.)]*(?:`{3,}|~{3,})(.*)$/gm;
+const FENCE_INFO = /(?:`{3,}|~{3,})([^\n\r]*)/g;
 const CODE_LANGUAGE = /^[a-z\d+#._-]{1,30}$/i;
 /** Fences that Heurel runs or draws, or that can report a check as passed. */
-const ACTIVE_LANGUAGE = /learn|interactive|stage/i;
+const ACTIVE_LANGUAGE = /learn|interactive|stage|mermaid/i;
 const EMBEDDED =
-  /!\[|<\s*(?:img|picture|iframe|object|embed|script|style|link|svg|video|audio|form)\b/i;
+  /!\[|<\s*(?:img|picture|source|iframe|object|embed|script|style|link|svg|video|audio|form|input|pre|code)\b/i;
 
 /**
  * Text and plain code only. An untrusted page must not bring anything that runs in a lesson, nor
- * a picture whose address tells its owner that the lesson was read.
+ * a picture whose address tells its owner that the lesson was read. The lesson around the text
+ * decides what is code, so these are refused in code examples too.
  */
 function isPlainProse(markdown: string): boolean {
-  for (const [, info] of markdown.matchAll(FENCE)) {
+  for (const [, info] of markdown.matchAll(FENCE_INFO)) {
     const language = info!.trim();
     if (language === "") continue;
     if (!CODE_LANGUAGE.test(language) || ACTIVE_LANGUAGE.test(language)) return false;
   }
-  const prose = markdown
-    .replace(/^[ \t>*+\-\d.)]*(`{3,}|~{3,}).*\n[\s\S]*?^[ \t>]*\1[ \t]*$/gm, "")
-    .replace(/(`+)[^`\n]+\1/g, "");
-  return !EMBEDDED.test(prose);
+  return !EMBEDDED.test(markdown);
 }
+
+/** A heading or link text in the lesson, so without anything Markdown or HTML could act on. */
+export const plainLearnTitle = (text: string) =>
+  sliceText(
+    text
+      .replace(/[`<>[\]\\]/g, "")
+      .replace(/\s+/g, " ")
+      .trim(),
+    200,
+  ).trim();
 
 function normalizeSuggestion(
   raw: LenientOutput["suggestions"][number],
@@ -124,7 +132,8 @@ function normalizeSuggestion(
   }
   const base = { lesson, summary, markdown };
   const quote = raw.quote ?? "";
-  const title = sliceText(raw.title?.trim() ?? "", 200).trim();
+  const title = plainLearnTitle(raw.title ?? "") || plainLearnTitle(summary);
+  if (title === "") return undefined;
   switch (raw.op) {
     case "insert":
       return {
@@ -137,12 +146,10 @@ function normalizeSuggestion(
       return { ...base, op: "rewrite", quote };
     case "attach":
       return raw.kind === "example" || raw.kind === "reference"
-        ? { ...base, op: "attach", kind: raw.kind, title: title || sliceText(summary, 200).trim() }
+        ? { ...base, op: "attach", kind: raw.kind, title }
         : undefined;
     case "split":
-      return title === ""
-        ? undefined
-        : { ...base, op: "split", childSlug: raw.slug?.trim() ?? "", title };
+      return { ...base, op: "split", childSlug: raw.slug?.trim() ?? "", title };
     default:
       return undefined;
   }

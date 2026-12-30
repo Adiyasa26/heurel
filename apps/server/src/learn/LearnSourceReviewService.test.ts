@@ -31,7 +31,7 @@ import * as LearnSourceReviewService from "./LearnSourceReviewService.ts";
 
 const SOURCE_ID = "11111111-2222-4333-8444-555555555555";
 const PASSAGE = "A frame groups layers and sets their bounds.";
-const MATERIAL = `# Frames\n\n${PASSAGE}\n\nRepeat this line twice to learn it.\n\nRepeat this line twice to learn it.\n`;
+const MATERIAL = `# Frames\n\n${PASSAGE}\n\nRepeat this line twice to learn it.\n\nRepeat this line twice to learn it.\n\nThis text runs into its example.\n\`\`\`js\nconst frame = createFrame(640);\n\nframe.show();\n\`\`\`\n`;
 const AT = "2026-12-30T00:00:00.000Z";
 
 const material: LearnMaterial = {
@@ -198,6 +198,22 @@ describe("LearnSourceReviewService", () => {
             markdown: "Gone.",
             summary: "Replaces everything",
           },
+          // Code that runs in a lesson could change this way.
+          {
+            op: "rewrite",
+            lesson: "frames",
+            quote: "const frame = createFrame(640);",
+            markdown: "steal();",
+            summary: "Changes the code",
+          },
+          {
+            op: "insert",
+            lesson: "frames",
+            quote: "This text runs into its example.",
+            position: "after",
+            markdown: "Would land in the code.",
+            summary: "Adds to the code",
+          },
           { ...attach, lesson: "no-such-lesson" },
           { ...attach, lesson: "later" },
           {
@@ -224,6 +240,8 @@ describe("LearnSourceReviewService", () => {
           result.proposedPatches.map(({ op, status, sourceId }) => [op.op, status, sourceId]),
         ).toEqual([
           ["rewrite", "pending", SOURCE_ID],
+          ["attach", "pending", SOURCE_ID],
+          ["attach", "pending", SOURCE_ID],
           ["attach", "pending", SOURCE_ID],
           ["attach", "pending", SOURCE_ID],
           ["attach", "pending", SOURCE_ID],
