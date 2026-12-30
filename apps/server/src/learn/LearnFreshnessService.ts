@@ -106,8 +106,13 @@ const groupChanges = (parts: ReadonlySet<string>, other: ReadonlySet<string>) =>
   const groups = new Map<string, string[]>();
   let anchor = "";
   for (const part of parts) {
-    if (other.has(part)) anchor = part;
-    else groups.set(anchor, [...(groups.get(anchor) ?? []), part]);
+    if (other.has(part)) {
+      anchor = part;
+      continue;
+    }
+    const group = groups.get(anchor);
+    if (group === undefined) groups.set(anchor, [part]);
+    else group.push(part);
   }
   return groups;
 };
