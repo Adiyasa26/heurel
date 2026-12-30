@@ -132,6 +132,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.learnSetNotePrivacy]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnReanchorNote]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnDeleteNote]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnCreateDraftFromNotes]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnListSimplifications]: AuthFilesystemReadScope,
   [WS_METHODS.learnSimplifyPassage]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnSetSimplificationActive]: AuthFilesystemWriteScope,

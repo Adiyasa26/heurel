@@ -1,5 +1,10 @@
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
-import type { LearnNoteRecord, LearnSlug } from "@heurel/contracts/learn";
+import type {
+  LearnCreateDraftFromNotesInput,
+  LearnDraft,
+  LearnNoteRecord,
+  LearnSlug,
+} from "@heurel/contracts/learn";
 import { useEffect, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -24,6 +29,12 @@ export interface LearnNotebookModel {
   readonly update: (note: LearnNoteRecord, body: string) => Promise<LearnNoteOutcome>;
   readonly setPrivate: (note: LearnNoteRecord, isPrivate: boolean) => Promise<LearnNoteOutcome>;
   readonly remove: (note: LearnNoteRecord) => Promise<LearnNoteOutcome>;
+  /** Undefined on a server that cannot start a course from notes. */
+  readonly createDraft:
+    | ((
+        input: Omit<LearnCreateDraftFromNotesInput, "workspaceRoot" | "courseId">,
+      ) => Promise<LearnCallResult<LearnDraft>>)
+    | undefined;
 }
 
 /** Null on a server or connection without the Notebook. */
@@ -47,9 +58,9 @@ export function useLearnNotebook({
   const client = useLearnRpcClient(environmentId);
   const { canUseNotes } = useLearnPermissions(environmentId);
   const configs = useServerConfigs();
-  const supported =
-    environmentId !== null &&
-    configs.get(environmentId)?.environment.capabilities.learnNotebook === true;
+  const capabilities =
+    environmentId === null ? undefined : configs.get(environmentId)?.environment.capabilities;
+  const supported = capabilities?.learnNotebook === true;
   const course =
     supported && canUseNotes && workspaceRoot !== null && courseId !== undefined
       ? { workspaceRoot, courseId }
@@ -131,5 +142,14 @@ export function useLearnNotebook({
     setPrivate: async (note, isPrivate) =>
       settle(await client.setNotePrivacy({ ...course, noteId: note.id, isPrivate }), note),
     remove: async (note) => settle(await client.deleteNote({ ...course, noteId: note.id }), note),
+    createDraft:
+      capabilities?.learnCourseFromNotes === true
+        ? async (input) => {
+            const result = await client.createDraftFromNotes({ ...course, ...input });
+            // A note is gone, or became private, since this list was read.
+            if (!result.ok) reload();
+            return result;
+          }
+        : undefined,
   };
 }

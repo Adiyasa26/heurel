@@ -1,5 +1,6 @@
 import type {
   LearnAskMarginQuestionInput,
+  LearnCreateDraftFromNotesInput,
   LearnCreateNoteInput,
   LearnDeleteNoteInput,
   LearnGetNotebookInput,
@@ -17,7 +18,7 @@ import type {
   LearnUpdateNoteInput,
 } from "@heurel/contracts/learn";
 import { LEARN_MARGIN_MAX_TURNS } from "@heurel/contracts/learn";
-import { sortLearnNotebook } from "@heurel/shared/learnNotebook";
+import { formatLearnNotebookMarkdown, sortLearnNotebook } from "@heurel/shared/learnNotebook";
 import { LEARN_PROFILE_GENERATION_MAX_CHARS } from "@heurel/shared/learnProfile";
 import { type LearnTextRange, resolveLearnSelectionAnchor } from "@heurel/shared/learnTree";
 import * as Context from "effect/Context";
@@ -55,6 +56,13 @@ export class LearnNoteService extends Context.Service<
     readonly getNotebook: (
       input: LearnGetNotebookInput,
     ) => Effect.Effect<LearnNotebook, LearnError>;
+    /** The chosen notes as one text in reading order. Refuses private ones without permission. */
+    readonly exportNotes: (
+      input: Pick<
+        LearnCreateDraftFromNotesInput,
+        "workspaceRoot" | "courseId" | "noteIds" | "privateNoteIds"
+      >,
+    ) => Effect.Effect<string, LearnError>;
     /** Asks the selected model once, without tools, and keeps the answer beside the passage. */
     readonly askMarginQuestion: (
       input: LearnAskMarginQuestionInput,
@@ -460,6 +468,34 @@ const make = Effect.gen(function* () {
       .toSorted((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
   });
 
+  const exportNotes: LearnNoteService["Service"]["exportNotes"] = Effect.fn(
+    "LearnNoteService.exportNotes",
+  )(function* (input) {
+    const { course, journal, own, shared } = yield* readAll(input);
+    const chosen = new Map(
+      [...shared, ...journal, ...own].map((note) => [note.id, follow(course, note)]),
+    );
+    const notes = yield* Effect.forEach(new Set(input.noteIds), (noteId) => {
+      const note = chosen.get(noteId);
+      return note === undefined
+        ? Effect.fail(new LearnNoteNotFoundError({ noteId }))
+        : Effect.succeed(note);
+    });
+    if (notes.some(({ id, isPrivate }) => isPrivate && !input.privateNoteIds.includes(id))) {
+      return yield* new LearnInvalidRequestError({ reason: "private-notes-require-confirmation" });
+    }
+    return formatLearnNotebookMarkdown(
+      course.map,
+      sortLearnNotebook(course.map, notes, (note) => startOf(course, note)),
+      {
+        courseNotes: "Course notes",
+        otherLessons: "Other lessons",
+        changed: "Text changed",
+        question: "Question:",
+      },
+    );
+  });
+
   const getNotebook: LearnNoteService["Service"]["getNotebook"] = Effect.fn(
     "LearnNoteService.getNotebook",
   )(function* (input) {
@@ -682,6 +718,7 @@ const make = Effect.gen(function* () {
   return LearnNoteService.of({
     listNotes,
     getNotebook,
+    exportNotes,
     askMarginQuestion,
     createNote,
     updateNote,

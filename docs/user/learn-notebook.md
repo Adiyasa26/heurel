@@ -12,6 +12,12 @@ Use the filters or the search field at the top. Choose a chapter's name to fold 
 
 **Copy as Markdown** copies the notes that match your filter and search, with their chapters, lessons and quotes. Notes in folded chapters are copied too. If some are private, Heurel asks whether to copy them too.
 
+## Start a course from your notes
+
+Choose **Select notes**, tick up to 50 notes or whole chapters, then choose **New course from notes**. Heurel opens a new course draft with the notes attached as a file. Your notes stay in this course, and later changes to them do not reach the draft.
+
+If some of the notes are private, Heurel asks first. The AI provider that creates the new course reads every note you include.
+
 ## Private notes
 
 **Private to me** works as it does on [cards beside a lesson](learn-notes.md#private-cards), and here also on journal entries. A private entry leaves the course's `journal.md` file, so your tutor cannot read it any more. Turn it off to put the entry back.

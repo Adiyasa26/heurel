@@ -357,6 +357,7 @@ import * as LearnIntakeService from "./learn/LearnIntakeService.ts";
 import * as LearnFreshnessService from "./learn/LearnFreshnessService.ts";
 import * as LearnLibraryService from "./learn/LearnLibraryService.ts";
 import * as LearnMapIds from "./learn/LearnMapIds.ts";
+import * as LearnNotesDraftService from "./learn/LearnNotesDraftService.ts";
 import * as LearnNoteService from "./learn/LearnNoteService.ts";
 import * as LearnPracticeReviewService from "./learn/LearnPracticeReviewService.ts";
 import * as LearnSourceConflictService from "./learn/LearnSourceConflictService.ts";
@@ -3538,6 +3539,7 @@ const layerWsRpc = (
         const learnProfile = yield* LearnProfileService.LearnProfileService;
         const learnPracticeReview = yield* LearnPracticeReviewService.LearnPracticeReviewService;
         const learnNotes = yield* LearnNoteService.LearnNoteService;
+        const learnNotesDraft = yield* LearnNotesDraftService.LearnNotesDraftService;
         const learnSimplify = yield* LearnSimplifyService.LearnSimplifyService;
         const learnObservationBroker = yield* LearnObservationBroker.LearnObservationBroker;
         const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
@@ -3958,6 +3960,8 @@ const layerWsRpc = (
             learnNotes.setNotePrivacy(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnReanchorNote]: (input) =>
             learnNotes.reanchorNote(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnCreateDraftFromNotes]: (input) =>
+            learnNotesDraft.createDraftFromNotes(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnDeleteNote]: (input) =>
             learnNotes.deleteNote(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnListSimplifications]: (input) =>
@@ -5588,6 +5592,7 @@ export const layer = Layer.unwrap(
     const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
     const learnProfile = yield* LearnProfileService.LearnProfileService;
     const learnNotes = yield* LearnNoteService.LearnNoteService;
+    const learnNotesDraft = yield* LearnNotesDraftService.LearnNotesDraftService;
     const learnSimplify = yield* LearnSimplifyService.LearnSimplifyService;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
     const peerLinks = yield* PeerLinks.PeerLinks;
@@ -5669,6 +5674,7 @@ export const layer = Layer.unwrap(
                     Layer.provide(Layer.succeed(LearnService.LearnService, learn)),
                   ),
                   Layer.succeed(LearnNoteService.LearnNoteService, learnNotes),
+                  Layer.succeed(LearnNotesDraftService.LearnNotesDraftService, learnNotesDraft),
                   Layer.succeed(LearnSimplifyService.LearnSimplifyService, learnSimplify),
                 ),
               ),

@@ -1,5 +1,10 @@
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
-import type { LearnLessonNote, LearnNoteRecord, LearnTreeSnapshot } from "@heurel/contracts/learn";
+import {
+  LEARN_NOTES_COURSE_MAX_NOTES,
+  type LearnLessonNote,
+  type LearnNoteRecord,
+  type LearnTreeSnapshot,
+} from "@heurel/contracts/learn";
 import {
   countLearnNotebook,
   formatLearnNotebookMarkdown,
@@ -17,6 +22,7 @@ import {
   CopyIcon,
   CrosshairIcon,
   EyeOffIcon,
+  ListChecksIcon,
   PencilIcon,
   PlusIcon,
   SearchIcon,
@@ -25,7 +31,17 @@ import {
 import { type ReactNode, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import { markdownPlainText } from "~/components/chat/timelineMinimapItems";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import {
   Empty,
@@ -80,6 +96,8 @@ export interface LearnNotebookViewProps {
   readonly onPlaceChange: (change: Partial<LearnNotebookPlace>) => void;
   /** Without a lesson, the one to go on with. */
   readonly onOpenLesson: (slug?: string) => void;
+  /** Goes to a new course draft. */
+  readonly onOpenDraft: (draftId: string) => void;
   readonly onShowNote: (note: LearnLessonNote, options: { readonly reattach: boolean }) => void;
 }
 
@@ -88,6 +106,7 @@ export function LearnNotebookView({
   cwd,
   environmentId,
   notebook,
+  onOpenDraft,
   onOpenLesson,
   onPlaceChange,
   onShowNote,
@@ -98,6 +117,9 @@ export function LearnNotebookView({
   const [adding, setAdding] = useState(false);
   // The form takes the place of the button that opened it, so that button gets the focus back.
   const [hasAdded, setHasAdded] = useState(false);
+  /** The notes for a new course, while the learner chooses them. */
+  const [chosen, setChosen] = useState<ReadonlySet<string> | null>(null);
+  const [hasChosen, setHasChosen] = useState(false);
   const { items } = notebook;
   const { filter, folded, query } = place;
 
@@ -126,6 +148,15 @@ export function LearnNotebookView({
       </span>,
     ],
   ];
+  const choose = (notes: ReadonlyArray<LearnNoteRecord>, isChosen: boolean) =>
+    setChosen((current) => {
+      const next = new Set(current);
+      for (const { id } of notes) {
+        if (isChosen) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
   const row = (note: LearnNoteRecord) => (
     <NotebookNote
       key={note.id}
@@ -134,6 +165,11 @@ export function LearnNotebookView({
       cwd={cwd}
       environmentId={environmentId}
       onShow={onShowNote}
+      choice={
+        chosen === null
+          ? null
+          : { isChosen: chosen.has(note.id), onChange: (isChosen) => choose([note], isChosen) }
+      }
       lessonTitle={
         note.orphaned === true
           ? tree.nodes.find(({ slug }) => slug === note.nodeSlug)?.title
@@ -147,16 +183,18 @@ export function LearnNotebookView({
         <h4 dir="auto" className="min-w-0 font-medium wrap-anywhere">
           {title}
         </h4>
-        <Button
-          type="button"
-          size="xs"
-          variant="ghost-muted"
-          aria-label={gt`Open lesson ${{ lesson: title }}`}
-          onClick={() => onOpenLesson(slug)}
-        >
-          <T>Open lesson</T>
-          <ArrowRightIcon aria-hidden="true" className="rtl:rotate-180" />
-        </Button>
+        {chosen === null ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost-muted"
+            aria-label={gt`Open lesson ${{ lesson: title }}`}
+            onClick={() => onOpenLesson(slug)}
+          >
+            <T>Open lesson</T>
+            <ArrowRightIcon aria-hidden="true" className="rtl:rotate-180" />
+          </Button>
+        ) : null}
       </div>
       {notes.map(row)}
     </section>
@@ -172,8 +210,24 @@ export function LearnNotebookView({
           <h2 className="me-auto text-2xl font-semibold tracking-tight">
             <T>Notebook</T>
           </h2>
-          {shown.length > 0 ? <CopyNotes tree={tree} notes={shown} /> : null}
-          {items.length > 0 && !adding ? (
+          {items.length > 0 && !adding && chosen === null && notebook.createDraft !== undefined ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              autoFocus={hasChosen}
+              onClick={() => {
+                setHasChosen(true);
+                setHasAdded(false);
+                setChosen(new Set());
+              }}
+            >
+              <ListChecksIcon aria-hidden="true" />
+              <T>Select notes</T>
+            </Button>
+          ) : null}
+          {shown.length > 0 && chosen === null ? <CopyNotes tree={tree} notes={shown} /> : null}
+          {items.length > 0 && !adding && chosen === null ? (
             <Button type="button" size="sm" autoFocus={hasAdded} onClick={() => setAdding(true)}>
               <PlusIcon aria-hidden="true" />
               <T>Add note</T>
@@ -301,6 +355,18 @@ export function LearnNotebookView({
                     chapter={chapter}
                     open={searching || !folded.has(chapter.id)}
                     canFold={!searching}
+                    choice={
+                      chosen === null
+                        ? null
+                        : {
+                            chosen,
+                            onChange: (isChosen) =>
+                              choose(
+                                chapter.lessons.flatMap(({ notes }) => notes),
+                                isChosen,
+                              ),
+                          }
+                    }
                     onOpenChange={(open) => {
                       const next = new Set(folded);
                       if (open) next.delete(chapter.id);
@@ -327,8 +393,148 @@ export function LearnNotebookView({
             ) : null}
           </>
         )}
+        {chosen !== null && notebook.createDraft !== undefined ? (
+          <NewCourseBar
+            tree={tree}
+            notes={items.filter(({ id }) => chosen.has(id))}
+            canChooseAll={shown.some(({ id }) => !chosen.has(id))}
+            createDraft={notebook.createDraft}
+            onChooseAll={() => choose(shown, true)}
+            onClose={() => setChosen(null)}
+            onOpenDraft={onOpenDraft}
+          />
+        ) : null}
       </div>
     </NotebookScroller>
+  );
+}
+
+/** Makes a course draft of the chosen notes. Private ones go in only after a question. */
+function NewCourseBar({
+  canChooseAll,
+  createDraft,
+  notes,
+  onChooseAll,
+  onClose,
+  onOpenDraft,
+  tree,
+}: {
+  readonly tree: LearnTreeSnapshot;
+  readonly notes: ReadonlyArray<LearnNoteRecord>;
+  readonly canChooseAll: boolean;
+  readonly createDraft: NonNullable<LearnNotebookModel["createDraft"]>;
+  readonly onChooseAll: () => void;
+  readonly onClose: () => void;
+  readonly onOpenDraft: (draftId: string) => void;
+}) {
+  const gt = useGT();
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const shared = notes.filter(({ isPrivate }) => !isPrivate);
+  const count = notes.length;
+  const privateCount = count - shared.length;
+  const isTooMany = count > LEARN_NOTES_COURSE_MAX_NOTES;
+  const ref = useRef<HTMLDivElement>(null);
+  /** Private notes in `used` are ones that the learner agreed to. */
+  const create = async (used: ReadonlyArray<LearnNoteRecord>) => {
+    setAsking(false);
+    setBusy(true);
+    setProblem(null);
+    const course = tree.title.slice(0, 120);
+    const result = await createDraft({
+      noteIds: used.map(({ id }) => id),
+      privateNoteIds: used.filter(({ isPrivate }) => isPrivate).map(({ id }) => id),
+      topic: gt`A course from my notes on ${{ course }}`,
+      name: gt`Notes from ${{ course }}`,
+    });
+    // The learner went somewhere else. The draft waits in the library.
+    if (ref.current === null) return;
+    setBusy(false);
+    if (result.ok) onOpenDraft(result.data.id);
+    else {
+      setProblem(result.message);
+      // The button that began this was disabled meanwhile, which drops the focus.
+      if (document.activeElement === document.body) ref.current.focus();
+    }
+  };
+  return (
+    <div
+      ref={ref}
+      tabIndex={-1}
+      role="group"
+      aria-label={gt`New course from notes`}
+      className="sticky bottom-4 z-10 mt-6 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-lg outline-none"
+    >
+      <span role="status" className="me-auto text-sm">
+        {isTooMany
+          ? gt`${{ count }} selected, at most ${{ max: LEARN_NOTES_COURSE_MAX_NOTES }}`
+          : gt`${{ count }} selected`}
+      </span>
+      <Button type="button" size="sm" variant="ghost" autoFocus disabled={busy} onClick={onClose}>
+        <T>Cancel</T>
+      </Button>
+      {canChooseAll ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            onChooseAll();
+            // This button goes away now.
+            ref.current?.focus();
+          }}
+        >
+          <T>Select all</T>
+        </Button>
+      ) : null}
+      <Button
+        type="button"
+        size="sm"
+        disabled={count === 0 || isTooMany || busy}
+        onClick={() => (privateCount > 0 ? setAsking(true) : void create(notes))}
+      >
+        {busy ? <Spinner size="sm" /> : <PlusIcon aria-hidden="true" />}
+        <T>New course from notes</T>
+      </Button>
+      {problem === null ? null : (
+        <p role="alert" className="basis-full text-xs text-destructive-foreground">
+          {problem}
+        </p>
+      )}
+      <AlertDialog open={asking} onOpenChange={setAsking}>
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              <T>Use your private notes?</T>
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {gt`${plural(
+                { privateCount },
+                {
+                  one: part`${{ privateCount }} selected note is private.`,
+                  other: part`${{ privateCount }} selected notes are private.`,
+                },
+              )} If you include private notes, your AI provider gets their text when it creates the new course.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <Button variant="ghost" onClick={() => setAsking(false)}>
+              <T>Cancel</T>
+            </Button>
+            <Button variant="outline" onClick={() => void create(notes)}>
+              <EyeOffIcon aria-hidden="true" />
+              <T>Include private notes</T>
+            </Button>
+            {shared.length > 0 ? (
+              <AlertDialogAction onClick={() => void create(shared)}>
+                <T>Create without private notes</T>
+              </AlertDialogAction>
+            ) : null}
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
+    </div>
   );
 }
 
@@ -381,20 +587,41 @@ function Chapter({
   canFold,
   chapter,
   children,
+  choice,
   onOpenChange,
   open,
 }: {
   readonly chapter: LearnNotebookChapter;
   readonly open: boolean;
   readonly canFold: boolean;
+  /** Set while the learner chooses notes. */
+  readonly choice: {
+    readonly chosen: ReadonlySet<string>;
+    readonly onChange: (isChosen: boolean) => void;
+  } | null;
   readonly onOpenChange: (open: boolean) => void;
   readonly children: ReactNode;
 }) {
   const gt = useGT();
-  const { count, title } = chapter;
+  const { count, lessons, title } = chapter;
+  const chosenCount = lessons
+    .flatMap(({ notes }) => notes)
+    .filter(({ id }) => choice?.chosen.has(id)).length;
   return (
     <Collapsible open={open} onOpenChange={onOpenChange} className="mt-8">
-      <h3 className="border-b border-border/70">
+      <h3 className="flex items-center gap-3 border-b border-border/70">
+        {choice === null ? null : (
+          <Checkbox
+            aria-label={
+              title === null
+                ? gt`Select the other lessons`
+                : gt`Select chapter ${{ chapter: title }}`
+            }
+            checked={chosenCount === count}
+            indeterminate={chosenCount > 0 && chosenCount < count}
+            onCheckedChange={choice.onChange}
+          />
+        )}
         <CollapsibleTrigger
           disabled={!canFold}
           className="flex w-full items-center gap-2 rounded-md py-1.5 text-start text-base font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
@@ -541,6 +768,7 @@ function CopyNotes({
 }
 
 function NotebookNote({
+  choice,
   cwd,
   environmentId,
   lessonTitle,
@@ -555,15 +783,21 @@ function NotebookNote({
   /** Of a note that does not stand under its lesson. */
   readonly lessonTitle: string | undefined;
   readonly onShow: LearnNotebookViewProps["onShowNote"];
+  /** Set while the learner chooses notes. */
+  readonly choice: {
+    readonly isChosen: boolean;
+    readonly onChange: (isChosen: boolean) => void;
+  } | null;
 }) {
   const gt = useGT();
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   // What took the place of the button that opened it, and gives the focus back to it.
   const [returnedFrom, setReturnedFrom] = useState<"edit" | "delete" | null>(null);
+  if (choice !== null && confirmingDelete) setConfirmingDelete(false);
   const ref = useRef<HTMLElement>(null);
   const stopEditing = () => {
-    setReturnedFrom("edit");
+    if (choice === null) setReturnedFrom("edit");
     setEditing(false);
   };
   const remove = async () => {
@@ -620,6 +854,23 @@ function NotebookNote({
       className="text-sm text-muted-foreground"
     />
   );
+
+  if (choice !== null && !editing) {
+    return (
+      <label className="flex min-w-0 cursor-pointer items-start gap-3 border-b border-border/50 py-3 last:border-b-0">
+        <Checkbox className="mt-0.5" checked={choice.isChosen} onCheckedChange={choice.onChange} />
+        <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+          {heading}
+          {note.isPrivate ? (
+            <span className="flex items-center gap-1 text-xs text-muted-foreground">
+              <EyeOffIcon aria-hidden="true" className="size-3.5" />
+              <T>Private to me</T>
+            </span>
+          ) : null}
+        </span>
+      </label>
+    );
+  }
 
   return (
     <article
@@ -741,6 +992,7 @@ function NotebookNote({
               variant="ghost-muted"
               aria-label={gt`Edit note`}
               autoFocus={returnedFrom === "edit"}
+              onBlur={() => setReturnedFrom(null)}
               onClick={() => setEditing(true)}
             >
               <PencilIcon aria-hidden="true" />
@@ -752,6 +1004,7 @@ function NotebookNote({
             variant="ghost-destructive"
             aria-label={gt`Delete note`}
             autoFocus={returnedFrom === "delete"}
+            onBlur={() => setReturnedFrom(null)}
             onClick={() => setConfirmingDelete(true)}
           >
             <Trash2Icon aria-hidden="true" />

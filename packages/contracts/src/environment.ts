@@ -124,6 +124,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   learnMarginNotes: Schema.optionalKey(Schema.Boolean),
   /** `learn.getNotebook`, and `learn.setNotePrivacy` on journal entries. */
   learnNotebook: Schema.optionalKey(Schema.Boolean),
+  /** Serves `learn.createDraftFromNotes`. */
+  learnCourseFromNotes: Schema.optionalKey(Schema.Boolean),
   /** `learn.simplifyPassage` and the other simplification methods. */
   learnSimplify: Schema.optionalKey(Schema.Boolean),
   /** Serves `learn.suggestChangesFromSource`. */

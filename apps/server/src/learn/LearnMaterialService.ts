@@ -99,6 +99,12 @@ export class LearnMaterialService extends Context.Service<
   {
     /** Reads outside the owner's lock and saves inside it, so two adds never wait or conflict. */
     readonly add: (input: LearnAddMaterialInput) => Effect.Effect<LearnMaterial, LearnError>;
+    /** Adds Markdown that Heurel made to a draft, as the file that it would be. */
+    readonly addText: (input: {
+      readonly draftId: string;
+      readonly name: string;
+      readonly text: string;
+    }) => Effect.Effect<LearnDraft, LearnError>;
     readonly remove: (input: LearnRemoveMaterialInput) => Effect.Effect<void, LearnError>;
     readonly allow: (input: LearnAllowMaterialInput) => Effect.Effect<void, LearnError>;
     /** Reads a web page again. Lessons keep the text they were written from: new text is a new item. */
@@ -193,7 +199,10 @@ interface PreparedItem {
   readonly text: string;
   /** A course's, saved instead of `text`, which it holds too. */
   readonly course?: LearnConnectedCourseFile;
-  readonly original?: { readonly filePath: string; readonly extension: string };
+  readonly original?: { readonly extension: string } & (
+    | { readonly filePath: string }
+    | { readonly text: string }
+  );
   /** Of a web page: the learner's address first, then where it led. */
   readonly addresses?: ReadonlyArray<URL>;
 }
@@ -846,13 +855,23 @@ const make = Effect.gen(function* () {
     return course;
   });
 
+  const writeOriginal = (
+    folder: string,
+    sourceId: string,
+    original: NonNullable<PreparedItem["original"]>,
+  ) => {
+    const target = path.join(folder, files.originalName(sourceId, original.extension));
+    return "text" in original
+      ? files.writeText(target, original.text)
+      : files.copyFile(original.filePath, target);
+  };
+
   const writeFiles = Effect.fnUntraced(
     function* (folder: string, prepared: PreparedItem) {
       const { sourceId } = prepared.record;
       yield* fileSystem.makeDirectory(folder, { recursive: true });
       if (prepared.original !== undefined) {
-        const { extension, filePath } = prepared.original;
-        yield* files.copyFile(filePath, path.join(folder, files.originalName(sourceId, extension)));
+        yield* writeOriginal(folder, sourceId, prepared.original);
       }
       if (prepared.addresses !== undefined) {
         yield* files.writeText(
@@ -937,6 +956,65 @@ const make = Effect.gen(function* () {
     ...material
   }: LearnMaterialRecord): LearnMaterial => material;
 
+  /** Runs what `claim` marked as arriving, and takes its files away when the list never got it. */
+  const receive = <A, E, R, E2, R2>(
+    owner: LearnMaterialOwner,
+    sourceId: string,
+    claim: Effect.Effect<void, E2, R2>,
+    run: Effect.Effect<A, E, R>,
+  ) =>
+    Effect.acquireUseRelease(
+      claim,
+      () => run,
+      // Also when the request is cut off, but never once the list has the item.
+      () => {
+        const key = arrivalKey(owner, sourceId);
+        return Effect.suspend(() =>
+          arriving.has(key)
+            ? files
+                .removeItem(files.folderOf(owner), sourceId)
+                .pipe(
+                  Effect.ignore({ log: true }),
+                  Effect.ensuring(Effect.sync(() => arriving.delete(key))),
+                )
+            : Effect.void,
+        );
+      },
+    );
+
+  const addText: LearnMaterialService["Service"]["addText"] = Effect.fn(
+    "LearnMaterialService.addText",
+  )(function* ({ draftId, name, text }) {
+    const owner = { _tag: "Draft", draftId } as const;
+    const sourceId = yield* random.uuidV4().pipe(Effect.orDie);
+    const bytes = Buffer.from(text);
+    const contentHash = yield* digest
+      .digest(Digest.sha256, bytes)
+      .pipe(Effect.map(Hex.encode), Effect.orDie);
+    yield* receive(
+      owner,
+      sourceId,
+      Effect.sync(() => arriving.set(arrivalKey(owner, sourceId), { isStopped: false })),
+      addPrepared(
+        { owner },
+        {
+          record: {
+            sourceId,
+            kind: "file",
+            name,
+            sizeBytes: bytes.byteLength,
+            contentHash,
+            ...(hasLikelySecret(bytes) ? { needsConsent: true } : {}),
+          },
+          text,
+          original: { text, extension: ".md" },
+        },
+      ),
+    );
+    const draft = yield* drafts.get(draftId);
+    return draft === undefined ? yield* new LearnDraftNotFoundError({ draftId }) : draft;
+  });
+
   const add: LearnMaterialService["Service"]["add"] = Effect.fn("LearnMaterialService.add")(
     function* (input) {
       const { item, owner } = input;
@@ -978,22 +1056,7 @@ const make = Effect.gen(function* () {
               : yield* readCourse(item.courseUid, sourceId);
         return toMaterial(yield* addPrepared(input, prepared));
       }).pipe(Effect.scoped);
-      return yield* Effect.acquireUseRelease(
-        claimId,
-        () => run,
-        // Also when the request is cut off, but never once the list has the item.
-        () =>
-          Effect.suspend(() =>
-            arriving.has(key)
-              ? files
-                  .removeItem(files.folderOf(owner), sourceId)
-                  .pipe(
-                    Effect.ignore({ log: true }),
-                    Effect.ensuring(Effect.sync(() => arriving.delete(key))),
-                  )
-              : Effect.void,
-          ),
-      ).pipe(
+      return yield* receive(owner, sourceId, claimId, run).pipe(
         Effect.ensuring(
           item._tag === "File" &&
             parseThreadSegmentFromAttachmentId(item.attachmentId) ===
@@ -1071,8 +1134,7 @@ const make = Effect.gen(function* () {
     yield* Effect.gen(function* () {
       yield* fileSystem.makeDirectory(folder, { recursive: true });
       if (original !== undefined && !present.some((name) => files.isOriginal(name, sourceId))) {
-        const name = files.originalName(sourceId, original.extension);
-        yield* files.copyFile(original.filePath, path.join(folder, name));
+        yield* writeOriginal(folder, sourceId, original);
       }
       if (!present.includes(files.textName(sourceId))) {
         yield* files.writeText(path.join(folder, files.textName(sourceId)), text);
@@ -1479,6 +1541,7 @@ const make = Effect.gen(function* () {
 
   return LearnMaterialService.of({
     add,
+    addText,
     remove,
     allow,
     refresh,

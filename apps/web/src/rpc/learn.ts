@@ -15,6 +15,7 @@ import type {
   LearnCreateNoteInput,
   LearnDeleteCourseInput,
   LearnDeleteDraftInput,
+  LearnCreateDraftFromNotesInput,
   LearnDeleteNoteInput,
   LearnDismissPretestInput,
   LearnDisputeEvidenceInput,
@@ -500,6 +501,10 @@ const learnEnvironment = {
   reanchorNote: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:reanchorNote",
     tag: WS_METHODS.learnReanchorNote,
+  }),
+  createDraftFromNotes: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:createDraftFromNotes",
+    tag: WS_METHODS.learnCreateDraftFromNotes,
   }),
   deleteNote: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:deleteNote",
@@ -1136,6 +1141,9 @@ export interface LearnStudioRpcClient extends LearnRpcClient {
   readonly reanchorNote: (
     input: LearnReanchorNoteInput,
   ) => Promise<LearnCallResult<LearnLessonNote>>;
+  readonly createDraftFromNotes: (
+    input: LearnCreateDraftFromNotesInput,
+  ) => Promise<LearnCallResult<LearnDraft>>;
   readonly deleteNote: (input: LearnDeleteNoteInput) => Promise<LearnCallResult<void>>;
   readonly listSimplifications: (
     input: LearnListSimplificationsInput,
@@ -1506,6 +1514,9 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
   });
   const runUpdateNote = useAtomCommand(learnEnvironment.updateNote, { reportFailure: false });
   const runReanchorNote = useAtomCommand(learnEnvironment.reanchorNote, { reportFailure: false });
+  const runCreateDraftFromNotes = useAtomCommand(learnEnvironment.createDraftFromNotes, {
+    reportFailure: false,
+  });
   const runDeleteNote = useAtomCommand(learnEnvironment.deleteNote, { reportFailure: false });
   const runListSimplifications = useAtomCommand(learnEnvironment.listSimplifications, {
     reportFailure: false,
@@ -1810,6 +1821,14 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
         m,
         await runReanchorNote({ environmentId, input }),
         m(msg("Failed to attach the note.")),
+      );
+    },
+    createDraftFromNotes: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runCreateDraftFromNotes({ environmentId, input }),
+        m(msg("Failed to start a course from these notes.")),
       );
     },
     deleteNote: async (input) => {
