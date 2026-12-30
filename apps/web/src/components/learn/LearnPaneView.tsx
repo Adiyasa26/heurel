@@ -1,3 +1,6 @@
+import { LearnLockedPreview } from "./LearnLockedPreview";
+import { LearnUnlockCheck } from "./LearnPretestDialog";
+import { unmetLearnPrerequisiteChain } from "@heurel/shared/learnTree";
 import { LearnSources } from "./LearnSourceLink";
 import { useLearnCourseMaterials } from "./useLearnCourseMaterials";
 import { LearnMaterialDialogs } from "./LearnCourseMaterials";
@@ -26,7 +29,7 @@ import type {
   LearnZoomLevel,
 } from "@heurel/contracts/learn";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT } from "gt-react";
 import {
   AlertCircleIcon,
   ArrowLeftIcon,
@@ -37,7 +40,6 @@ import {
   Code2Icon,
   FileCode2Icon,
   GraduationCapIcon,
-  LockIcon,
   Minimize2Icon,
   PanelLeftIcon,
   RefreshCwIcon,
@@ -166,6 +168,8 @@ type LearnPaneClient = LearnRpcClient &
   Partial<
     Pick<
       LearnStudioRpcClient,
+      | "getUnlockCheck"
+      | "unlockByCheck"
       | "recordWager"
       | "disputeEvidence"
       | "preflight"
@@ -179,6 +183,8 @@ type LearnPanePermissions = LearnPermissions &
   Partial<
     Pick<
       LearnStudioPermissions,
+      | "canGetUnlockCheck"
+      | "canUnlockByCheck"
       | "canRecordWager"
       | "canDisputeEvidence"
       | "canPreflight"
@@ -1113,6 +1119,10 @@ export function LearnPaneView({
   const openedFileForEditor =
     openedFile !== null && openedFile.relativePath === activeEditorPath ? openedFile : null;
 
+  const lockedSummary =
+    nodeDoc?.status === "locked" && !nodeDoc.blockingPrerequisites
+      ? tree?.nodes.find((entry) => entry.slug === nodeDoc.slug)
+      : undefined;
   const breadcrumb = tree ? buildLearnBreadcrumb(tree.nodes, activeSlug) : [];
   const pendingCounts = tree
     ? countTreePendingItems(tree.nodes)
@@ -1558,136 +1568,173 @@ export function LearnPaneView({
                             ) : nodeDoc ? (
                               <>
                                 {nodeDoc.status === "locked" ? (
-                                  <Alert variant="default">
-                                    <LockIcon />
-                                    <AlertTitle>
-                                      <T>This node is locked</T>
-                                    </AlertTitle>
-                                    <AlertDescription>
-                                      <T>
-                                        Pass the parent node check to unlock progress for{" "}
-                                        <Var>{nodeDoc.title}</Var>.
-                                      </T>
-                                    </AlertDescription>
-                                  </Alert>
-                                ) : null}
-
-                                {tree &&
-                                permissions.canPreflight &&
-                                client.preflight &&
-                                ungradedCheck(nodeDoc) === "environment_blocked" ? (
-                                  <LearnPreflightBanner
-                                    tree={tree}
-                                    client={{ preflight: client.preflight }}
-                                    blockedNode={
-                                      ungradedCheck(nodeDoc) === "environment_blocked"
-                                        ? nodeDoc.slug
-                                        : undefined
+                                  <LearnLockedPreview
+                                    node={nodeDoc}
+                                    onSelectNode={selectNode}
+                                    unmetPrerequisites={
+                                      tree && lockedSummary
+                                        ? unmetLearnPrerequisiteChain(tree.nodes, lockedSummary)
+                                        : []
+                                    }
+                                    unlockCheck={
+                                      nodeDoc.canUnlockByCheck &&
+                                      tree &&
+                                      !tree.resultsIssue &&
+                                      tree.resultsKey === nodeDoc.resultsKey &&
+                                      tree.courseId === nodeDoc.courseId &&
+                                      activeSlug === nodeDoc.slug &&
+                                      permissions.canGetUnlockCheck &&
+                                      permissions.canUnlockByCheck &&
+                                      client.getUnlockCheck &&
+                                      client.unlockByCheck ? (
+                                        <LearnUnlockCheck
+                                          key={JSON.stringify([
+                                            activityCourseKey,
+                                            nodeDoc.courseId,
+                                            nodeDoc.slug,
+                                            nodeDoc.resultsKey,
+                                          ])}
+                                          input={{ workspaceRoot, ...learnLessonRef(nodeDoc) }}
+                                          commands={{
+                                            getUnlockCheck: client.getUnlockCheck,
+                                            unlockByCheck: client.unlockByCheck,
+                                          }}
+                                          onUnlocked={(updated) => {
+                                            applyTreeView({ tree: updated });
+                                            void loadNode(
+                                              workspaceRoot,
+                                              nodeDoc.slug,
+                                              updated.courseId,
+                                            );
+                                          }}
+                                        />
+                                      ) : null
                                     }
                                   />
-                                ) : null}
-                                {tree?.nodes.some(
-                                  (node) =>
-                                    node.slug === nodeDoc.slug && learnStepNeedsRepair(node),
-                                ) ? (
-                                  <Alert variant="warning" data-testid="learn-needs-repair-banner">
-                                    <AlertDescription>
-                                      <T>
-                                        This lesson needs repair. You can read it, but parts may be
-                                        wrong until the course is fixed.
-                                      </T>
-                                    </AlertDescription>
-                                  </Alert>
-                                ) : null}
-                                <LearnLessonTools
-                                  key={nodeDoc.courseId + ":" + nodeDoc.slug}
-                                  node={nodeDoc}
-                                  courseTargetApp={tree?.targetApp}
-                                  environmentId={environmentId}
-                                  tutor={tutor}
-                                  readLearnContext={readLearnContext}
-                                  onOpenTutor={() => showTutor(true)}
-                                />
-                                {wager && nodeDoc.status !== "locked" ? (
-                                  <LearnWagerCard
-                                    key={nodeDoc.slug + wager.id}
-                                    wager={wager}
-                                    evidence={nodeDoc.evidence}
-                                    disputes={nodeDoc.disputes}
-                                    {...evidenceActions}
-                                  />
-                                ) : null}
-                                <LearnWidgetResultContext value={widgetResultHandler}>
-                                  {beatLesson !== null ? (
-                                    <LearnBeatLesson
-                                      // Every module starts at its first beat.
-                                      key={`${nodeDoc.courseId}:${nodeDoc.slug}`}
+                                ) : (
+                                  <>
+                                    {tree &&
+                                    permissions.canPreflight &&
+                                    client.preflight &&
+                                    ungradedCheck(nodeDoc) === "environment_blocked" ? (
+                                      <LearnPreflightBanner
+                                        tree={tree}
+                                        client={{ preflight: client.preflight }}
+                                        blockedNode={
+                                          ungradedCheck(nodeDoc) === "environment_blocked"
+                                            ? nodeDoc.slug
+                                            : undefined
+                                        }
+                                      />
+                                    ) : null}
+                                    {tree?.nodes.some(
+                                      (node) =>
+                                        node.slug === nodeDoc.slug && learnStepNeedsRepair(node),
+                                    ) ? (
+                                      <Alert
+                                        variant="warning"
+                                        data-testid="learn-needs-repair-banner"
+                                      >
+                                        <AlertDescription>
+                                          <T>
+                                            This lesson needs repair. You can read it, but parts may
+                                            be wrong until the course is fixed.
+                                          </T>
+                                        </AlertDescription>
+                                      </Alert>
+                                    ) : null}
+                                    <LearnLessonTools
+                                      key={nodeDoc.courseId + ":" + nodeDoc.slug}
                                       node={nodeDoc}
-                                      lesson={beatLesson}
-                                      cwd={workspaceRoot}
+                                      courseTargetApp={tree?.targetApp}
                                       environmentId={environmentId}
+                                      tutor={tutor}
+                                      readLearnContext={readLearnContext}
+                                      onOpenTutor={() => showTutor(true)}
                                     />
-                                  ) : (
-                                    <LearnMaterialCanvas
+                                    {wager ? (
+                                      <LearnWagerCard
+                                        key={nodeDoc.slug + wager.id}
+                                        wager={wager}
+                                        evidence={nodeDoc.evidence}
+                                        disputes={nodeDoc.disputes}
+                                        {...evidenceActions}
+                                      />
+                                    ) : null}
+                                    <LearnWidgetResultContext value={widgetResultHandler}>
+                                      {beatLesson !== null ? (
+                                        <LearnBeatLesson
+                                          // Every module starts at its first beat.
+                                          key={`${nodeDoc.courseId}:${nodeDoc.slug}`}
+                                          node={nodeDoc}
+                                          lesson={beatLesson}
+                                          cwd={workspaceRoot}
+                                          environmentId={environmentId}
+                                        />
+                                      ) : (
+                                        <LearnMaterialCanvas
+                                          node={nodeDoc}
+                                          zoomLevel={zoomLevel}
+                                          cwd={workspaceRoot}
+                                          environmentId={environmentId}
+                                          canProposePatch={permissions.canProposePatch}
+                                          reanchoringPatch={reanchoringPatch}
+                                          submittingProposal={submittingProposal}
+                                          onCancelReanchor={() => setReanchoringPatch(null)}
+                                          onSelectNode={selectNode}
+                                          onProposePatch={handleProposePatch}
+                                          onReanchorPatch={handleReanchorPatch}
+                                          onOpenWorkspaceFile={handleOpenWorkspaceFile}
+                                          onRewriteSelection={
+                                            tutorEnabled && tutorNodeContext
+                                              ? (anchor, instruction) =>
+                                                  askTutor({
+                                                    prompt: buildRewriteSelectionPrompt({
+                                                      ...tutorNodeContext,
+                                                      anchor,
+                                                      instruction,
+                                                    }),
+                                                    titleSeed:
+                                                      "Rewrite: " + anchor.text.trim().slice(0, 80),
+                                                  })
+                                              : undefined
+                                          }
+                                          onAskTutor={
+                                            tutorEnabled ? askTutorAboutSelection : undefined
+                                          }
+                                        />
+                                      )}
+                                    </LearnWidgetResultContext>
+                                    {!beatLesson ? (
+                                      <LearnVisualPrimitives
+                                        specs={
+                                          nodeDoc.visualPrimitives ??
+                                          nodeDoc.assessmentCapability?.visualPrimitives
+                                        }
+                                      />
+                                    ) : null}
+
+                                    <LearnPatchProposalCard
                                       node={nodeDoc}
-                                      zoomLevel={zoomLevel}
-                                      cwd={workspaceRoot}
-                                      environmentId={environmentId}
-                                      canProposePatch={permissions.canProposePatch}
-                                      reanchoringPatch={reanchoringPatch}
-                                      submittingProposal={submittingProposal}
-                                      onCancelReanchor={() => setReanchoringPatch(null)}
-                                      onSelectNode={selectNode}
-                                      onProposePatch={handleProposePatch}
-                                      onReanchorPatch={handleReanchorPatch}
-                                      onOpenWorkspaceFile={handleOpenWorkspaceFile}
-                                      onRewriteSelection={
-                                        tutorEnabled && tutorNodeContext
-                                          ? (anchor, instruction) =>
-                                              askTutor({
-                                                prompt: buildRewriteSelectionPrompt({
-                                                  ...tutorNodeContext,
-                                                  anchor,
-                                                  instruction,
-                                                }),
-                                                titleSeed:
-                                                  "Rewrite: " + anchor.text.trim().slice(0, 80),
-                                              })
-                                          : undefined
+                                      canResolvePatch={permissions.canResolvePatch}
+                                      busyPatchId={busyPatchId}
+                                      reanchoringPatchId={reanchoringPatch?.id ?? null}
+                                      onResolvePatch={(patchId, action) =>
+                                        void handleResolvePatch(patchId, action)
                                       }
-                                      onAskTutor={tutorEnabled ? askTutorAboutSelection : undefined}
+                                      onStartReanchor={(patch) => {
+                                        setReanchoringPatch(patch);
+                                        if (zoomLevel !== "material") setZoom("material");
+                                      }}
+                                      onCancelReanchor={() => setReanchoringPatch(null)}
+                                      journalProposals={lessonJournalProposals}
+                                      canResolveJournal={canResolveJournal}
+                                      busyJournalId={busyJournalId}
+                                      onAcceptJournalProposal={acceptJournalProposal}
+                                      onDiscardJournalProposal={discardJournalProposal}
                                     />
-                                  )}
-                                </LearnWidgetResultContext>
-                                {!beatLesson ? (
-                                  <LearnVisualPrimitives
-                                    specs={
-                                      nodeDoc.visualPrimitives ??
-                                      nodeDoc.assessmentCapability?.visualPrimitives
-                                    }
-                                  />
-                                ) : null}
-
-                                <LearnPatchProposalCard
-                                  node={nodeDoc}
-                                  canResolvePatch={permissions.canResolvePatch}
-                                  busyPatchId={busyPatchId}
-                                  reanchoringPatchId={reanchoringPatch?.id ?? null}
-                                  onResolvePatch={(patchId, action) =>
-                                    void handleResolvePatch(patchId, action)
-                                  }
-                                  onStartReanchor={(patch) => {
-                                    setReanchoringPatch(patch);
-                                    if (zoomLevel !== "material") setZoom("material");
-                                  }}
-                                  onCancelReanchor={() => setReanchoringPatch(null)}
-                                  journalProposals={lessonJournalProposals}
-                                  canResolveJournal={canResolveJournal}
-                                  busyJournalId={busyJournalId}
-                                  onAcceptJournalProposal={acceptJournalProposal}
-                                  onDiscardJournalProposal={discardJournalProposal}
-                                />
-
+                                  </>
+                                )}
                                 {adjacentNodes.previous || adjacentNodes.next ? (
                                   <LearnNodePager
                                     previous={adjacentNodes.previous}
@@ -1736,7 +1783,7 @@ export function LearnPaneView({
                       ) : null}
                     </div>
 
-                    {nodeDoc ? (
+                    {nodeDoc && nodeDoc.status !== "locked" ? (
                       <LearnChallengeBar
                         node={nodeDoc}
                         fileCheckControl={

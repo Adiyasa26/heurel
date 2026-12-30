@@ -1,12 +1,15 @@
+import { LEARN_PRETEST_MAX_SELECTIONS } from "@heurel/contracts/learn";
 import type {
-  LearnGetPretestResult,
+  LearnGetUnlockCheckInput,
+  LearnGetUnlockCheckResult,
+  LearnTreeSnapshot,
   LearnPretestAnswer,
   LearnPretestQuestion,
   LearnSubmitPretestResult,
 } from "@heurel/contracts/learn";
 import { part, plural, T, useGT, Var } from "gt-react";
 import { CheckCircle2Icon } from "lucide-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import {
@@ -35,29 +38,71 @@ export interface LearnPretestDialogProps {
   readonly onCompleted: (result: LearnSubmitPretestResult) => void;
 }
 
+interface UnlockCheckProps {
+  readonly input: LearnGetUnlockCheckInput;
+  readonly commands: Pick<LearnStudioRpcClient, "getUnlockCheck" | "unlockByCheck">;
+  readonly onUnlocked: (tree: LearnTreeSnapshot) => void;
+}
+
+export function LearnUnlockCheck({ input, commands, onUnlocked }: UnlockCheckProps) {
+  const [open, setOpen] = useState(false);
+  const mounted = useRef(false);
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- ignore late unlock responses after leaving this lesson or progress record
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <Button onClick={() => setOpen(true)}>
+        <T>Check now to unlock</T>
+      </Button>
+      <DialogPopup className="max-h-[min(44rem,calc(100dvh-4rem))] max-w-2xl">
+        {open ? (
+          <LearnPretestDialogBody
+            input={input}
+            commands={commands}
+            onUnlocked={(tree) => {
+              if (mounted.current) onUnlocked(tree);
+            }}
+            onOpenChange={setOpen}
+            canSubmit
+          />
+        ) : null}
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
 const questionKey = (question: Pick<LearnPretestQuestion, "nodeSlug" | "questionId">) =>
   `${question.nodeSlug}\0${question.questionId}`;
 
-function LearnPretestDialogBody({
-  onOpenChange,
-  workspaceRoot,
-  courseId,
-  resultsKey,
-  client,
-  canSubmit,
-  onCompleted,
-}: Omit<LearnPretestDialogProps, "open">) {
+function LearnPretestDialogBody(
+  props:
+    | (Omit<LearnPretestDialogProps, "open" | "client"> & {
+        readonly commands: LearnPretestDialogProps["client"];
+      })
+    | (UnlockCheckProps & Pick<LearnPretestDialogProps, "onOpenChange" | "canSubmit">),
+) {
+  const { onOpenChange, canSubmit } = props;
+  const unlocking = "input" in props;
   const gt = useGT();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [pretest, setPretest] = useState<LearnGetPretestResult | null>(null);
+  const [pretest, setPretest] = useState<LearnGetUnlockCheckResult | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selections, setSelections] = useState<Readonly<Record<string, ReadonlyArray<number>>>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [result, setResult] = useState<LearnSubmitPretestResult | null>(null);
 
-  const fetchPretest = useEffectEvent(() => client.getPretest({ workspaceRoot, courseId }));
+  const fetchPretest = useEffectEvent(() =>
+    unlocking
+      ? props.commands.getUnlockCheck(props.input)
+      : props.commands.getPretest({ workspaceRoot: props.workspaceRoot, courseId: props.courseId }),
+  );
 
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- loads fresh redacted pretest questions from the server while the dialog is mounted
   useEffect(() => {
@@ -101,7 +146,7 @@ function LearnPretestDialogBody({
   };
 
   const handleSubmit = async () => {
-    if (submitting || !canSubmit || !pretest?.available || questions.length === 0) return;
+    if (submitting || !canSubmit || !pretest || questions.length === 0) return;
     setSubmitting(true);
     setSubmitError(null);
     const answers: ReadonlyArray<LearnPretestAnswer> = questions.map((entry) => ({
@@ -109,7 +154,24 @@ function LearnPretestDialogBody({
       questionId: entry.questionId,
       selectedIndices: selections[questionKey(entry)] ?? [],
     }));
-    const response = await client.submitPretest({
+    if (unlocking) {
+      const response = await props.commands.unlockByCheck({
+        ...props.input,
+        sampleRevision: pretest.sampleRevision,
+        answers,
+        unassisted: true,
+      });
+      setSubmitting(false);
+      if (!response.ok) {
+        setSubmitError(response.message);
+        return;
+      }
+      onOpenChange(false);
+      props.onUnlocked(response.data);
+      return;
+    }
+    const { workspaceRoot, courseId, resultsKey, commands, onCompleted } = props;
+    const response = await commands.submitPretest({
       workspaceRoot,
       courseId,
       resultsKey,
@@ -129,10 +191,14 @@ function LearnPretestDialogBody({
     <>
       <DialogHeader>
         <DialogTitle>
-          <T>Check what I know</T>
+          {unlocking ? <T>Check now to unlock</T> : <T>Check what I know</T>}
         </DialogTitle>
         <DialogDescription>
-          <T>Hands-on exercises still need a real check.</T>
+          {unlocking ? (
+            <T>Score at least 90% without help to unlock this lesson.</T>
+          ) : (
+            <T>Hands-on exercises still need a real check.</T>
+          )}
         </DialogDescription>
       </DialogHeader>
 
@@ -140,9 +206,7 @@ function LearnPretestDialogBody({
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
             <Spinner size="sm" />
-            <span>
-              <T>Loading pretest...</T>
-            </span>
+            <span>{unlocking ? <T>Loading questions...</T> : <T>Loading pretest...</T>}</span>
           </div>
         ) : loadError !== null ? (
           <div role="alert" className="text-sm text-destructive">
@@ -180,7 +244,7 @@ function LearnPretestDialogBody({
               </div>
             </div>
           </div>
-        ) : !pretest?.available || !question ? (
+        ) : !question ? (
           <p className="py-4 text-sm text-muted-foreground">
             <T>No pretest questions are available for this course.</T>
           </p>
@@ -236,6 +300,9 @@ function LearnPretestDialogBody({
                               ? `pretest-${currentIndex}`
                               : undefined
                           }
+                          disabled={
+                            !checked && currentSelection.length >= LEARN_PRETEST_MAX_SELECTIONS
+                          }
                           checked={checked}
                           onChange={() =>
                             question.kind === "multi-choice"
@@ -266,7 +333,7 @@ function LearnPretestDialogBody({
           <Button data-testid="learn-pretest-back-to-map" onClick={() => onOpenChange(false)}>
             <T>Back to map</T>
           </Button>
-        ) : loading || loadError !== null || !pretest?.available || !question ? (
+        ) : loading || loadError !== null || !question ? (
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             <T>Close</T>
           </Button>
@@ -330,7 +397,7 @@ export function LearnPretestDialog({
             workspaceRoot={workspaceRoot}
             courseId={courseId}
             resultsKey={resultsKey}
-            client={client}
+            commands={client}
             canSubmit={canSubmit}
             onCompleted={onCompleted}
           />

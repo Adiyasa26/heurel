@@ -160,6 +160,10 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
       "likely-secret",
       "invalid-image",
       "image-too-large",
+      "hands-on-prerequisite-required",
+      "unlock-check-unavailable",
+      "unlock-check-changed",
+      "unlock-check-failed",
       "pretest-unavailable",
       "pretest-changed",
     ]),
@@ -237,6 +241,14 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
         return "That screenshot is not a supported PNG, JPEG, or WebP image.";
       case "image-too-large":
         return "That screenshot exceeds the 2 MB size limit.";
+      case "hands-on-prerequisite-required":
+        return "Complete the hands-on prerequisites before opening this lesson.";
+      case "unlock-check-unavailable":
+        return "This lesson has no available prerequisite check.";
+      case "unlock-check-changed":
+        return "The prerequisites changed. Reopen the lesson to try again.";
+      case "unlock-check-failed":
+        return "Complete this check without help and score at least 90% to unlock the lesson.";
       case "pretest-unavailable":
         return "This course does not have enough eligible concept questions for a pretest.";
       case "pretest-changed":

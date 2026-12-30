@@ -230,17 +230,24 @@ function makeExhaustivenessNode(): LearnNodeDocument {
     parentSlug: "type-narrowing",
     childrenSlugs: [],
     status: "locked",
-    hasCheck: true,
-    zoomContent: {
-      material: "# Exhaustiveness\n\nAssign unhandled cases to `never`.\n",
-      sheet: "- Bind default branch to `never`.",
-      cue: "Use `never` to catch missing branches.",
-    },
-    baseMaterial: "# Exhaustiveness\n\nAssign unhandled cases to `never`.\n",
+    hasCheck: false,
+    previewOnly: true,
+    teaser: "Can TypeScript spot a missing branch?",
+    blockingPrerequisites: [
+      {
+        slug: "type-narrowing",
+        title: "Type Narrowing",
+        kind: "quiz",
+        cognitiveType: "concept",
+        canUnlockByQuiz: true,
+      },
+    ],
+    canUnlockByCheck: true,
+    zoomContent: { material: "", sheet: "", cue: "Can TypeScript spot a missing branch?" },
+    baseMaterial: "",
     activePatches: [],
     pendingProposals: [],
     orphanedPatches: [],
-    checkSpec: { command: "pnpm test exhaustiveness" },
     hintLevel: 0,
     hints: [],
   };
@@ -441,7 +448,7 @@ describe("LearnPaneView", () => {
 
     // Intercept in-material `#learn/exhaustiveness` link.
     await userEvent.click(screen.getByRole("link", { name: "Exhaustiveness" }));
-    await expect.element(screen.getByText(/Assign unhandled cases to/)).toBeVisible();
+    await expect.element(screen.getByText("Can TypeScript spot a missing branch?")).toBeVisible();
 
     // Open Living Tree drawer if collapsed on narrow viewports, hoist into branch, and Exit zoom.
     const showTreeButton = screen.getByRole("button", { name: "Show Living Tree" });
@@ -498,7 +505,7 @@ describe("LearnPaneView", () => {
     expect(onNodeChange).toHaveBeenLastCalledWith("type-narrowing");
 
     await screen.rerender(view("exhaustiveness"));
-    await expect.element(screen.getByText(/Assign unhandled cases to/)).toBeVisible();
+    await expect.element(screen.getByText("Can TypeScript spot a missing branch?")).toBeVisible();
     expect(client.getTree).toHaveBeenCalledTimes(1);
   });
 
@@ -853,7 +860,7 @@ describe("LearnPaneView exercise studio", () => {
 
     // A node without an exercise has no editor to toggle.
     await userEvent.click(screen.getByRole("link", { name: "Exhaustiveness" }));
-    await expect.element(screen.getByText(/Assign unhandled cases to/)).toBeVisible();
+    await expect.element(screen.getByText("Can TypeScript spot a missing branch?")).toBeVisible();
     await expect
       .element(screen.getByRole("button", { name: "Code", exact: true }))
       .not.toBeInTheDocument();
@@ -1304,7 +1311,7 @@ describe("LearnPaneView Quick Help", () => {
     await expect.element(chip(screen)).toBeVisible();
 
     await userEvent.click(next);
-    await expect.element(screen.getByText(/Assign unhandled cases to/)).toBeVisible();
+    await expect.element(screen.getByText("Can TypeScript spot a missing branch?")).toBeVisible();
     expect(readLocalLearnQuickHelp()).toBeNull();
     await userEvent.click(pager.getByRole("button", { name: /Previous\s*Type Narrowing/ }));
     await expect
@@ -1401,7 +1408,7 @@ describe("LearnPaneView Quick Help", () => {
     await expect.element(chip(screen)).toBeVisible();
 
     post({ type: "host:fileSaved", filePath: "exercises/exhaustiveness.ts" });
-    await expect.element(screen.getByText(/Assign unhandled cases to/)).toBeVisible();
+    await expect.element(screen.getByText("Can TypeScript spot a missing branch?")).toBeVisible();
     expect(readLocalLearnQuickHelp()).toBeNull();
     bridge.dispose();
     clearLearnQuickHelp(ON_NARROWING);
@@ -1416,6 +1423,70 @@ describe("LearnPaneView node navigation", () => {
       tree: makeTree(),
       nodes: { "type-narrowing": makeNarrowingNode(), exhaustiveness: makeExhaustivenessNode() },
     });
+
+  it("checks prerequisites in the pane and loads the unlocked document", async () => {
+    const tree = makeTree();
+    const client = {
+      ...navClient(),
+      getUnlockCheck: vi.fn(async () => ({
+        ok: true as const,
+        data: {
+          sampleRevision: "sample",
+          questions: [
+            {
+              nodeSlug: "type-narrowing",
+              nodeTitle: "Type Narrowing",
+              questionId: "q",
+              kind: "single-choice" as const,
+              prompt: "Which operator checks the type?",
+              options: ["typeof", "void"],
+            },
+          ],
+        },
+      })),
+      unlockByCheck: vi.fn(async () => ({
+        ok: true as const,
+        data: {
+          ...tree,
+          nodes: tree.nodes.map((node) =>
+            node.slug === "exhaustiveness" ? { ...node, status: "active" as const } : node,
+          ),
+        },
+      })),
+    };
+    await using screen = await render(
+      <SharedTooltipProvider>
+        <LearnPaneView
+          workspaceRoot={tree.workspaceRoot}
+          client={client}
+          permissions={{ ...FULL_PERMISSIONS, canGetUnlockCheck: true, canUnlockByCheck: true }}
+        />
+      </SharedTooltipProvider>,
+    );
+    await userEvent.click(screen.getByRole("link", { name: "Exhaustiveness" }));
+    await userEvent.click(screen.getByRole("button", { name: "Go to Type Narrowing" }));
+    await userEvent.click(screen.getByRole("link", { name: "Exhaustiveness" }));
+    await userEvent.click(screen.getByRole("button", { name: "Check now to unlock" }));
+    await userEvent.click(page.getByLabelText("typeof"));
+    vi.mocked(client.readNode).mockResolvedValueOnce({
+      ok: true,
+      data: {
+        ...makeExhaustivenessNode(),
+        status: "active",
+        previewOnly: false,
+        zoomContent: { material: "Assign unhandled cases to never.", sheet: "", cue: "" },
+      },
+    });
+    await userEvent.click(page.getByRole("button", { name: "Finish and check" }));
+    await expect.element(screen.getByText("Assign unhandled cases to never.")).toBeVisible();
+    expect(client.unlockByCheck).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nodeSlug: "exhaustiveness",
+        sampleRevision: "sample",
+        unassisted: true,
+      }),
+    );
+  });
 
   it("steps to the previous and next node from the lesson footer and the [ and ] keys", async () => {
     const onNodeChange = vi.fn();
@@ -1436,7 +1507,7 @@ describe("LearnPaneView node navigation", () => {
     await expect.element(pager.getByRole("button", { name: /Previous/ })).not.toBeInTheDocument();
 
     await userEvent.click(pager.getByRole("button", { name: /Next\s*Exhaustiveness/ }));
-    await expect.element(screen.getByText(/Assign unhandled cases to/)).toBeVisible();
+    await expect.element(screen.getByText("Can TypeScript spot a missing branch?")).toBeVisible();
     expect(onNodeChange).toHaveBeenLastCalledWith("exhaustiveness");
     await expect
       .element(pager.getByRole("button", { name: /Previous\s*Type Narrowing/ }))
@@ -1450,7 +1521,7 @@ describe("LearnPaneView node navigation", () => {
     expect(onNodeChange).toHaveBeenLastCalledWith("type-narrowing");
 
     pressKey(document.body, "]");
-    await expect.element(screen.getByText(/Assign unhandled cases to/)).toBeVisible();
+    await expect.element(screen.getByText("Can TypeScript spot a missing branch?")).toBeVisible();
     // Modified keys belong to the browser and the app.
     onNodeChange.mockClear();
     document.body.dispatchEvent(
@@ -1474,14 +1545,14 @@ describe("LearnPaneView node navigation", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Hint (0/4)" }));
     await userEvent.click(screen.getByRole("button", { name: /Next\s*Exhaustiveness/ }));
-    await expect.element(screen.getByText(/Assign unhandled cases to/)).toBeVisible();
+    await expect.element(screen.getByText("Can TypeScript spot a missing branch?")).toBeVisible();
 
     const treeReads = vi.mocked(client.getTree).mock.calls.length;
     hint.resolve({ ok: true, data: makeNarrowingNode({ hintLevel: 1 }) });
     await vi.waitFor(() =>
       expect(vi.mocked(client.getTree).mock.calls.length).toBeGreaterThan(treeReads),
     );
-    await expect.element(screen.getByText(/Assign unhandled cases to/)).toBeVisible();
+    await expect.element(screen.getByText("Can TypeScript spot a missing branch?")).toBeVisible();
   });
 
   it("leaves node and zoom keys alone while a dialog is open", async () => {
@@ -1510,7 +1581,7 @@ describe("LearnPaneView node navigation", () => {
       .element(screen.getByText("TypeScript narrows via control flow analysis."))
       .toBeVisible();
     pressKey(document.body, "]");
-    await expect.element(screen.getByText(/Assign unhandled cases to/)).toBeVisible();
+    await expect.element(screen.getByText("Can TypeScript spot a missing branch?")).toBeVisible();
   });
 });
 

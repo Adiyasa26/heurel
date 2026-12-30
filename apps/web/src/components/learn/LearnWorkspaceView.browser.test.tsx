@@ -175,6 +175,8 @@ vi.mock(import("../../rpc/learn"), async (original) => {
       canRemoveJournalEntry: true,
       canTestOutCluster: true,
       canRedoCluster: true,
+      canGetUnlockCheck: true,
+      canUnlockByCheck: true,
       canGetPretest: true,
       canSubmitPretest: true,
       canDismissPretest: true,
@@ -557,6 +559,22 @@ function createClient(tree: LearnTreeSnapshot, node: LearnNodeDocument = NODE) {
       ok({ passed: true, testedOutSlugs: [], excludedSlugs: [], tree }),
     ),
     redoCluster: vi.fn(async () => ok(tree)),
+    getUnlockCheck: vi.fn(async () =>
+      ok({
+        sampleRevision: "unlock-1",
+        questions: [
+          {
+            nodeSlug: "bevel",
+            nodeTitle: "Bevel & Weighted Normals",
+            questionId: "q-1",
+            kind: "single-choice",
+            prompt: "What does bevel add?",
+            options: ["Extra edge loops", "Camera blur"],
+          },
+        ],
+      }),
+    ),
+    unlockByCheck: vi.fn(async () => ok(tree)),
     getPretest: vi.fn(async () =>
       ok({
         available: tree.pretestAvailable === true,
@@ -605,6 +623,8 @@ function createClient(tree: LearnTreeSnapshot, node: LearnNodeDocument = NODE) {
     readonly removeJournalEntry: ReturnType<typeof vi.fn>;
     readonly testOutCluster: ReturnType<typeof vi.fn>;
     readonly redoCluster: ReturnType<typeof vi.fn>;
+    readonly getUnlockCheck: ReturnType<typeof vi.fn>;
+    readonly unlockByCheck: ReturnType<typeof vi.fn>;
     readonly getPretest: ReturnType<typeof vi.fn>;
     readonly submitPretest: ReturnType<typeof vi.fn>;
     readonly dismissPretest: ReturnType<typeof vi.fn>;
@@ -5187,13 +5207,32 @@ describe("LearnWorkspaceView", () => {
     await userEvent.click(footer.getByRole("button", { name: "Fit" }));
   });
 
-  it("lets a locked lesson be read and returns to Graph without building a custom route", async () => {
-    await reset(makeRouteTree(), LOCKED_NODE);
+  it("shows a locked lesson preview and returns to Graph without building a custom route", async () => {
+    const client = await reset(makeRouteTree(), {
+      ...LOCKED_NODE,
+      previewOnly: true,
+      teaser: "Subtract a shape from a solid.",
+      canUnlockByCheck: false,
+      blockingPrerequisites: [
+        {
+          slug: "bevel",
+          title: "Bevel & Weighted Normals",
+          kind: "hands-on",
+          cognitiveType: "procedure",
+          canUnlockByQuiz: false,
+        },
+      ],
+    });
     useLearnStudioStore.getState().setLessonOpen(true);
     await using _viewport = await widenViewport();
     await using _screen = await render(<Workspace initialNodeSlug="boolean" followSelection />);
 
     const banner = page.getByTestId("learn-locked-lesson-banner");
+    await expect.element(banner.getByText("Subtract a shape from a solid.")).toBeVisible();
+    await expect.element(banner.getByText("Complete these hands-on lessons first")).toBeVisible();
+    await expect.element(banner.getByText("Check now to unlock")).not.toBeInTheDocument();
+    await expect.element(page.getByTestId("learn-article-header")).not.toBeInTheDocument();
+    expect(client.markRead).not.toHaveBeenCalled();
     await expect.element(banner).toBeVisible();
     const details = page.getByTestId("learn-course-details");
     await expect
@@ -5203,7 +5242,7 @@ describe("LearnWorkspaceView", () => {
     await expect.element(details.getByRole("button", { name: "Back to map" })).toBeVisible();
     expect(details.getByRole("button", { name: /check locked/ }).elements()).toHaveLength(0);
     await expect
-      .element(banner.getByRole("button", { name: "Bevel & Weighted Normals" }))
+      .element(banner.getByRole("button", { name: "Go to Bevel & Weighted Normals" }))
       .toBeVisible();
     await userEvent.click(details.getByRole("button", { name: "Back to map" }));
     await showGraph();
@@ -5212,6 +5251,69 @@ describe("LearnWorkspaceView", () => {
     await expect.element(details.getByText("Graph settings")).toBeVisible();
     expect(useLearnStudioStore.getState().activeRouteGoalSlug).toBeNull();
     expect(useLearnStudioStore.getState().lessonOpen).toBe(false);
+  });
+
+  it("opens the full locked lesson only after passing its prerequisite check", async () => {
+    const tree = { ...makeRouteTree(), resultsKey: "rk-unlock" };
+    const client = await reset(tree, {
+      ...LOCKED_NODE,
+      resultsKey: tree.resultsKey,
+      previewOnly: true,
+      teaser: "Subtract a shape from a solid.",
+      blockingPrerequisites: [
+        {
+          slug: "bevel",
+          title: "Bevel & Weighted Normals",
+          kind: "quiz",
+          cognitiveType: "memory",
+          canUnlockByQuiz: true,
+        },
+      ],
+      canUnlockByCheck: true,
+    });
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace initialNodeSlug="boolean" followSelection />);
+    await userEvent.click(page.getByRole("button", { name: "Check now to unlock" }));
+    expect(client.getUnlockCheck).toHaveBeenCalledWith(
+      expect.objectContaining({ nodeSlug: "boolean", resultsKey: tree.resultsKey }),
+    );
+    await userEvent.click(page.getByLabelText("Extra edge loops"));
+    client.unlockByCheck.mockResolvedValueOnce({
+      ok: false,
+      code: "invalid_request",
+      message: "Try the check again.",
+    });
+    await userEvent.click(page.getByRole("button", { name: "Finish and check" }));
+    await expect.element(page.getByText("Try the check again.")).toBeVisible();
+    expect(client.unlockByCheck).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nodeSlug: "boolean",
+        resultsKey: tree.resultsKey,
+        sampleRevision: "unlock-1",
+        unassisted: true,
+        answers: [{ nodeSlug: "bevel", questionId: "q-1", selectedIndices: [0] }],
+      }),
+    );
+    client.readNode.mockResolvedValue({
+      ok: true,
+      data: {
+        ...LOCKED_NODE,
+        status: "active",
+        zoomContent: { ...NODE.zoomContent, material: "A freshly unlocked lesson." },
+      },
+    });
+    client.unlockByCheck.mockResolvedValue({
+      ok: true,
+      data: {
+        ...tree,
+        nodes: tree.nodes.map((n) => (n.slug === "boolean" ? { ...n, status: "active" } : n)),
+      },
+    });
+    await userEvent.click(page.getByRole("button", { name: "Finish and check" }));
+    await expect.element(page.getByTestId("learn-article-header")).toBeVisible();
+    await expect.element(page.getByTestId("learn-locked-lesson-banner")).not.toBeInTheDocument();
+    expect(client.markRead).not.toHaveBeenCalled();
   });
 
   it("filters to core modules and drops the Core filter when side missions disappear", async () => {

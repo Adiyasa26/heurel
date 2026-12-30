@@ -24,6 +24,9 @@ import {
   type LearnEvidenceEntry,
   type LearnFileCheckSpec,
   type LearnFsrsState,
+  type LearnGetUnlockCheckInput,
+  type LearnGetUnlockCheckResult,
+  type LearnUnlockByCheckInput,
   type LearnGetPretestInput,
   type LearnGetPretestResult,
   type LearnGetTreeInput,
@@ -122,6 +125,7 @@ import {
   resolveLearnRecommendedGoal,
   resolveLearnRelationships,
   settleLearnTwinRep,
+  unmetLearnPrerequisiteChain,
 } from "@heurel/shared/learnTree";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -167,6 +171,7 @@ import {
   evaluateLearnMasteryGate,
   evidenceSatisfiesCognitiveType,
   isLearnReadinessCertifiable,
+  LEARN_MASTERY_QUIZ_THRESHOLD,
 } from "./learnMasteryGate.ts";
 import * as LearnCourseResults from "./LearnCourseResults.ts";
 import * as LearnFileVerifier from "./LearnFileVerifier.ts";
@@ -181,7 +186,7 @@ import {
 import { decodeConnectedCourseFile } from "./learnConnectedCourseFile.ts";
 import { makeLearnMaterialFiles } from "./learnMaterialFiles.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
-import { gradeLearnPretest, sampleLearnPretest } from "./learnPretest.ts";
+import { gradeLearnPretest, sampleLearnPretest, sampleLearnUnlockCheck } from "./learnPretest.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import { evaluateLearnUiPredicates } from "./learnUiPredicates.ts";
 import * as LearnVerifierRunner from "./LearnVerifierRunner.ts";
@@ -296,6 +301,12 @@ export class LearnService extends Context.Service<
     /** Reverses cluster test-out by resetting tested-out nodes in the cluster for practice. */
     readonly redoCluster: (
       input: LearnRedoClusterInput,
+    ) => Effect.Effect<LearnTreeSnapshot, LearnError>;
+    readonly getUnlockCheck: (
+      input: LearnGetUnlockCheckInput,
+    ) => Effect.Effect<LearnGetUnlockCheckResult, LearnError>;
+    readonly unlockByCheck: (
+      input: LearnUnlockByCheckInput,
     ) => Effect.Effect<LearnTreeSnapshot, LearnError>;
     /** Returns deterministically sampled, answer-redacted questions for the optional course pretest. */
     readonly getPretest: (
@@ -973,6 +984,24 @@ const describeCourse = (
   };
 };
 
+const masteryBeforeLocks = (
+  node: Pick<AssembledNode, "cognitiveType" | "hasCheck">,
+  state: LearnOverlayService.LearnNodeProgress,
+) =>
+  evaluateLearnMasteryGate({
+    cognitiveType: node.cognitiveType,
+    hasCheck: node.hasCheck,
+    locked: false,
+    checkPassed: state.lastCheck?.passed === true,
+    assistedPass: state.lastCheck?.assisted,
+    verifier: state.lastCheck?.verifier,
+    hintLevel: state.hintLevel,
+    twinRep: state.twinRep,
+    quizScore: state.lastCheck?.score,
+    testedOut: state.testedOut,
+    outcomeStatus: state.lastCheck?.outcomeStatus,
+  });
+
 const withStatuses = (
   nodes: DescribedCourse["nodes"],
   progress: LearnOverlayService.LearnProgress,
@@ -980,19 +1009,7 @@ const withStatuses = (
   const statuses = deriveLearnTreeStatuses(
     nodes.map((node) => {
       const state = nodeProgress(progress, node.slug);
-      const gate = evaluateLearnMasteryGate({
-        cognitiveType: node.cognitiveType,
-        hasCheck: node.hasCheck,
-        locked: false,
-        checkPassed: state.lastCheck?.passed === true,
-        assistedPass: state.lastCheck?.assisted,
-        verifier: state.lastCheck?.verifier,
-        hintLevel: state.hintLevel,
-        twinRep: state.twinRep,
-        quizScore: state.lastCheck?.score,
-        testedOut: state.testedOut,
-        outcomeStatus: state.lastCheck?.outcomeStatus,
-      });
+      const gate = masteryBeforeLocks(node, state);
       return {
         slug: node.slug,
         parentSlug: node.parentSlug,
@@ -1132,6 +1149,34 @@ const withoutPassedAssessmentRevision = <
   ...rest
 }: T): Omit<T, "passedAssessmentRevision"> => rest;
 
+const testedOutProgress = (
+  nodeState: LearnOverlayService.LearnNodeProgress,
+  ranAt: string,
+  nodeScore: number,
+  label: string,
+): LearnOverlayService.LearnNodeProgress => {
+  const result: LearnCheckResult = {
+    passed: true,
+    exitCode: 0,
+    output: `${label} passed (${Math.round(nodeScore * 100)}%).`,
+    truncated: false,
+    usedDirenv: false,
+    ranAt,
+    verifier: "quiz",
+    score: nodeScore,
+  };
+  return {
+    ...withoutPassedAssessmentRevision(
+      withoutLastRecheckFailure(withoutTwinRep(withoutCheckCriteria(nodeState))),
+    ),
+    hintLevel: 0,
+    lastCheck: result,
+    fsrs: reviewFsrsCard(nodeState.fsrs, 3, ranAt),
+    testedOut: true,
+    checkHistory: [...nodeState.checkHistory, { ranAt, passed: true }].slice(-CHECK_HISTORY_LIMIT),
+  };
+};
+
 const isCleanPassOutcome = (result: LearnCheckResult): boolean =>
   result.passed && (result.outcomeStatus === undefined || result.outcomeStatus === "passed");
 
@@ -1225,6 +1270,66 @@ const nextNodeProgressAfterCheck = (input: {
 const lessonIdOf = ({ results }: Assembled, { slug }: AssembledNode) => {
   const lessonId = results.lessonIds.get(slug);
   return lessonId === undefined ? {} : { lessonId };
+};
+
+const quizCandidate = (node: AssembledNode) => ({
+  slug: node.slug,
+  title: node.title,
+  cluster: node.cluster,
+  kind: node.kind,
+  role: node.role,
+  cognitiveType: node.cognitiveType,
+  readiness: node.masteryReadiness,
+  hasCheck: node.hasCheck,
+  quiz: node.source.quiz,
+  visualPrimitives: node.source.visualPrimitives,
+});
+
+const unlockCheckFor = (state: Assembled, node: AssembledNode) => {
+  const blockers = unmetLearnPrerequisiteChain(state.nodes, node);
+  const sample = sampleLearnUnlockCheck(blockers.map(quizCandidate));
+  return { blockers, sample };
+};
+
+const lockedPreview = (state: Assembled, node: AssembledNode): LearnNodeDocument => {
+  const { blockers, sample } = unlockCheckFor(state, node);
+  const teaser = (node.source.cue.trim() || deriveLearnCue(node.source.material, node.title)).slice(
+    0,
+    600,
+  );
+  return {
+    courseId: state.courseId,
+    slug: node.slug,
+    ...lessonIdOf(state, node),
+    resultsKey: LearnCourseResults.learnResultsKeyOf(state.results.found),
+    title: node.title,
+    parentSlug: node.parentSlug,
+    childrenSlugs: node.childrenSlugs,
+    prerequisites: node.prerequisites,
+    kind: node.kind,
+    role: node.role,
+    cognitiveType: node.cognitiveType,
+    status: "locked",
+    previewOnly: true,
+    teaser,
+    blockingPrerequisites: blockers.map((blocker, i) => ({
+      slug: blocker.slug,
+      title: blocker.title,
+      kind: blocker.kind,
+      cognitiveType: blocker.cognitiveType,
+      canUnlockByQuiz: sample.canUnlock[i] === true,
+    })),
+    canUnlockByCheck: sample.available,
+    handsOn: node.handsOn,
+    hasCheck: node.hasCheck,
+    zoomContent: { material: "", sheet: "", cue: teaser },
+    baseMaterial: "",
+    activePatches: [],
+    pendingProposals: [],
+    orphanedPatches: [],
+    hintLevel: 0,
+    hints: [],
+  };
 };
 
 const toDocument = (
@@ -2026,7 +2131,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const buildDocument = Effect.fnUntraced(function* (
+  const buildFullDocument = Effect.fnUntraced(function* (
     state: Assembled,
     node: AssembledNode,
     nowIso: string,
@@ -2034,6 +2139,11 @@ const make = Effect.gen(function* () {
     const currentRevision = yield* computeNodeAssessmentRevision(node, state.workspace);
     return toDocument(state, node, nowIso, currentRevision);
   });
+
+  const buildDocument = (state: Assembled, node: AssembledNode, nowIso: string) =>
+    node.status === "locked"
+      ? Effect.succeed(lockedPreview(state, node))
+      : buildFullDocument(state, node, nowIso);
 
   const loadWith = Effect.fn("LearnService.load")(function* (
     input: CourseInput,
@@ -2101,21 +2211,7 @@ const make = Effect.gen(function* () {
     Effect.fromResult(findNode(state, { nodeSlug }));
 
   const samplePretestForState = (state: Assembled) =>
-    sampleLearnPretest(
-      state.nodes.map((node) => ({
-        slug: node.slug,
-        title: node.title,
-        cluster: node.cluster,
-        kind: node.kind,
-        role: node.role,
-        cognitiveType: node.cognitiveType,
-        readiness: node.masteryReadiness,
-        hasCheck: node.hasCheck,
-        quiz: node.source.quiz,
-        visualPrimitives: node.source.visualPrimitives,
-      })),
-      state.course.clusters,
-    );
+    sampleLearnPretest(state.nodes.map(quizCandidate), state.course.clusters);
 
   const currentPretestOf = (state: Assembled) =>
     state.progress.pretest === undefined
@@ -2134,7 +2230,8 @@ const make = Effect.gen(function* () {
       resolveLearnRecommendedGoal(state.nodes, state.course.recommendedGoal) ?? undefined;
     const docs = yield* Effect.forEach(
       state.nodes,
-      (node) => buildDocument(state, node, updatedAt).pipe(Effect.map((doc) => ({ node, doc }))),
+      (node) =>
+        buildFullDocument(state, node, updatedAt).pipe(Effect.map((doc) => ({ node, doc }))),
       { concurrency: 8 },
     );
     const dueReviewSlugs = docs
@@ -2177,7 +2274,12 @@ const make = Effect.gen(function* () {
         ...(doc.twinRep?.status === "pending" && doc.twinRep.startedAt !== undefined
           ? { hasStartedTwinRep: true }
           : {}),
-        ...(doc.zoomContent.cue ? { cue: doc.zoomContent.cue } : {}),
+        ...(doc.zoomContent.cue
+          ? {
+              cue:
+                node.status === "locked" ? doc.zoomContent.cue.slice(0, 600) : doc.zoomContent.cue,
+            }
+          : {}),
         ...(node.prerequisites === undefined || node.prerequisites.length === 0
           ? {}
           : { prerequisites: node.prerequisites }),
@@ -3180,13 +3282,21 @@ const make = Effect.gen(function* () {
               !completesOnRead || nodeProgress(latest.progress, node.slug).readAt !== undefined
             );
           };
-          if (needsNoSave(state, yield* Effect.fromResult(findNode(state, input)))) {
+          const readableNode = (latest: Assembled) =>
+            Result.flatMap(findNode(latest, input), (node) =>
+              node.status === "locked"
+                ? Result.fail(
+                    new LearnInvalidRequestError({ reason: "node-locked", nodeSlug: node.slug }),
+                  )
+                : Result.succeed(node),
+            );
+          if (needsNoSave(state, yield* Effect.fromResult(readableNode(state)))) {
             return { tree: yield* snapshot(state), committedResult: undefined };
           }
           const saved = yield* save(
             state,
             (latest) =>
-              Result.map(findNode(latest, input), (node) => {
+              Result.map(readableNode(latest), (node) => {
                 const { progress } = latest;
                 if (needsNoSave(latest, node)) return { progress, value: false };
                 const read = { ...nodeProgress(progress, node.slug), readAt };
@@ -4024,10 +4134,116 @@ const make = Effect.gen(function* () {
 
   // A plain digest of a small multiple-choice answer key would reveal it by enumeration.
   const pretestKey = yield* random.randomBytes(32).pipe(Effect.orDie);
-  const pretestRevision = (state: Assembled, sample: ReturnType<typeof sampleLearnPretest>) =>
+  const pretestRevision = (
+    state: Assembled,
+    sample: Pick<ReturnType<typeof sampleLearnPretest>, "questions" | "answerKey">,
+    target?: string,
+  ) =>
     NodeCrypto.createHmac("sha256", pretestKey)
-      .update(JSON.stringify([state.courseId, sample.questions, sample.answerKey]))
+      .update(
+        JSON.stringify([
+          state.courseId,
+          LearnCourseResults.learnResultsKeyOf(state.results.found),
+          target,
+          sample.questions,
+          sample.answerKey,
+        ]),
+      )
       .digest("hex");
+
+  const unlockCheck = (state: Assembled, input: LearnGetUnlockCheckInput) =>
+    Result.flatMap(findNode(state, input), (node) => {
+      if (node.status !== "locked") {
+        return Result.fail(new LearnInvalidRequestError({ reason: "unlock-check-unavailable" }));
+      }
+      const { blockers, sample } = unlockCheckFor(state, node);
+      if (
+        blockers.some(
+          (blocker) => blocker.cognitiveType === "procedure" || blocker.cognitiveType === "design",
+        )
+      ) {
+        return Result.fail(
+          new LearnInvalidRequestError({ reason: "hands-on-prerequisite-required" }),
+        );
+      }
+      if (!sample.available) {
+        return Result.fail(new LearnInvalidRequestError({ reason: "unlock-check-unavailable" }));
+      }
+      const sampleRevision = pretestRevision(state, sample, node.slug);
+      return Result.succeed({ node, blockers, sample, sampleRevision });
+    });
+
+  const getUnlockCheck: LearnService["Service"]["getUnlockCheck"] = Effect.fn(
+    "LearnService.getUnlockCheck",
+  )(function* (input) {
+    const state = yield* load(input);
+    yield* requireResults(state);
+    const { sample, sampleRevision } = yield* Effect.fromResult(unlockCheck(state, input));
+    return { questions: sample.questions, sampleRevision };
+  });
+
+  const unlockByCheck: LearnService["Service"]["unlockByCheck"] = Effect.fn(
+    "LearnService.unlockByCheck",
+  )(function* (input) {
+    const saved = yield* locked(
+      Effect.gen(function* () {
+        const state = yield* loadForChange(input);
+        const ranAt = yield* now;
+        return yield* save(
+          state,
+          (latest) =>
+            Result.flatMap(
+              unlockCheck(latest, input),
+              ({ node, blockers, sample, sampleRevision }) => {
+                if (input.sampleRevision !== sampleRevision) {
+                  return Result.fail(
+                    new LearnInvalidRequestError({ reason: "unlock-check-changed" }),
+                  );
+                }
+                const { score } = gradeLearnPretest(sample, input.answers);
+                if (!input.unassisted || score < LEARN_MASTERY_QUIZ_THRESHOLD) {
+                  return Result.fail(
+                    new LearnInvalidRequestError({ reason: "unlock-check-failed" }),
+                  );
+                }
+                const nodes = { ...latest.progress.nodes };
+                for (const blocker of blockers) {
+                  const current = nodeProgress(latest.progress, blocker.slug);
+                  // Redo can temporarily lock a directly earned pass behind an earlier prerequisite.
+                  if (
+                    current.testedOut !== true &&
+                    masteryBeforeLocks(blocker, current).status === "owned"
+                  )
+                    continue;
+                  nodes[blocker.slug] = testedOutProgress(
+                    current,
+                    ranAt,
+                    score,
+                    "Prerequisite check",
+                  );
+                }
+                const progress = {
+                  ...latest.progress,
+                  nodes,
+                  lastActiveAt: ranAt,
+                  activeNodeSlug: node.slug,
+                };
+                const updated = assemble(latest, { ...latest.results, progress });
+                if (updated.bySlug.get(node.slug)?.status === "locked") {
+                  return Result.fail(
+                    new LearnInvalidRequestError({ reason: "unlock-check-unavailable" }),
+                  );
+                }
+                return Result.succeed({ progress, value: undefined });
+              },
+            ),
+          { trackAutoWriteRevision: true },
+        );
+      }),
+    );
+    yield* notifyResultSaved(saved.committedResult);
+    return yield* snapshot(saved.state);
+  });
 
   const remainingHandsOn = (state: Assembled, slugs: ReadonlyArray<string>) =>
     slugs.filter((slug) => {
@@ -4092,28 +4308,7 @@ const make = Effect.gen(function* () {
                 // Preserve nodes the learner already earned directly so pretest never wipes real mastery.
                 if (assembledNode.status === "owned" && nodeState.testedOut !== true) continue;
                 const nodeScore = grading.nodeScores.get(slug) ?? 1;
-                const result: LearnCheckResult = {
-                  passed: true,
-                  exitCode: 0,
-                  output: `Course pretest passed (${Math.round(nodeScore * 100)}%).`,
-                  truncated: false,
-                  usedDirenv: false,
-                  ranAt,
-                  verifier: "quiz",
-                  score: nodeScore,
-                };
-                nodes[slug] = {
-                  ...withoutPassedAssessmentRevision(
-                    withoutLastRecheckFailure(withoutTwinRep(withoutCheckCriteria(nodeState))),
-                  ),
-                  hintLevel: 0,
-                  lastCheck: result,
-                  fsrs: reviewFsrsCard(nodeState.fsrs, 3, ranAt),
-                  testedOut: true,
-                  checkHistory: [...nodeState.checkHistory, { ranAt, passed: true }].slice(
-                    -CHECK_HISTORY_LIMIT,
-                  ),
-                };
+                nodes[slug] = testedOutProgress(nodeState, ranAt, nodeScore, "Course pretest");
                 testedOut.add(slug);
                 advanced = true;
               }
@@ -4673,6 +4868,8 @@ const make = Effect.gen(function* () {
     removeJournalEntry,
     testOutCluster,
     redoCluster,
+    getUnlockCheck,
+    unlockByCheck,
     getPretest,
     submitPretest,
     dismissPretest,

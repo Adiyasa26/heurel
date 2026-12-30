@@ -1,3 +1,4 @@
+import { LearnLockedPreview } from "./LearnLockedPreview";
 import { LearnVisualPrimitives } from "./LearnVisualPrimitives";
 import { LearnWagerCard, type LearnEvidenceActions } from "./LearnWagerCard";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
@@ -17,9 +18,7 @@ import { isLearnNodeDone, resolveLearnNodeKind } from "@heurel/shared/learnTree"
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import {
   ArrowRightIcon,
-  BookOpenIcon,
   CheckCircle2Icon,
-  LockIcon,
   RefreshCwIcon,
   TriangleAlertIcon,
   XCircleIcon,
@@ -104,7 +103,7 @@ export interface LearnLessonReaderProps extends LearnEvidenceActions {
   readonly unlocked?: ReadonlyArray<Pick<LearnTreeNodeSummary, "slug" | "title">>;
   /** What a locked quiz waits on; its attempts are practice runs until then. */
   readonly practiceRunAfter?: string | undefined;
-  /** What still blocks this lesson's check; reading it stays open. */
+  readonly unlockCheck?: ReactNode;
   readonly unmetPrerequisites?: ReadonlyArray<LearnTreeNodeSummary>;
   /** The course compiler rejected this lesson: it still reads, flagged until a repair lands. */
   readonly needsRepair?: boolean;
@@ -178,6 +177,7 @@ export function LearnLessonReader({
   unlocked = [],
   practiceRunAfter,
   unmetPrerequisites = [],
+  unlockCheck,
   needsRepair = false,
   insetRight = 0,
   clearInsetAtLg = false,
@@ -210,7 +210,6 @@ export function LearnLessonReader({
       ? reanchoringPatch
       : null;
   const wager = node?.wager ?? node?.assessmentCapability?.wager;
-  const blocked = node?.status === "locked" && unmetPrerequisites.length > 0;
   const beatLesson = node?.format === "beats" ? parseLearnBeats(node.zoomContent.material) : null;
   const kind = node === null ? null : resolveLearnNodeKind(node);
   const beats = beatLesson !== null && beatLesson.beats.length > 0;
@@ -321,7 +320,15 @@ export function LearnLessonReader({
                     } as CSSProperties)
               }
             >
-              {node ? (
+              {node?.status === "locked" ? (
+                <LearnLockedPreview
+                  node={node}
+                  unmetPrerequisites={unmetPrerequisites}
+                  onSelectNode={onSelectNode}
+                  onBackToMap={onBackToMap}
+                  unlockCheck={unlockCheck}
+                />
+              ) : node ? (
                 <>
                   {beats ? null : (
                     <header
@@ -460,40 +467,8 @@ export function LearnLessonReader({
                       </T>
                     </div>
                   ) : null}
-                  {blocked ? (
-                    <div
-                      role="note"
-                      data-testid="learn-locked-lesson-banner"
-                      className="mx-auto flex w-full max-w-(--learn-measure) flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card px-4 py-2.5 text-sm"
-                    >
-                      {kind === "article" ? (
-                        <BookOpenIcon
-                          aria-hidden="true"
-                          className="size-4 shrink-0 text-muted-foreground"
-                        />
-                      ) : (
-                        <LockIcon
-                          aria-hidden="true"
-                          className="size-4 shrink-0 text-muted-foreground"
-                        />
-                      )}
-                      <span className="me-0.5 text-foreground">
-                        {kind === "article" ? <T>Best read after:</T> : <T>Opens after:</T>}
-                      </span>
-                      {unmetPrerequisites.map((prereq) => (
-                        <Button
-                          key={prereq.slug}
-                          size="xs"
-                          variant="outline"
-                          onClick={() => onSelectNode(prereq.slug)}
-                        >
-                          {prereq.title}
-                        </Button>
-                      ))}
-                    </div>
-                  ) : null}
                   {lessonTools}
-                  {wager && node.status !== "locked" ? (
+                  {wager ? (
                     <LearnWagerCard
                       key={wager.id}
                       wager={wager}
@@ -557,7 +532,7 @@ export function LearnLessonReader({
                         className="rounded-lg border border-border/70 bg-card/60 px-3 py-2"
                       />
                     ) : null}
-                    {kind !== "article" && node.hasCheck && node.status !== "locked" ? (
+                    {kind !== "article" && node.hasCheck ? (
                       <LearnAdaptivePractice
                         node={node}
                         courseTargetApp={handsOnCard?.courseTargetApp}

@@ -35,6 +35,7 @@ import * as LearnService from "./LearnService.ts";
 import {
   MAX_PRETEST_QUESTIONS,
   sampleLearnPretest,
+  sampleLearnUnlockCheck,
   type LearnPretestCandidateNode,
 } from "./learnPretest.ts";
 
@@ -85,6 +86,8 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
   it("declares exact read/write authorization scopes for pretest RPCs", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.learnGetPretest)).toBe(AuthFilesystemReadScope);
     expect(requiredScopeForRpcMethod(WS_METHODS.learnSubmitPretest)).toBe(AuthFilesystemWriteScope);
+    expect(requiredScopeForRpcMethod(WS_METHODS.learnGetUnlockCheck)).toBe(AuthFilesystemReadScope);
+    expect(requiredScopeForRpcMethod(WS_METHODS.learnUnlockByCheck)).toBe(AuthFilesystemWriteScope);
     expect(requiredScopeForRpcMethod(WS_METHODS.learnDismissPretest)).toBe(
       AuthFilesystemWriteScope,
     );
@@ -112,6 +115,14 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
             prompt: "Explain in your own words.",
             sampleAnswer: "Secret explanation",
             explanation: "Should never leak",
+          },
+          {
+            id: "too-many-selections",
+            kind: "multi-choice",
+            prompt: "Select all that apply.",
+            options: Array.from({ length: 22 }, (_, i) => String(i)),
+            correctIndices: Array.from({ length: 21 }, (_, i) => i),
+            explanation: "Cannot submit all 21 correct choices.",
           },
           {
             id: `q-plain-${index + 1}`,
@@ -142,6 +153,7 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
       },
     }));
 
+    expect(sampleLearnUnlockCheck(nodes).questions[0]?.questionId).toBe("q-plain-1");
     const sample = sampleLearnPretest(nodes, [{ id: "ch-1" }, { id: "ch-2" }]);
     expect(sample.available).toBe(true);
     expect(sample.eligibleNodeCount).toBe(nodes.length);
@@ -380,6 +392,31 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
           expect(initialTree.pretestAvailable).toBe(true);
           expect(initialTree.pretest).toBeUndefined();
 
+          const blocked = {
+            workspaceRoot: root,
+            nodeSlug: "concept-behind-lab",
+            resultsKey: initialTree.resultsKey,
+          };
+          const preview = yield* learn.readNode(blocked);
+          expect(preview).toMatchObject({ previewOnly: true, canUnlockByCheck: false });
+          expect(preview.blockingPrerequisites?.map((entry) => entry.slug)).toEqual([
+            "mem-intro",
+            "hands-on-lab",
+          ]);
+          expect(
+            yield* Effect.flip(
+              learn.unlockByCheck({
+                ...blocked,
+                sampleRevision: "fake",
+                answers: [],
+                unassisted: true,
+              }),
+            ),
+          ).toMatchObject({ reason: "hands-on-prerequisite-required" });
+          expect(
+            yield* Effect.flip(learn.markRead({ ...blocked, nodeSlug: "hands-on-lab" })),
+          ).toMatchObject({ reason: "node-locked" });
+
           const pretest = yield* learn.getPretest({ workspaceRoot: root });
           expect(pretest.available).toBe(true);
           expect(pretest.handsOnNodeCount).toBe(2);
@@ -538,6 +575,231 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
           expect(renamedTree.pretest?.testedOutSlugs).toContain("mem-intro-renamed");
           expect(renamedTree.pretest?.testedOutSlugs).not.toContain("mem-intro");
         }).pipe(Effect.provide(makeTestLayer(home)));
+      }),
+  );
+
+  it.live(
+    "shows only a teaser until an unassisted check clears the entire prerequisite chain",
+    () =>
+      Effect.gen(function* () {
+        const folder = yield* temporaryFolder;
+        const root = NodePath.join(folder, "locked");
+        const nodes = Array.from({ length: 10 }, (_, i) => ({
+          slug: "quiz-" + i,
+          title: "Lesson " + i,
+          kind: "quiz",
+          cognitiveType: "memory",
+          cluster: "basics",
+          prerequisites: i === 0 ? [] : ["quiz-" + (i - 1)],
+        }));
+        writeText(
+          root,
+          "course/tree.json",
+          JSON.stringify({
+            id: "locked",
+            title: "Locked lessons",
+            clusters: [{ id: "basics", title: "Basics" }],
+            nodes: [
+              ...nodes,
+              { slug: "target", title: "Target", kind: "article", prerequisites: ["quiz-9"] },
+              { slug: "practice", title: "Practice", kind: "practice", prerequisites: ["quiz-9"] },
+            ],
+          }),
+        );
+        for (const node of nodes) {
+          writeText(
+            root,
+            "course/nodes/" + node.slug + "/material.md",
+            [
+              "---",
+              "kind: quiz",
+              "cognitiveType: memory",
+              "quiz:",
+              "  passThreshold: 0.9",
+              "  questions:",
+              "    - id: q",
+              "      kind: single-choice",
+              "      prompt: Which option matches the diagram?",
+              "      options:",
+              "        - First",
+              "        - Second",
+              "      correctIndices: [1]",
+              "      explanation: Secret answer",
+              "---",
+              "# " + node.title,
+              "",
+              "Read the comparison before choosing.",
+            ].join("\n"),
+          );
+        }
+        writeText(
+          root,
+          "course/nodes/target/material.md",
+          [
+            "---",
+            "kind: article",
+            "cue: " + "a".repeat(620),
+            "---",
+            "# Target",
+            "",
+            "Private lesson content.",
+          ].join("\n"),
+        );
+        writeText(
+          root,
+          "course/nodes/practice/material.md",
+          [
+            "---",
+            "kind: practice",
+            "exercise: exercises/private.ts",
+            "check:",
+            "  command: node checks/verify.mjs",
+            "visualPrimitives:",
+            "  - " + JSON.stringify(SAMPLE_FIGURE),
+            "---",
+            "# Practice",
+            "",
+            "Try a comparison.",
+            "",
+            "Private steps.",
+          ].join("\n"),
+        );
+        writeText(root, "checks/verify.mjs", 'console.log("ok");');
+        yield* Effect.gen(function* () {
+          const learn = yield* LearnService.LearnService;
+          yield* learn.openCourse({ workspaceRoot: root });
+          const target = { workspaceRoot: root, nodeSlug: "target" };
+          const preview = yield* learn.readNode(target);
+          expect(preview.previewOnly).toBe(true);
+          expect(preview.teaser).toHaveLength(600);
+          expect(preview.canUnlockByCheck).toBe(true);
+          expect(preview.blockingPrerequisites?.map((entry) => entry.slug)).toEqual(
+            nodes.map((n) => n.slug),
+          );
+          for (const nodeSlug of ["target", "practice", "quiz-9"]) {
+            const input = { ...target, nodeSlug };
+            const doc = yield* learn.readNode(input);
+            expect(doc).toMatchObject({
+              status: "locked",
+              previewOnly: true,
+              zoomContent: { material: "", sheet: "" },
+              baseMaterial: "",
+              activePatches: [],
+              pendingProposals: [],
+              orphanedPatches: [],
+              hints: [],
+            });
+            for (const field of [
+              "quiz",
+              "wager",
+              "steps",
+              "checkSpec",
+              "fileCheck",
+              "visualCheck",
+              "visualPrimitives",
+              "glossary",
+              "exercisePath",
+              "assessmentCapability",
+            ])
+              expect(doc).not.toHaveProperty(field);
+            expect(JSON.stringify(doc)).not.toMatch(/Private|Secret|verify.mjs|private.ts/);
+            expect(yield* Effect.flip(learn.markRead(input))).toMatchObject({
+              reason: "node-locked",
+            });
+          }
+          const practiceRef = { ...target, nodeSlug: "practice" };
+          const check = yield* learn.getUnlockCheck(practiceRef);
+          expect(check.questions).toHaveLength(10);
+          expect(JSON.stringify(check)).not.toMatch(
+            /correctIndices|sampleAnswer|explanation|Secret/,
+          );
+          const answers = check.questions.map(({ nodeSlug, questionId }, i) => ({
+            nodeSlug,
+            questionId,
+            selectedIndices: [i === 0 ? 0 : 1],
+          }));
+          yield* learn.dismissPretest({ workspaceRoot: root });
+          const db = new NodeSqlite.DatabaseSync(
+            NodePath.join(root, ".heurel-learn", "progress.sqlite"),
+          );
+          try {
+            db.prepare("UPDATE course SET results_key = ?").run("other-progress");
+          } finally {
+            db.close();
+          }
+          expect(
+            yield* Effect.flip(
+              learn.unlockByCheck({
+                ...practiceRef,
+                sampleRevision: check.sampleRevision,
+                answers,
+                unassisted: true,
+              }),
+            ),
+          ).toMatchObject({ reason: "unlock-check-changed" });
+          const fresh = yield* learn.getUnlockCheck(practiceRef);
+          const attempt = {
+            ...practiceRef,
+            resultsKey: "other-progress",
+            sampleRevision: fresh.sampleRevision,
+            answers,
+            unassisted: true,
+          };
+          expect(
+            yield* Effect.flip(learn.unlockByCheck({ ...attempt, unassisted: false })),
+          ).toMatchObject({ reason: "unlock-check-failed" });
+          expect(
+            yield* Effect.flip(learn.unlockByCheck({ ...attempt, answers: answers.slice(0, 9) })),
+          ).toMatchObject({ reason: "unlock-check-failed" });
+          expect(
+            yield* Effect.flip(learn.unlockByCheck({ ...attempt, sampleRevision: "stale" })),
+          ).toMatchObject({ reason: "unlock-check-changed" });
+          expect((yield* learn.getTree(target)).nodes.some((n) => n.testedOut || n.readAt)).toBe(
+            false,
+          );
+          const results = yield* LearnCourseResults.LearnCourseResults;
+          const courseUid = (yield* learn.getTree(target)).courseUid!;
+          const revision = results.currentRevision(courseUid);
+          const updated = yield* learn.unlockByCheck(attempt);
+          expect(results.currentRevision(courseUid)).toBe(revision + 1);
+          expect(updated.nodes.filter((n) => n.testedOut)).toHaveLength(10);
+          expect(updated.nodes.find((n) => n.slug === "practice")?.status).toBe("active");
+          expect(updated.nodes.find((n) => n.slug === "target")?.status).toBe("stub");
+          expect(updated.pretest?.status).toBe("dismissed");
+          expect((yield* learn.readNode(target)).baseMaterial).toContain("Private lesson content.");
+          const practice = yield* learn.readNode({ ...target, nodeSlug: "practice" });
+          expect(practice.exercisePath).toBe("exercises/private.ts");
+          expect(practice.visualPrimitives).toHaveLength(1);
+          expect(practice.checkSpec).toBeDefined();
+
+          // Redo can relock a lesson the learner already passed directly.
+          const redo = { workspaceRoot: root, clusterId: "basics" };
+          yield* learn.redoCluster(redo);
+          const second = { workspaceRoot: root, nodeSlug: "quiz-1" };
+          yield* learn.unlockByCheck({
+            ...second,
+            sampleRevision: (yield* learn.getUnlockCheck(second)).sampleRevision,
+            answers: [{ nodeSlug: "quiz-0", questionId: "q", selectedIndices: [1] }],
+            unassisted: true,
+          });
+          const earned = yield* learn.recordExternalCheck({
+            ...second,
+            passed: true,
+            verifier: "quiz",
+            score: 1,
+            summary: "Passed directly.",
+          });
+          expect(earned.status).toBe("owned");
+          yield* learn.redoCluster(redo);
+          expect((yield* learn.readNode(second)).status).toBe("locked");
+          yield* learn.unlockByCheck({
+            ...attempt,
+            sampleRevision: (yield* learn.getUnlockCheck(practiceRef)).sampleRevision,
+          });
+          const kept = yield* learn.readNode(second);
+          expect(kept.testedOut).not.toBe(true);
+          expect(kept.lastCheck).toEqual(earned.lastCheck);
+        }).pipe(Effect.provide(makeTestLayer(NodePath.join(folder, "home"))));
       }),
   );
 

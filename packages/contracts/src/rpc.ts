@@ -583,6 +583,9 @@ import {
   LearnRecordReviewInput,
   LearnRecordWagerInput,
   LearnRedoClusterInput,
+  LearnGetUnlockCheckInput,
+  LearnGetUnlockCheckResult,
+  LearnUnlockByCheckInput,
   LearnGetPretestInput,
   LearnGetPretestResult,
   LearnSubmitPretestInput,
@@ -922,6 +925,8 @@ export const WS_METHODS = {
   learnRemoveJournalEntry: "learn.removeJournalEntry",
   learnTestOutCluster: "learn.testOutCluster",
   learnRedoCluster: "learn.redoCluster",
+  learnGetUnlockCheck: "learn.getUnlockCheck",
+  learnUnlockByCheck: "learn.unlockByCheck",
   learnGetPretest: "learn.getPretest",
   learnSubmitPretest: "learn.submitPretest",
   learnDismissPretest: "learn.dismissPretest",
@@ -2033,6 +2038,18 @@ const WsLearnTestOutClusterRpc = Rpc.make(WS_METHODS.learnTestOutCluster, {
 
 const WsLearnRedoClusterRpc = Rpc.make(WS_METHODS.learnRedoCluster, {
   payload: LearnRedoClusterInput,
+  success: LearnTreeSnapshot,
+  error: LearnRpcFailure,
+});
+
+const WsLearnGetUnlockCheckRpc = Rpc.make(WS_METHODS.learnGetUnlockCheck, {
+  payload: LearnGetUnlockCheckInput,
+  success: LearnGetUnlockCheckResult,
+  error: LearnRpcFailure,
+});
+
+const WsLearnUnlockByCheckRpc = Rpc.make(WS_METHODS.learnUnlockByCheck, {
+  payload: LearnUnlockByCheckInput,
   success: LearnTreeSnapshot,
   error: LearnRpcFailure,
 });
@@ -3423,6 +3440,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnRemoveJournalEntryRpc,
   WsLearnTestOutClusterRpc,
   WsLearnRedoClusterRpc,
+  WsLearnGetUnlockCheckRpc,
+  WsLearnUnlockByCheckRpc,
   WsLearnGetPretestRpc,
   WsLearnSubmitPretestRpc,
   WsLearnDismissPretestRpc,

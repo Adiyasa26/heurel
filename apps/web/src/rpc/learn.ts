@@ -37,6 +37,9 @@ import type {
   LearnPreflightResult,
   LearnCourseCompileReport,
   LearnDismissPretestInput,
+  LearnGetUnlockCheckInput,
+  LearnGetUnlockCheckResult,
+  LearnUnlockByCheckInput,
   LearnGetPretestInput,
   LearnGetPretestResult,
   LearnGetTreeInput,
@@ -224,6 +227,14 @@ const learnEnvironment = {
   redoCluster: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:redoCluster",
     tag: WS_METHODS.learnRedoCluster,
+  }),
+  getUnlockCheck: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:getUnlockCheck",
+    tag: WS_METHODS.learnGetUnlockCheck,
+  }),
+  unlockByCheck: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:unlockByCheck",
+    tag: WS_METHODS.learnUnlockByCheck,
   }),
   getPretest: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:getPretest",
@@ -579,6 +590,8 @@ export interface LearnStudioPermissions extends LearnPermissions {
   readonly canRemoveJournalEntry: boolean;
   readonly canTestOutCluster: boolean;
   readonly canRedoCluster: boolean;
+  readonly canGetUnlockCheck: boolean;
+  readonly canUnlockByCheck: boolean;
   readonly canGetPretest: boolean;
   readonly canSubmitPretest: boolean;
   readonly canDismissPretest: boolean;
@@ -626,6 +639,10 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
     learnEnvironment.testOutCluster.permissionAtom(environmentId),
   );
   const canRedoCluster = useAtomValue(learnEnvironment.redoCluster.permissionAtom(environmentId));
+  const canGetUnlockCheck = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
+  const canUnlockByCheck = useAtomValue(
+    learnEnvironment.unlockByCheck.permissionAtom(environmentId),
+  );
   const canGetPretest = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const canSubmitPretest = useAtomValue(
     learnEnvironment.submitPretest.permissionAtom(environmentId),
@@ -661,6 +678,8 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
     canRemoveJournalEntry,
     canTestOutCluster,
     canRedoCluster,
+    canGetUnlockCheck,
+    canUnlockByCheck,
     canGetPretest,
     canSubmitPretest,
     canDismissPretest,
@@ -874,6 +893,12 @@ export interface LearnStudioRpcClient extends LearnRpcClient {
   ) => Promise<LearnCallResult<LearnTestOutClusterResult>>;
   readonly redoCluster: (
     input: LearnRedoClusterInput,
+  ) => Promise<LearnCallResult<LearnTreeSnapshot>>;
+  readonly getUnlockCheck: (
+    input: LearnGetUnlockCheckInput,
+  ) => Promise<LearnCallResult<LearnGetUnlockCheckResult>>;
+  readonly unlockByCheck: (
+    input: LearnUnlockByCheckInput,
   ) => Promise<LearnCallResult<LearnTreeSnapshot>>;
   readonly getPretest: (
     input: LearnGetPretestInput,
@@ -1188,6 +1213,10 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
   const runRedoCluster = useAtomCommand(learnEnvironment.redoCluster, {
     reportFailure: false,
   });
+  const runGetUnlockCheck = useAtomCommand(learnEnvironment.getUnlockCheck, {
+    reportFailure: false,
+  });
+  const runUnlockByCheck = useAtomCommand(learnEnvironment.unlockByCheck, { reportFailure: false });
   const runGetPretest = useAtomCommand(learnEnvironment.getPretest, {
     reportFailure: false,
   });
@@ -1418,6 +1447,22 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
         m,
         await runReviewPracticeSnapshot({ environmentId, input }),
         m(msg("Failed to review the practice picture.")),
+      );
+    },
+    getUnlockCheck: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runGetUnlockCheck({ environmentId, input }),
+        m(msg("Failed to load the prerequisite check.")),
+      );
+    },
+    unlockByCheck: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runUnlockByCheck({ environmentId, input }),
+        m(msg("Failed to unlock the lesson.")),
       );
     },
     getPretest: async (input) => {
