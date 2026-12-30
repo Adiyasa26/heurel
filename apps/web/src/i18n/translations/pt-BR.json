@@ -15080,5 +15080,15 @@
   "f53d0ddb3180d643": ["Envia esta fonte e partes das suas aulas para ", ["model"], ". Você aprova cada mudança. Suas aulas, verificações e progresso nunca mudam sozinhos."],
   "0957083d220edcb0": "Envia esta fonte e partes das suas aulas para o seu provedor de IA. Você aprova cada mudança. Suas aulas, verificações e progresso nunca mudam sozinhos.",
   "53b787b703b252ba": ["Mudanças para revisar: ", ["count"]],
-  "2a51f1a7c07b55ec": "O arquivo está faltando"
+  "2a51f1a7c07b55ec": "O arquivo está faltando",
+  "aff244fd0dc39145": "Esta é uma lição extra que você adicionou. O curso não precisa dela.",
+  "df4a54f8b16f860d": "Remover esta lição",
+  "5916e2fb862c876e": "Sugestão do seu tutor",
+  "7a304f6f8f35a67c": ["Mais sugestões depois desta: ", ["count"]],
+  "7029260dc1862f24": ["Uma lição extra depois de ", ["lesson"], ". Você pode terminar o curso sem ela."],
+  "f4a6fcbe90265570": ["Um acréscimo à lição ", ["lesson"], "."],
+  "b0a3564622631f3e": "Adicionar lição",
+  "adfc826921fd72a8": "Adicionar à lição",
+  "1c3f67655c727c95": ["Seu tutor sugere uma lição extra: ", { "i": 1, "k": "title", "v": "v" }],
+  "c92708cb23187889": ["Seu tutor sugere algo extra para ", { "i": 1, "k": "lesson", "v": "v" }, ":", " ", { "i": 2, "k": "title", "v": "v" }]
 }

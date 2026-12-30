@@ -46,6 +46,7 @@ import type {
   LearnMistakeEntry,
   LearnNodeDocument,
   LearnPatchOp,
+  LearnPatchRecord,
   LearnRecordLessonCheckInput,
   LearnSelectionAnchor,
   LearnSubmitPretestResult,
@@ -186,6 +187,7 @@ import { matchLearnShortcut, useLearnShortcutOverrides } from "./learnShortcuts"
 import { LearnEnrichCourse, useLearnEnrichRun } from "./LearnEnrichCourse";
 import { LearnFailureHelp, learnFailureOffer } from "./LearnFailureHelp";
 import { LearnFinalProjectBanner } from "./LearnFinalProjectBanner";
+import { LearnSuggestionsBanner } from "./LearnSuggestionsBanner";
 import { LearnSkillTreeCanvas } from "./LearnSkillTreeCanvas";
 import {
   diffLearnUnlocks,
@@ -1338,8 +1340,52 @@ export function LearnWorkspaceView({
       return false;
     }
     cacheNodeDoc(result.data);
-    await refreshTree(result.data.courseId);
+    if (action !== "revert" || patchId !== nodeDoc.splitPatchId) {
+      await refreshTree(result.data.courseId);
+      return true;
+    }
+    // The lesson on the screen is gone, and the answer holds the one it belonged to. A tree without
+    // the open lesson picks another one, so whether it is still open is read before that.
+    const next = await client.getTree({ workspaceRoot, courseId: result.data.courseId });
+    if (!isCurrentCourse()) return true;
+    const isShown = activeSlugRef.current === nodeDoc.slug;
+    if (next.ok) applyTree(next.data);
+    if (isShown) openLesson(result.data.slug);
     return true;
+  };
+
+  const resolveSuggestion = async (
+    { id: patchId, op }: LearnPatchRecord,
+    action: "accept" | "discard",
+  ) => {
+    if (!workspaceRoot || !tree) return;
+    const shown = activeSlugRef.current;
+    setBusyPatchId(patchId);
+    const result = await client.resolvePatch({
+      workspaceRoot,
+      courseId: tree.courseId,
+      patchId,
+      action,
+    });
+    setBusyPatchId(null);
+    if (!isCurrentCourse()) return;
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    setError(null);
+    cacheNodeDoc(result.data);
+    await refreshTree(result.data.courseId);
+    // The path leaves side lessons out, so an added one opens instead of seeming to do nothing.
+    if (
+      action === "accept" &&
+      op.op === "split" &&
+      isCurrentCourse() &&
+      activeSlugRef.current === shown &&
+      !useLearnStudioStore.getState().lessonOpen
+    ) {
+      openLesson(op.childSlug);
+    }
   };
 
   const openThreadChat = () => {
@@ -2698,6 +2744,15 @@ export function LearnWorkspaceView({
               onStart={(slug) => void startFinalProject(slug)}
               onCancel={() => void changeFinalProject(client.cancelCapstoneChallenge)}
               onOpenLesson={openLesson}
+            />
+          ) : null}
+          {!lessonShown && tree?.pendingSuggestions && !tree.resultsIssue ? (
+            <LearnSuggestionsBanner
+              tree={tree}
+              suggestions={tree.pendingSuggestions}
+              canResolve={permissions.canResolvePatch}
+              busyPatchId={busyPatchId}
+              onResolve={(patch, action) => void resolveSuggestion(patch, action)}
             />
           ) : null}
           {!lessonShown && showPretestBanner ? (

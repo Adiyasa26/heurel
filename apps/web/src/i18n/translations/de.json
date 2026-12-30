@@ -15372,5 +15372,15 @@
   "f53d0ddb3180d643": ["Sendet diese Quelle und Teile deiner Lektionen an ", ["model"], ". Du bestätigst jede Änderung. Deine Lektionen, Prüfungen und dein Fortschritt ändern sich nie von selbst."],
   "0957083d220edcb0": "Sendet diese Quelle und Teile deiner Lektionen an deinen KI-Anbieter. Du bestätigst jede Änderung. Deine Lektionen, Prüfungen und dein Fortschritt ändern sich nie von selbst.",
   "53b787b703b252ba": ["Zu prüfende Änderungen: ", ["count"]],
-  "2a51f1a7c07b55ec": "Datei fehlt"
+  "2a51f1a7c07b55ec": "Datei fehlt",
+  "aff244fd0dc39145": "Das ist eine Zusatzlektion, die du hinzugefügt hast. Der Kurs braucht sie nicht.",
+  "df4a54f8b16f860d": "Diese Lektion entfernen",
+  "5916e2fb862c876e": "Vorschlag von deinem Tutor",
+  "7a304f6f8f35a67c": ["Weitere Vorschläge danach: ", ["count"]],
+  "7029260dc1862f24": ["Eine Zusatzlektion nach ", ["lesson"], ". Du kannst den Kurs auch ohne sie abschließen."],
+  "f4a6fcbe90265570": ["Eine Ergänzung zur Lektion ", ["lesson"], "."],
+  "b0a3564622631f3e": "Lektion hinzufügen",
+  "adfc826921fd72a8": "Zur Lektion hinzufügen",
+  "1c3f67655c727c95": ["Dein Tutor schlägt eine Zusatzlektion vor: ", { "i": 1, "k": "title", "v": "v" }],
+  "c92708cb23187889": ["Dein Tutor schlägt etwas Zusätzliches vor für ", { "i": 1, "k": "lesson", "v": "v" }, ":", " ", { "i": 2, "k": "title", "v": "v" }]
 }

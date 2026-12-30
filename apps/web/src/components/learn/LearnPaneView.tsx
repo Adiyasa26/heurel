@@ -718,6 +718,7 @@ export function LearnPaneView({
     if (!workspaceRoot || !nodeDoc || !permissions.canResolvePatch) return;
     setBusyPatchId(patchId);
     setActionError(null);
+    const requestSeq = nodeRequestSeq.current;
     const result = await client.resolvePatch({
       workspaceRoot,
       courseId: nodeDoc.courseId,
@@ -730,6 +731,14 @@ export function LearnPaneView({
       return;
     }
     showUpdatedLesson(result.data);
+    // Taking out the lesson on the screen answers with the lesson it belonged to.
+    if (
+      action === "revert" &&
+      patchId === nodeDoc.splitPatchId &&
+      nodeRequestSeq.current === requestSeq
+    ) {
+      selectNode(result.data.slug);
+    }
     await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
   };
 

@@ -11,6 +11,7 @@ import {
   LEARN_OBSERVATION_MAX_BYTES,
   LEARN_START_FROM_ZERO,
   LearnRunCheckInput,
+  type LearnProposePatchInput,
   type LearnSelectionAnchor,
   type LearnTreeSnapshot,
 } from "@heurel/contracts/learn";
@@ -1001,6 +1002,41 @@ describe("LearnService", () => {
             })
             .pipe(Effect.flip),
         ).toMatchObject({ _tag: "LearnInvalidRequestError", reason: "split-slug-taken" });
+
+        const suggestLesson = (childSlug: string, sent: Partial<LearnProposePatchInput> = {}) =>
+          learn.proposePatch({
+            workspaceRoot,
+            nodeSlug,
+            op: { op: "split", childSlug, childTitle: childSlug, childMaterial: "More." },
+            summary: "More practice",
+            trigger: "struggle",
+            reason: "You failed this check three times.",
+            ...sent,
+          });
+        const extra = yield* suggestLesson("extra");
+        const again = yield* suggestLesson("extra");
+        yield* suggestLesson("own-split", { trigger: undefined, reason: undefined });
+        yield* suggestLesson("rewritten", { op: { op: "answer", explanation: "Not a lesson." } });
+        const suggested = yield* learn.getTree({ workspaceRoot });
+        expect(suggested.pendingSuggestions?.map(({ id }) => id)).toEqual([extra.id, again.id]);
+        expect(suggested.pendingSuggestions?.[0]).toMatchObject({
+          trigger: "struggle",
+          reason: "You failed this check three times.",
+        });
+        expect(suggested.nodes.some((node) => node.slug === "extra")).toBe(false);
+        yield* learn.resolvePatch({ workspaceRoot, patchId: extra.id, action: "accept" });
+        const added = yield* learn.getTree({ workspaceRoot });
+        expect(added.pendingSuggestions).toBeUndefined();
+        expect(added.nodes.find((node) => node.slug === "extra")?.role).toBe("side");
+        expect((yield* learn.readNode({ workspaceRoot, nodeSlug: "extra" })).splitPatchId).toBe(
+          extra.id,
+        );
+        const removed = yield* learn.resolvePatch({
+          workspaceRoot,
+          patchId: extra.id,
+          action: "revert",
+        });
+        expect(removed.slug).toBe(nodeSlug);
 
         const lost = yield* learn.proposePatch({
           workspaceRoot,

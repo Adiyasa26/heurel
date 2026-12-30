@@ -6735,6 +6735,90 @@ describe("LearnWorkspaceView Hands-On session", () => {
     }
   });
 
+  it("adds the lesson a tutor suggested, and goes back to its parent when it is removed", async () => {
+    await using _viewport = await widenViewport();
+    const base = { ...makeRouteTree(), courseId: "suggestions" };
+    const patch = {
+      id: "patch-extra",
+      courseId: "suggestions",
+      nodeSlug: "bevel",
+      op: {
+        op: "split" as const,
+        childSlug: "chamfer",
+        childTitle: "Chamfer basics",
+        childMaterial: "Start with one edge.",
+      },
+      status: "pending" as const,
+      summary: "Extra practice",
+      reason: "The bevel check failed three times.",
+      trigger: "struggle" as const,
+      createdAt: "2026-12-30T00:00:00.000Z",
+      updatedAt: "2026-12-30T00:00:00.000Z",
+    };
+    const parent = { ...NODE, courseId: "suggestions" };
+    const child: LearnNodeDocument = {
+      ...parent,
+      slug: "chamfer",
+      title: "Chamfer basics",
+      parentSlug: "bevel",
+      splitPatchId: patch.id,
+    };
+    const withChild: LearnTreeSnapshot = {
+      ...base,
+      nodes: [
+        ...base.nodes,
+        {
+          ...base.nodes[3]!,
+          slug: "chamfer",
+          title: "Chamfer basics",
+          parentSlug: "bevel",
+          isOverlaySplit: true,
+        },
+      ],
+    };
+    let shown: LearnTreeSnapshot = { ...base, pendingSuggestions: [patch] };
+    const client = {
+      ...createClient(shown, parent),
+      getTree: vi.fn(async () => ({ ok: true as const, data: shown })),
+      readNode: vi.fn(async ({ nodeSlug }: { readonly nodeSlug: string }) => ({
+        ok: true as const,
+        data: nodeSlug === "chamfer" ? child : parent,
+      })),
+      resolvePatch: vi.fn(async ({ action }: { readonly action: string }) => {
+        shown = action === "accept" ? withChild : base;
+        return { ok: true as const, data: parent };
+      }),
+    };
+    rpc.client = client;
+    await using _screen = await render(
+      <Workspace workspaceRoot="/workspace/suggestions" followSelection />,
+      { router: "/learn" },
+    );
+    const banner = page.getByTestId("learn-suggestions-banner");
+    await expect
+      .element(banner)
+      .toMatchTextContent(/Your tutor suggests an extra lesson: Chamfer basics/);
+    await expect.element(banner).toMatchTextContent(/The bevel check failed three times\./);
+    await userEvent.click(page.getByRole("button", { name: "Preview" }));
+    await expect.element(page.getByText("Start with one edge.")).toBeVisible();
+    await userEvent.click(
+      page.getByRole("dialog").getByRole("button", { name: "Add lesson", exact: true }),
+    );
+    await expect.element(banner).not.toBeInTheDocument();
+    expect(client.resolvePatch).toHaveBeenLastCalledWith(
+      expect.objectContaining({ patchId: patch.id, action: "accept" }),
+    );
+
+    await expect.poll(() => useLearnStudioStore.getState().activeSlug).toBe("chamfer");
+    await expect.element(page.getByRole("button", { name: "Remove this lesson" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Remove this lesson" }));
+    await expect.poll(() => useLearnStudioStore.getState().activeSlug).toBe("bevel");
+    expect(useLearnStudioStore.getState().lessonOpen).toBe(true);
+    await expect
+      .element(page.getByRole("button", { name: "Remove this lesson" }))
+      .not.toBeInTheDocument();
+  });
+
   it("offers the final project, then its open checks, and never shows a skipped lesson as mastered", async () => {
     await using _viewport = await widenViewport();
     const base = makeRouteTree();
