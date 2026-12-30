@@ -253,11 +253,13 @@ const make = Effect.gen(function* () {
         ...[...present].filter(isAsked),
       ],
     };
-    const waiting = new Set(known?.waitingParts);
-    const isWaiting = ({ hashes }: Part) => hashes.some((hash) => waiting.has(hash));
-    const unseen = difference.filter(({ hashes }) => !hashes.every(isAsked));
-    // Or new text at the top of a page would keep out what is below it.
-    const parts = [...unseen.filter(isWaiting), ...unseen.filter((part) => !isWaiting(part))];
+    const queue = new Map((known?.waitingParts ?? []).map((hash, index) => [hash, index]));
+    const placeOf = ({ hashes }: Part) =>
+      Math.min(queue.size, ...hashes.map((hash) => queue.get(hash) ?? queue.size));
+    // The longest waiting first, or new text at the top of a page would keep out what is below it.
+    const parts = difference
+      .filter(({ hashes }) => !hashes.every(isAsked))
+      .toSorted((a, b) => placeOf(a) - placeOf(b));
     if (parts.length === 0) return { kind: "same", state } satisfies Look;
     return {
       kind: "changed",
