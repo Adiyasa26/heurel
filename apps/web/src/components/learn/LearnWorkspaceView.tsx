@@ -1373,7 +1373,7 @@ export function LearnWorkspaceView({
       return false;
     }
     cacheNodeDoc(result.data);
-    if (action !== "revert" || patchId !== nodeDoc.splitPatchId) {
+    if (result.data.slug === nodeDoc.slug) {
       setBusyPatchId(null);
       await refreshTree(result.data.courseId);
       return true;
@@ -1418,7 +1418,9 @@ export function LearnWorkspaceView({
       activeSlugRef.current === shown &&
       shownViewRef.current === "map"
     ) {
-      openLesson(op.childSlug);
+      // Unless the lesson that it belongs to went away in the same moment.
+      const isAdded = result.data.childrenSlugs.includes(op.childSlug);
+      openLesson(isAdded ? op.childSlug : result.data.slug);
     }
   };
 

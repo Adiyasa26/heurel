@@ -1101,26 +1101,31 @@ describe("LearnService", () => {
           anchor: anchorOn("# Another text\n", "Another"),
         });
         yield* learn.resolvePatch({ workspaceRoot, patchId: extraLesson.id, action: "accept" });
-        const inExtra = yield* learn.proposePatch({
-          workspaceRoot,
-          nodeSlug: "short-lived",
-          op: { op: "rewrite", replacement: "never applied" },
-          anchor: { text: "not there", start: 0, end: 9, prefix: "", suffix: "" },
-          summary: "Lost anchor",
-        });
-        yield* learn.resolvePatch({ workspaceRoot, patchId: inExtra.id, action: "accept" });
+        const inExtra = yield* Effect.forEach(["one", "two"], (replacement) =>
+          learn
+            .proposePatch({
+              workspaceRoot,
+              nodeSlug: "short-lived",
+              op: { op: "rewrite", replacement },
+              anchor: { text: "not there", start: 0, end: 9, prefix: "", suffix: "" },
+              summary: "Lost anchor",
+            })
+            .pipe(
+              Effect.tap(({ id }) =>
+                learn.resolvePatch({ workspaceRoot, patchId: id, action: "accept" }),
+              ),
+            ),
+        );
         yield* writeWorkspaceFile(
           workspaceRoot,
           `course/nodes/${nodeSlug}/material.md`,
           "# Rewritten\n",
         );
-        const parent = yield* learn.resolvePatch({
-          workspaceRoot,
-          patchId: inExtra.id,
-          action: "discard",
-        });
-        expect(parent.slug).toBe(nodeSlug);
-        expect(parent.orphanedPatches.map((patch) => patch.id)).toEqual([extraLesson.id]);
+        for (const { id: patchId } of inExtra) {
+          const parent = yield* learn.resolvePatch({ workspaceRoot, patchId, action: "discard" });
+          expect(parent.slug).toBe(nodeSlug);
+          expect(parent.orphanedPatches.map((patch) => patch.id)).toEqual([extraLesson.id]);
+        }
       }).pipe(Effect.provide(layerTest)),
   );
 

@@ -7206,6 +7206,15 @@ describe("LearnWorkspaceView Hands-On session", () => {
       title: "Chamfer basics",
       parentSlug: "bevel",
       splitPatchId: patch.id,
+      orphanedPatches: [
+        {
+          ...patch,
+          id: "patch-lost",
+          nodeSlug: "chamfer",
+          op: { op: "answer", explanation: "One edge is enough." },
+          status: "orphaned",
+        },
+      ],
     };
     const withChild: LearnTreeSnapshot = {
       ...base,
@@ -7220,7 +7229,7 @@ describe("LearnWorkspaceView Hands-On session", () => {
         },
       ],
     };
-    for (const leavesFirst of [false, true]) {
+    for (const way of ["remove", "leave first", "discard"]) {
       let shown: LearnTreeSnapshot = { ...base, pendingSuggestions: [patch] };
       let answered = Promise.resolve();
       const client = {
@@ -7233,7 +7242,13 @@ describe("LearnWorkspaceView Hands-On session", () => {
         resolvePatch: vi.fn(async ({ action }: { readonly action: string }) => {
           await answered;
           shown = action === "accept" ? withChild : base;
-          return { ok: true as const, data: parent };
+          return {
+            ok: true as const,
+            data:
+              action === "accept"
+                ? { ...parent, childrenSlugs: [...parent.childrenSlugs, "chamfer"] }
+                : parent,
+          };
         }),
       };
       rpc.client = client;
@@ -7260,8 +7275,16 @@ describe("LearnWorkspaceView Hands-On session", () => {
       await expect.element(remove).toBeVisible();
       const { promise, resolve: answer } = Promise.withResolvers<void>();
       answered = promise;
-      await userEvent.click(remove);
-      if (leavesFirst) await userEvent.click(page.getByTestId("learn-back-to-map"));
+      // Discarding takes the lesson away too when the server finds that it lost its place.
+      if (way === "discard") {
+        const discard = page.getByRole("button", { name: "Discard" });
+        await expect.element(discard).toBeVisible();
+        // The list animates open, so a pointer click can land beside the button.
+        await act(() => (discard.element() as HTMLElement).click());
+      } else {
+        await userEvent.click(remove);
+      }
+      if (way === "leave first") await userEvent.click(page.getByTestId("learn-back-to-map"));
       const reads = client.getTree.mock.calls.length;
       answer();
       await expect.poll(() => client.getTree.mock.calls.length).toBeGreaterThan(reads);
@@ -7270,7 +7293,7 @@ describe("LearnWorkspaceView Hands-On session", () => {
         name: "Bevel & Weighted Normals",
         level: 1,
       });
-      if (leavesFirst) {
+      if (way === "leave first") {
         await expect.element(page.getByTestId("learn-skill-tree-viewport")).toBeVisible();
         await expect.element(parentLesson).not.toBeInTheDocument();
       } else {
