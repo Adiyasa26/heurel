@@ -1,4 +1,4 @@
-import { useLearnCourseMaterials } from "./useLearnCourseMaterials";
+import { type CourseSourceReviewBridge, useLearnCourseMaterials } from "./useLearnCourseMaterials";
 import { LearnCourseMaterials } from "./LearnCourseMaterials";
 import {
   scopedProjectKey,
@@ -817,7 +817,11 @@ describe("course material", () => {
     await userEvent.click(menu("Read again"));
   };
 
-  function setup(materials: LearnMaterial[], canRefresh = true) {
+  function setup(
+    materials: LearnMaterial[],
+    canRefresh = true,
+    sourceReview?: CourseSourceReviewBridge,
+  ) {
     rpc.canRefresh = canRefresh;
     const actions = {
       listMaterials: vi.fn<LearnLibraryRpcClient["listMaterials"]>(async () =>
@@ -835,6 +839,7 @@ describe("course material", () => {
         show: () => {},
         openFile,
         onList: () => {},
+        sourceReview,
       });
       return open ? <LearnCourseMaterials state={state} /> : null;
     }
@@ -857,6 +862,85 @@ describe("course material", () => {
       },
     };
   }
+
+  it("offers to suggest changes from an added page, and reviews what comes back", async () => {
+    const materials: LearnMaterial[] = [first];
+    const patch = (id: string, op: LearnPatchRecord["op"]): LearnPatchRecord => ({
+      id,
+      courseId: tree.courseId,
+      nodeSlug: "bevel",
+      op,
+      anchor: { text: "A bevel rounds an edge.", start: 0, end: 23, prefix: "", suffix: "" },
+      status: "pending",
+      summary: `Change ${id}`,
+      sourceId: second.sourceId,
+      createdAt: tree.updatedAt,
+      updatedAt: tree.updatedAt,
+    });
+    const rewrite = patch("one", { op: "rewrite", replacement: "A bevel softens an edge." });
+    const insert = patch("two", {
+      op: "insert",
+      position: "after",
+      markdown: Array.from({ length: 12 }, (_, line) => `Line ${line + 1}`).join("\n\n"),
+    });
+    const suggest = vi.fn<CourseSourceReviewBridge["suggest"]>();
+    const resolve = vi.fn<CourseSourceReviewBridge["resolve"]>(async () => ok(NODE));
+    using client = setup(materials, true, {
+      workspaceRoot: "/workspace/modeling",
+      modelLabel: "Codex (Luna)",
+      canResolve: true,
+      lessonTitle: () => "Bevel",
+      suggest,
+      resolve,
+      settle: async () => {},
+    });
+    client.addMaterial.mockImplementation(async () => {
+      materials.push(second);
+      return ok(second);
+    });
+    await using _screen = await render(<client.Course />);
+    const addPage = async () => {
+      await userEvent.click(button("Add"));
+      await userEvent.click(menu("Web page…"));
+      await userEvent.fill(page.getByRole("textbox"), "https://photos.test/lenses");
+      await userEvent.click(button("Add page"));
+    };
+    await addPage();
+    // Keeping it as a reference asks no model.
+    await userEvent.click(button("Keep as reference"));
+    await expect.element(button("Keep as reference")).not.toBeInTheDocument();
+    expect(suggest).not.toHaveBeenCalled();
+
+    const ask = async () => {
+      await userEvent.click(button("Actions for Lenses"));
+      await userEvent.click(menu("Suggest course changes…"));
+      await expect.element(page.getByText(/to Codex \(Luna\)/)).toBeVisible();
+      await userEvent.click(button("Suggest changes"));
+    };
+    suggest.mockImplementationOnce(() => new Promise(() => {}));
+    await ask();
+    await userEvent.click(button("Stop"));
+    expect(suggest.mock.calls[0]?.[1].aborted).toBe(true);
+
+    suggest.mockResolvedValueOnce(
+      ok({ proposedPatches: [rewrite, insert], summary: "Adds a softer way to say it." }),
+    );
+    await ask();
+    const dialog = page.getByRole("dialog", { name: "Suggested changes" });
+    // Long text shows whole: the learner decides here, away from the lesson.
+    await expect.element(dialog.getByText("Line 12")).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole("button", { name: "Accept", exact: true }).first());
+    await userEvent.click(dialog.getByRole("button", { name: "Revert", exact: true }));
+    await userEvent.click(dialog.getByRole("button", { name: "Discard", exact: true }));
+    await expect.element(dialog.getByText("Discarded").nth(1)).toBeVisible();
+    expect(resolve.mock.calls).toEqual([
+      ["one", "accept"],
+      ["one", "revert"],
+      ["two", "discard"],
+    ]);
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByText("You reviewed all the changes.")).toBeVisible();
+  });
 
   it("keeps both row results across closing details and out-of-order list replies", async () => {
     const materials: LearnMaterial[] = [{ ...first, missing: true }, second];
