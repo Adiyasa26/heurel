@@ -112,6 +112,14 @@ describe("LEARN_AUTHORING_PACK", () => {
     expect(words).toBeGreaterThanOrEqual(60);
     expect(words).toBeLessThanOrEqual(320);
 
+    const [, figure] =
+      /^## Data figure\n[\s\S]*?```yaml\n([\s\S]*?)```$/m.exec(pack["forms/article.md"] ?? "") ??
+      [];
+    const withFigure = parseLearnNodeMarkdown(
+      templateOf("forms/article.md").replace("---\n", () => `---\n${figure}`),
+    );
+    expect(withFigure.visualPrimitives).toMatchObject([{ kind: "data-figure", chartType: "bars" }]);
+
     const quiz = parseLearnNodeMarkdown(templateOf("forms/quiz.md"));
     expect(quiz.quiz?.passThreshold).toBe(0.66);
     expect(quiz.quiz?.questions.map((question) => question.kind)).toEqual([
