@@ -235,6 +235,16 @@ const writeCourse = Effect.fn("test.writeCourse")(function* (workspaceRoot: stri
   return yield* fileSystem.realPath(workspaceRoot);
 });
 
+const privateNote = (courseId: string) => ({
+  id: "note-1",
+  kind: "note",
+  courseId,
+  body: "Only for me",
+  isPrivate: true,
+  createdAt: "2026-12-30T00:00:00.000Z",
+  updatedAt: "2026-12-30T00:00:00.000Z",
+});
+
 describe("LearnLibraryService", () => {
   it.effect("keeps a course's identity through archive, a move, and a copy it can separate", () =>
     withBaseDir((baseDir) => {
@@ -275,10 +285,27 @@ describe("LearnLibraryService", () => {
           afterCopy.find((course) => course.projectId === ProjectId.make("project-1"))?.issue,
         ).toBeUndefined();
 
+        const privateNotesOf = (uid: string) =>
+          path.join(baseDir, "userdata", "learn-state", "courses", uid, "private-notes.json");
+        yield* fileSystem.makeDirectory(path.dirname(privateNotesOf(courseUid)), {
+          recursive: true,
+        });
+        yield* fileSystem.writeFileString(
+          privateNotesOf(courseUid),
+          JSON.stringify({ version: 1, notes: [privateNote("rust-basics")] }),
+        );
+
         const separated = yield* library.separateDuplicateCourse({
           workspaceRoot: copied!.workspaceRoot,
           courseUid,
         });
+        // Both courses keep the learner's private notes, each under its own id.
+        expect(
+          JSON.parse(yield* fileSystem.readFileString(privateNotesOf(separated.courseUid))).notes,
+        ).toEqual([privateNote(separated.courseId)]);
+        expect(
+          JSON.parse(yield* fileSystem.readFileString(privateNotesOf(courseUid))).notes,
+        ).toEqual([privateNote("rust-basics")]);
         expect(separated.courseUid).not.toBe(courseUid);
         expect(separated.courseId).not.toBe("rust-basics");
         expect(separated.issue).toBeUndefined();
@@ -631,8 +658,20 @@ describe("LearnLibraryService", () => {
 
           // Deleting a valid managed course removes folder, project, registry, and shelf key.
           yield* library.updateShelf({ _tag: "Pin", key: managed.courseUid, pinned: true });
+          const privateNotes = path.join(
+            baseDir,
+            "userdata/learn-state/courses",
+            managed.courseUid,
+            "private-notes.json",
+          );
+          yield* fileSystem.makeDirectory(path.dirname(privateNotes), { recursive: true });
+          yield* fileSystem.writeFileString(
+            privateNotes,
+            JSON.stringify({ version: 1, notes: [privateNote("managed-course")] }),
+          );
           yield* library.deleteCourse({ courseUid: managed.courseUid });
           expect(yield* fileSystem.exists(managedRoot)).toBe(false);
+          expect(yield* fileSystem.exists(privateNotes)).toBe(false);
           expect(harness.deletedProjects).toContain("project-managed");
           const after = yield* library.listLibrary({});
           expect(after.courses.some((c) => c.courseUid === managed.courseUid)).toBe(false);

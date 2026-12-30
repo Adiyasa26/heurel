@@ -2,92 +2,103 @@ import { useAtomValue } from "@effect/atom-react";
 import { AuthFilesystemReadScope } from "@heurel/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type {
+  LearnAddMaterialInput,
+  LearnAllowMaterialInput,
   LearnAppendJournalInput,
+  LearnAskMarginQuestionInput,
   LearnChapterProblem,
-  LearnPreflightInput,
+  LearnChooseResultsInput,
   LearnCompileCourseInput,
-  LearnRecordWagerInput,
-  LearnDisputeEvidenceInput,
+  LearnConnectedCourses,
+  LearnConnectedCoursesInput,
+  LearnCourseCompileReport,
+  LearnCreateNoteInput,
+  LearnDeleteCourseInput,
   LearnDeleteDraftInput,
+  LearnDeleteNoteInput,
+  LearnDismissPretestInput,
+  LearnDisputeEvidenceInput,
   LearnDraft,
   LearnDraftProblem,
   LearnDraftWriteResult,
   LearnEnsureDraftInput,
   LearnGenerateDraftInput,
   LearnGetDraftInput,
-  LearnPlanDraftWizardInput,
-  LearnLibraryCourse,
-  LearnLibrarySnapshot,
-  LearnRecordCourseOpenedInput,
-  LearnDeleteCourseInput,
-  LearnRegenerateTitleInput,
-  LearnRegenerateTitleResult,
-  LearnRenameCourseInput,
-  LearnShelf,
-  LearnUpdateShelfInput,
-  LearnSeparateDuplicateCourseInput,
-  LearnSetCourseArchivedInput,
-  LearnSetDraftArchivedInput,
-  LearnStopChapterInput,
-  LearnStopChapterResult,
-  LearnStopGenerationInput,
-  LearnUpdateDraftInput,
-  LearnWriteNextChapterInput,
-  LearnWriteNextChapterResult,
-  LearnPreflightResult,
-  LearnCourseCompileReport,
-  LearnDismissPretestInput,
-  LearnGetUnlockCheckInput,
-  LearnGetUnlockCheckResult,
-  LearnUnlockByCheckInput,
   LearnGetPretestInput,
   LearnGetPretestResult,
   LearnGetTreeInput,
+  LearnGetUnlockCheckInput,
+  LearnGetUnlockCheckResult,
+  LearnLearnerProfile,
+  LearnLibraryCourse,
+  LearnLibrarySnapshot,
+  LearnListMaterialsInput,
+  LearnListNotesInput,
+  LearnListResultsInput,
+  LearnManualNote,
+  LearnMarginQaNote,
   LearnMarkReadInput,
+  LearnMaterial,
+  LearnMaterialList,
+  LearnMaterialProblem,
   LearnNodeDocument,
+  LearnNoteRecord,
   LearnPatchRecord,
+  LearnPlanDraftWizardInput,
+  LearnPreflightInput,
+  LearnPreflightResult,
+  LearnProfileProblem,
   LearnProposePatchInput,
   LearnReadNodeInput,
+  LearnReanchorNoteInput,
+  LearnRecordCourseOpenedInput,
   LearnRecordLessonCheckInput,
   LearnRecordMistakeInput,
   LearnRecordReviewInput,
+  LearnRecordWagerInput,
   LearnRedoClusterInput,
+  LearnRefreshMaterialInput,
+  LearnRefreshMaterialResult,
+  LearnRegenerateTitleInput,
+  LearnRegenerateTitleResult,
   LearnRemoveJournalEntryInput,
+  LearnRemoveMaterialInput,
+  LearnRenameCourseInput,
   LearnRequestHintInput,
+  LearnRequestProblem,
   LearnResolveMistakeInput,
   LearnResolvePatchInput,
-  LearnChooseResultsInput,
-  LearnListResultsInput,
   LearnResultsList,
+  LearnReviewPracticeSnapshotInput,
+  LearnReviewPracticeSnapshotResult,
   LearnRunCheckInput,
   LearnSaveProblem,
+  LearnSeparateDuplicateCourseInput,
+  LearnSetCourseArchivedInput,
   LearnSetDepthInput,
+  LearnSetDraftArchivedInput,
+  LearnSetNotePrivacyInput,
+  LearnShelf,
   LearnStartTwinRepInput,
+  LearnStopChapterInput,
+  LearnStopChapterResult,
+  LearnStopGenerationInput,
   LearnSubmitPretestInput,
   LearnSubmitPretestResult,
   LearnTestOutClusterInput,
   LearnTestOutClusterResult,
   LearnTreeSnapshot,
+  LearnUnlockByCheckInput,
+  LearnUpdateConnectedCourseInput,
+  LearnUpdateDraftInput,
+  LearnUpdateNoteInput,
+  LearnUpdateProfileInput,
   LearnUpdateRoutesInput,
+  LearnUpdateShelfInput,
   LearnVerifyObservationInput,
   LearnVerifyObservationResult,
-  LearnAddMaterialInput,
-  LearnAllowMaterialInput,
-  LearnRefreshMaterialInput,
-  LearnRefreshMaterialResult,
-  LearnRemoveMaterialInput,
-  LearnListMaterialsInput,
-  LearnMaterial,
-  LearnMaterialList,
-  LearnMaterialProblem,
-  LearnConnectedCourses,
-  LearnConnectedCoursesInput,
-  LearnUpdateConnectedCourseInput,
-  LearnLearnerProfile,
-  LearnProfileProblem,
-  LearnReviewPracticeSnapshotInput,
-  LearnReviewPracticeSnapshotResult,
-  LearnUpdateProfileInput,
+  LearnWriteNextChapterInput,
+  LearnWriteNextChapterResult,
 } from "@heurel/contracts/learn";
 import type {
   LearnObservationRequestEvent,
@@ -427,6 +438,34 @@ const learnEnvironment = {
     label: "environment-data:learn:reviewPracticeSnapshot",
     tag: WS_METHODS.learnReviewPracticeSnapshot,
   }),
+  listNotes: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:listNotes",
+    tag: WS_METHODS.learnListNotes,
+  }),
+  askMarginQuestion: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:askMarginQuestion",
+    tag: WS_METHODS.learnAskMarginQuestion,
+  }),
+  createNote: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:createNote",
+    tag: WS_METHODS.learnCreateNote,
+  }),
+  setNotePrivacy: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:setNotePrivacy",
+    tag: WS_METHODS.learnSetNotePrivacy,
+  }),
+  updateNote: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:updateNote",
+    tag: WS_METHODS.learnUpdateNote,
+  }),
+  reanchorNote: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:reanchorNote",
+    tag: WS_METHODS.learnReanchorNote,
+  }),
+  deleteNote: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:deleteNote",
+    tag: WS_METHODS.learnDeleteNote,
+  }),
 };
 
 /** Library Home's snapshot query atom, keyed `{ environmentId, input: {} }`. */
@@ -597,6 +636,7 @@ export interface LearnStudioPermissions extends LearnPermissions {
   readonly canDismissPretest: boolean;
   readonly canChooseResults: boolean;
   readonly canReviewPracticeSnapshot: boolean;
+  readonly canUseNotes: boolean;
 }
 
 export function useLearnPermissions(environmentId: EnvironmentId | null): LearnStudioPermissions {
@@ -656,6 +696,8 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
   const canReviewPracticeSnapshot = useAtomValue(
     learnEnvironment.reviewPracticeSnapshot.permissionAtom(environmentId),
   );
+  // Every note method needs the same scope.
+  const canUseNotes = useAtomValue(learnEnvironment.listNotes.permissionAtom(environmentId));
   return {
     canProposePatch,
     canResolvePatch,
@@ -685,6 +727,7 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
     canDismissPretest,
     canChooseResults,
     canReviewPracticeSnapshot,
+    canUseNotes,
   };
 }
 
@@ -795,6 +838,8 @@ export type LearnCallResult<A> =
       readonly chapterProblem?: LearnChapterProblem | undefined;
       /** Why the learner profile could not be saved. */
       readonly profileProblem?: LearnProfileProblem | undefined;
+      /** Why a note or a question beside the text was refused. */
+      readonly requestProblem?: LearnRequestProblem | undefined;
     };
 
 const isLearnRpcError = Schema.is(LearnRpcError);
@@ -822,6 +867,7 @@ function toLearnCallResult<A>(
       ...(failure.draftProblem === undefined ? {} : { draftProblem: failure.draftProblem }),
       ...(failure.chapterProblem === undefined ? {} : { chapterProblem: failure.chapterProblem }),
       ...(failure.profileProblem === undefined ? {} : { profileProblem: failure.profileProblem }),
+      ...(failure.requestProblem === undefined ? {} : { requestProblem: failure.requestProblem }),
     };
   }
   return {
@@ -919,6 +965,21 @@ export interface LearnStudioRpcClient extends LearnRpcClient {
   readonly reviewPracticeSnapshot: (
     input: LearnReviewPracticeSnapshotInput,
   ) => Promise<LearnCallResult<LearnReviewPracticeSnapshotResult>>;
+  readonly listNotes: (
+    input: LearnListNotesInput,
+  ) => Promise<LearnCallResult<ReadonlyArray<LearnNoteRecord>>>;
+  readonly askMarginQuestion: (
+    input: LearnAskMarginQuestionInput,
+  ) => Promise<LearnCallResult<LearnMarginQaNote>>;
+  readonly createNote: (input: LearnCreateNoteInput) => Promise<LearnCallResult<LearnManualNote>>;
+  readonly setNotePrivacy: (
+    input: LearnSetNotePrivacyInput,
+  ) => Promise<LearnCallResult<LearnNoteRecord>>;
+  readonly updateNote: (input: LearnUpdateNoteInput) => Promise<LearnCallResult<LearnNoteRecord>>;
+  readonly reanchorNote: (
+    input: LearnReanchorNoteInput,
+  ) => Promise<LearnCallResult<LearnNoteRecord>>;
+  readonly deleteNote: (input: LearnDeleteNoteInput) => Promise<LearnCallResult<void>>;
 }
 
 export interface LearnLibraryRpcClient {
@@ -1233,6 +1294,17 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
   const runReviewPracticeSnapshot = useAtomCommand(learnEnvironment.reviewPracticeSnapshot, {
     reportFailure: false,
   });
+  const runListNotes = useAtomCommand(learnEnvironment.listNotes, { reportFailure: false });
+  const runAskMarginQuestion = useAtomCommand(learnEnvironment.askMarginQuestion, {
+    reportFailure: false,
+  });
+  const runCreateNote = useAtomCommand(learnEnvironment.createNote, { reportFailure: false });
+  const runSetNotePrivacy = useAtomCommand(learnEnvironment.setNotePrivacy, {
+    reportFailure: false,
+  });
+  const runUpdateNote = useAtomCommand(learnEnvironment.updateNote, { reportFailure: false });
+  const runReanchorNote = useAtomCommand(learnEnvironment.reanchorNote, { reportFailure: false });
+  const runDeleteNote = useAtomCommand(learnEnvironment.deleteNote, { reportFailure: false });
 
   const requireEnvironment = <A>(): LearnCallResult<A> => ({
     ok: false,
@@ -1447,6 +1519,62 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
         m,
         await runReviewPracticeSnapshot({ environmentId, input }),
         m(msg("Failed to review the practice picture.")),
+      );
+    },
+    listNotes: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runListNotes({ environmentId, input }),
+        m(msg("Failed to load your notes.")),
+      );
+    },
+    askMarginQuestion: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runAskMarginQuestion({ environmentId, input }),
+        m(msg("Failed to answer your question.")),
+      );
+    },
+    createNote: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runCreateNote({ environmentId, input }),
+        m(msg("Failed to save the note.")),
+      );
+    },
+    setNotePrivacy: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runSetNotePrivacy({ environmentId, input }),
+        m(msg("Failed to change who can read the note.")),
+      );
+    },
+    updateNote: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runUpdateNote({ environmentId, input }),
+        m(msg("Failed to save the note.")),
+      );
+    },
+    reanchorNote: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runReanchorNote({ environmentId, input }),
+        m(msg("Failed to attach the note.")),
+      );
+    },
+    deleteNote: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runDeleteNote({ environmentId, input }),
+        m(msg("Failed to delete the note.")),
       );
     },
     getUnlockCheck: async (input) => {

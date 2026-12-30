@@ -894,6 +894,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(heurel-m
   ::highlight(heurel-learn-anchor-active) {
     background-color: color-mix(in oklab, var(--info) 22%, transparent);
   }
+  ::highlight(heurel-learn-note) {
+    text-decoration: underline 2px color-mix(in oklab, var(--primary) 55%, transparent);
+  }
+  ::highlight(heurel-learn-note-active) {
+    background-color: color-mix(in oklab, var(--primary) 20%, transparent);
+  }
   :root {
     /* Keep the original Heurel artwork palettes as the defaults. Built-in
        themes override them with their own pigments in the components layer. */

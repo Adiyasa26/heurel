@@ -3078,6 +3078,115 @@ export const LearnReviewPracticeSnapshotResult = Schema.Struct({
 });
 export type LearnReviewPracticeSnapshotResult = typeof LearnReviewPracticeSnapshotResult.Type;
 
+/** A follow-up belongs to its thread until it has this many answers; then the tutor chat takes over. */
+export const LEARN_MARGIN_MAX_TURNS = 5;
+export const LEARN_MARGIN_QUESTION_MAX_CHARS = 1_000;
+export const LEARN_NOTE_MAX_CHARS = 4_000;
+
+export const LearnMarginTurn = Schema.Struct({
+  id: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  question: TrimmedNonEmptyString.check(Schema.isMaxLength(LEARN_MARGIN_QUESTION_MAX_CHARS)),
+  answer: TrimmedNonEmptyString.check(Schema.isMaxLength(8_000)),
+  createdAt: IsoDateTime,
+});
+export type LearnMarginTurn = typeof LearnMarginTurn.Type;
+
+const LearnNoteId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
+
+const LearnNoteFields = {
+  id: LearnNoteId,
+  courseId: LearnCourseId,
+  lessonId: Schema.optional(LearnLessonId),
+  /** Never in the course folder, which a tutor can read. */
+  isPrivate: Schema.Boolean,
+  /** The lesson no longer has the text that this note is about. */
+  orphaned: Schema.optional(Schema.Boolean),
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+};
+
+/** Questions about one passage, answered beside it. */
+export const LearnMarginQaNote = Schema.Struct({
+  ...LearnNoteFields,
+  kind: Schema.Literal("margin-qa"),
+  nodeSlug: LearnSlug,
+  anchor: LearnSelectionAnchor,
+  turns: Schema.Array(LearnMarginTurn).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(LEARN_MARGIN_MAX_TURNS),
+  ),
+});
+export type LearnMarginQaNote = typeof LearnMarginQaNote.Type;
+
+/** The learner's own words, about a passage, a lesson, or the whole course. */
+export const LearnManualNote = Schema.Struct({
+  ...LearnNoteFields,
+  kind: Schema.Literal("note"),
+  nodeSlug: Schema.optional(LearnSlug),
+  anchor: Schema.optional(LearnSelectionAnchor),
+  body: TrimmedNonEmptyString.check(Schema.isMaxLength(LEARN_NOTE_MAX_CHARS)),
+});
+export type LearnManualNote = typeof LearnManualNote.Type;
+
+export const LearnNoteRecord = Schema.Union([LearnMarginQaNote, LearnManualNote]);
+export type LearnNoteRecord = typeof LearnNoteRecord.Type;
+
+const LearnNoteRefFields = { ...LearnWorkspaceFields, noteId: LearnNoteId };
+
+export const LearnListNotesInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  /** Only this lesson's notes. */
+  nodeSlug: Schema.optional(LearnSlug),
+});
+export type LearnListNotesInput = typeof LearnListNotesInput.Type;
+
+export const LearnAskMarginQuestionInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  nodeSlug: LearnSlug,
+  lessonId: Schema.optional(LearnLessonId),
+  /** Asks on in this thread, which keeps its own passage and privacy. */
+  noteId: Schema.optional(LearnNoteId),
+  anchor: LearnSelectionAnchor,
+  question: TrimmedNonEmptyString.check(Schema.isMaxLength(LEARN_MARGIN_QUESTION_MAX_CHARS)),
+  /** What the learner saw. A thread that has another privacy by now refuses the question. */
+  isPrivate: Schema.optional(Schema.Boolean),
+  modelSelection: ModelSelection,
+});
+export type LearnAskMarginQuestionInput = typeof LearnAskMarginQuestionInput.Type;
+
+export const LearnCreateNoteInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  nodeSlug: Schema.optional(LearnSlug),
+  lessonId: Schema.optional(LearnLessonId),
+  anchor: Schema.optional(LearnSelectionAnchor),
+  body: TrimmedNonEmptyString.check(Schema.isMaxLength(LEARN_NOTE_MAX_CHARS)),
+  isPrivate: Schema.Boolean,
+});
+export type LearnCreateNoteInput = typeof LearnCreateNoteInput.Type;
+
+export const LearnUpdateNoteInput = Schema.Struct({
+  ...LearnNoteRefFields,
+  body: TrimmedNonEmptyString.check(Schema.isMaxLength(LEARN_NOTE_MAX_CHARS)),
+  /** What the learner saw. A note that has another privacy by now refuses the text. */
+  isPrivate: Schema.Boolean,
+});
+export type LearnUpdateNoteInput = typeof LearnUpdateNoteInput.Type;
+
+export const LearnSetNotePrivacyInput = Schema.Struct({
+  ...LearnNoteRefFields,
+  isPrivate: Schema.Boolean,
+});
+export type LearnSetNotePrivacyInput = typeof LearnSetNotePrivacyInput.Type;
+
+export const LearnReanchorNoteInput = Schema.Struct({
+  ...LearnNoteRefFields,
+  anchor: LearnSelectionAnchor,
+});
+export type LearnReanchorNoteInput = typeof LearnReanchorNoteInput.Type;
+
+export const LearnDeleteNoteInput = Schema.Struct(LearnNoteRefFields);
+export type LearnDeleteNoteInput = typeof LearnDeleteNoteInput.Type;
+
 export const LearnRpcErrorCode = Schema.Literals([
   "invalid_request",
   "not_found",
@@ -3151,6 +3260,16 @@ export const LearnChapterProblem = Schema.Literals([
 ]);
 export type LearnChapterProblem = typeof LearnChapterProblem.Type;
 
+/** Why a request about a passage or note was refused, when the client has a sentence for it. */
+export const LearnRequestProblem = Schema.Literals([
+  "likely-secret",
+  "node-locked",
+  "anchor-unresolved",
+  "note-full",
+  "note-changed",
+]);
+export type LearnRequestProblem = typeof LearnRequestProblem.Type;
+
 export class LearnRpcError extends Schema.TaggedError<LearnRpcError>()("LearnRpcError", {
   code: LearnRpcErrorCode,
   message: TrimmedNonEmptyString,
@@ -3159,4 +3278,5 @@ export class LearnRpcError extends Schema.TaggedError<LearnRpcError>()("LearnRpc
   draftProblem: Schema.optional(LearnDraftProblem),
   chapterProblem: Schema.optional(LearnChapterProblem),
   profileProblem: Schema.optional(LearnProfileProblem),
+  requestProblem: Schema.optional(LearnRequestProblem),
 }) {}

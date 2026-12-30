@@ -16,6 +16,7 @@ import {
   type LearnJournalEntry,
   LearnJournalProposal,
   LearnMistakeEntry,
+  type LearnNoteRecord,
   LearnPatchRecord,
   LearnPretestState,
   LearnQuizAttempt,
@@ -41,6 +42,7 @@ import {
   LearnStorageError,
   LearnWorkspaceInvalidError,
 } from "./LearnErrors.ts";
+import { formatLearnNotes, parseLearnNotes } from "./learnPrivateNotes.ts";
 
 export const LearnCheckHistoryEntry = Schema.Struct({
   ranAt: Schema.String,
@@ -277,6 +279,16 @@ export class LearnOverlayService extends Context.Service<
       courseId: string,
       proposals: ReadonlyArray<LearnJournalProposal>,
     ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
+    /** The notes that a tutor may read. Private ones are never in this folder. */
+    readonly readMarginNotes: (
+      workspace: LearnWorkspace,
+      courseId: string,
+    ) => Effect.Effect<ReadonlyArray<LearnNoteRecord>, LearnStorageError | LearnPathEscapeError>;
+    readonly writeMarginNotes: (
+      workspace: LearnWorkspace,
+      courseId: string,
+      notes: ReadonlyArray<LearnNoteRecord>,
+    ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
   }
 >()("heurel/learn/LearnOverlayService") {}
 
@@ -431,6 +443,7 @@ const make = Effect.gen(function* () {
     courseId,
     "journal-proposals.json",
   ];
+  const marginNotesPath = (courseId: string) => ["overlay", courseId, "margin-notes.json"];
   const journalPath = () => ["journal.md"];
   const oldProgressPath = (courseId: string) => ["progress", `${courseId}.json`];
   const oldRoutesPath = (courseId: string) => ["routes", `${courseId}.json`];
@@ -494,7 +507,7 @@ const make = Effect.gen(function* () {
     });
     yield* copy(oldProgressPath(fromCourseId), oldProgressPath(toCourseId));
     yield* copy(oldRoutesPath(fromCourseId), oldRoutesPath(toCourseId));
-    // Patches and journal proposals name their course, so the copies take the new id.
+    // These name their course, so the copies take the new id.
     yield* copy(patchesPath(fromCourseId), patchesPath(toCourseId), (text) =>
       decodePatches(text).pipe(
         Effect.flatMap((file) =>
@@ -512,6 +525,13 @@ const make = Effect.gen(function* () {
             ...file,
             proposals: file.proposals.map((proposal) => ({ ...proposal, courseId: toCourseId })),
           }),
+        ),
+      ),
+    );
+    yield* copy(marginNotesPath(fromCourseId), marginNotesPath(toCourseId), (text) =>
+      parseLearnNotes(text).pipe(
+        Effect.flatMap((notes) =>
+          formatLearnNotes(notes.map((note) => ({ ...note, courseId: toCourseId }))),
         ),
       ),
     );
@@ -642,6 +662,27 @@ const make = Effect.gen(function* () {
     yield* writeData(workspace, journalProposalsPath(courseId), text);
   });
 
+  const readMarginNotes: LearnOverlayService["Service"]["readMarginNotes"] = Effect.fn(
+    "LearnOverlayService.readMarginNotes",
+  )(function* (workspace, courseId) {
+    const text = yield* readData(workspace, marginNotesPath(courseId));
+    if (text === undefined) return [];
+    return yield* parseLearnNotes(text).pipe(
+      Effect.mapError(corrupt(workspace, marginNotesPath(courseId))),
+    );
+  });
+
+  const writeMarginNotes: LearnOverlayService["Service"]["writeMarginNotes"] = Effect.fn(
+    "LearnOverlayService.writeMarginNotes",
+  )(function* (workspace, courseId, notes) {
+    const target = marginNotesPath(courseId);
+    const text = yield* formatLearnNotes(notes).pipe(
+      Effect.mapError(toWriteError(path.join(workspace.dataDir, ...target))),
+    );
+    yield* pinCourseId(workspace, courseId);
+    yield* writeData(workspace, target, text);
+  });
+
   return LearnOverlayService.of({
     resolveWorkspace,
     progressFile,
@@ -657,6 +698,8 @@ const make = Effect.gen(function* () {
     writeJournal,
     readJournalProposals,
     writeJournalProposals,
+    readMarginNotes,
+    writeMarginNotes,
   });
 });
 

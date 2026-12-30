@@ -1,4 +1,3 @@
-import { buildLearnSelectionAnchor } from "@heurel/client-runtime/learn-selection";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
   LearnNodeDocument,
@@ -11,248 +10,45 @@ import { slugifyLearnName } from "@heurel/shared/learnTree";
 import { T, useGT, Var } from "gt-react";
 import {
   BookmarkIcon,
+  BotIcon,
   ChevronRightIcon,
   CrosshairIcon,
   MessageCircleQuestionMarkIcon,
   MessageSquarePlusIcon,
-  BotIcon,
+  MessageSquareTextIcon,
   XIcon,
 } from "lucide-react";
-import {
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type MouseEvent as ReactMouseEvent,
-} from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { Input } from "~/components/ui/input";
 import { Popover, PopoverPopup } from "~/components/ui/popover";
-import { usePortalContainer } from "~/components/ui/portal-container";
 import { Textarea } from "~/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
-import {
-  createAssistantTextSelector,
-  resolveAssistantCitationRange,
-} from "~/lib/assistantTextSelection";
+import { resolveAssistantCitationRange } from "~/lib/assistantTextSelection";
 import { useOwnerWindow } from "~/lib/ownerWindow";
-import {
-  isSelectionRectVisible,
-  observeSelectionActions,
-  resolveSelectionToolbarMaxWidth,
-  resolveSelectionToolbarPosition,
-} from "~/lib/selectionActions";
 import { cn } from "~/lib/utils";
-import { mathWrapperOf } from "@heurel/shared/markdownClipboard";
 
+import {
+  LearnMarginNotes,
+  LearnNoteComposer,
+  type LearnNoteDraft,
+  learnNoteDraftOf,
+  LearnReattachBanner,
+} from "./LearnMarginNotes";
 import { LearnMarkdown } from "./LearnMarkdown";
+import { LEARN_SOURCE_ATTRIBUTE, setNamedHighlights } from "./learnMaterialSelection";
 import { parseLearnNodeHref } from "./learnPane.logic";
+import { LearnSelectionToolbar, useLearnSelectionToolbar } from "./LearnSelectionToolbar";
+import type { LearnNotes } from "./useLearnNotes";
 
-const LEARN_SOURCE_ATTRIBUTE = "data-learn-material-source";
-const LEARN_SOURCE_SELECTOR = `[${LEARN_SOURCE_ATTRIBUTE}]`;
 const DRAFT_HIGHLIGHT_NAME = "heurel-learn-anchor-draft";
 const PENDING_HIGHLIGHT_NAME = "heurel-learn-anchor-pending";
 const ACTIVE_HIGHLIGHT_NAME = "heurel-learn-anchor-active";
 
-const CONTROL_SELECTOR = "button, input, textarea, select, [role=button], [contenteditable]";
-const EXCLUDED_SELECTOR = `${CONTROL_SELECTOR}, [hidden], [aria-hidden=true], script, style, template, noscript, svg, [data-learn-interactive-html], iframe, .chat-markdown-codeblock-header, [data-markdown-alert-label]`;
-const BLOCK_SELECTOR =
-  "address, article, aside, blockquote, dd, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, header, hr, li, main, nav, ol, p, pre, section, table, td, th, tr, ul";
-
-type TextChunk = { readonly node: Text | Element; readonly start: number; readonly end: number };
-
-interface CapturedLearnSelection {
-  readonly source: HTMLElement;
-  readonly range: Range;
-  readonly anchor: LearnSelectionAnchor;
-  /** False when the passage was not found in the Markdown, so it can be explained but not edited. */
-  readonly editable: boolean;
-  readonly placement: Pick<
-    Parameters<typeof resolveSelectionToolbarPosition>[0],
-    "bounds" | "selection" | "anchorLeft"
-  >;
-}
-
 type ProposalMode = "ai" | "answer" | "rewrite" | "insert" | "split";
-
-function excludedAncestor(node: Node): Element | null {
-  const element = node.nodeType === 1 ? (node as Element) : node.parentElement;
-  return element?.closest(EXCLUDED_SELECTOR) ?? null;
-}
-
-function isUnselectable(text: Text): boolean {
-  const element = mathWrapperOf(text.parentElement) ?? text.parentElement;
-  const view = element?.ownerDocument?.defaultView;
-  return !!element && !!view && view.getComputedStyle(element).userSelect === "none";
-}
-
-function selectedTextBoundary(range: Range, node: Node, last: boolean): Text | null {
-  if (!range.intersectsNode(node)) return null;
-  if (node.nodeType === 3) {
-    const text = node as Text;
-    const start = node === range.startContainer ? range.startOffset : 0;
-    const end = node === range.endContainer ? range.endOffset : text.length;
-    return start < end && !isUnselectable(text) ? text : null;
-  }
-  for (
-    let child = last ? node.lastChild : node.firstChild;
-    child !== null;
-    child = last ? child.previousSibling : child.nextSibling
-  ) {
-    const boundary = selectedTextBoundary(range, child, last);
-    if (boundary !== null) return boundary;
-  }
-  return null;
-}
-
-function readMaterialSourceText(root: HTMLElement) {
-  const parts: string[] = [];
-  const chunks: TextChunk[] = [];
-  let length = 0;
-  let separator = false;
-
-  const append = (node: Text | Element, text: string) => {
-    if (separator && length > 0) {
-      parts.push("\n");
-      length += 1;
-    }
-    separator = false;
-    chunks.push({ node, start: length, end: length + text.length });
-    parts.push(text);
-    length += text.length;
-  };
-
-  const visit = (node: Node) => {
-    if (node.nodeType === 3) {
-      const text = node as Text;
-      if (text.length > 0) append(text, text.data);
-      return;
-    }
-    if (node.nodeType !== 1) return;
-    const element = node as Element;
-    const sourceLabel = element.getAttribute("data-learn-source-label");
-    if (sourceLabel !== null) {
-      append(element, sourceLabel);
-      return;
-    }
-    if (element.matches(EXCLUDED_SELECTOR)) return;
-    const block = element.matches(BLOCK_SELECTOR);
-    if (block || element.tagName === "BR") separator = true;
-    if (element.matches("[data-markdown-math]")) {
-      append(element, element.getAttribute("data-markdown-copy")?.trim() ?? "");
-    } else {
-      for (const child of element.childNodes) visit(child);
-    }
-    if (block) separator = true;
-  };
-
-  visit(root);
-  return { text: parts.join(""), chunks };
-}
-
-function resolveHeadingPath(source: HTMLElement, range: Range): string | undefined {
-  const headings = Array.from(source.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6"));
-  const trail: Array<{ readonly level: number; readonly text: string }> = [];
-  for (const heading of headings) {
-    const pos = heading.compareDocumentPosition(range.startContainer);
-    const isBeforeOrContains =
-      heading === range.startContainer ||
-      (pos & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 ||
-      (pos & Node.DOCUMENT_POSITION_CONTAINED_BY) !== 0;
-    if (!isBeforeOrContains) break;
-    const level = Number.parseInt(heading.tagName.slice(1), 10);
-    const text = readMaterialSourceText(heading).text.trim();
-    if (!text) continue;
-    while (trail.length > 0 && (trail.at(-1)?.level ?? 0) >= level) trail.pop();
-    trail.push({ level, text });
-  }
-  return trail.length > 0 ? trail.map((item) => item.text).join(" > ") : undefined;
-}
-
-function captureLearnSelection(
-  viewport: HTMLElement,
-  selection: Selection | null,
-  material: string,
-): {
-  readonly source: HTMLElement;
-  readonly range: Range;
-  readonly anchor: LearnSelectionAnchor;
-  readonly editable: boolean;
-} | null {
-  if (selection === null || selection.isCollapsed || selection.rangeCount !== 1) return null;
-  const range = selection.getRangeAt(0).cloneRange();
-  const first = selectedTextBoundary(range, range.commonAncestorContainer, false);
-  const last = selectedTextBoundary(range, range.commonAncestorContainer, true);
-  if (first === null || last === null) return null;
-  const source = first.parentElement?.closest<HTMLElement>(LEARN_SOURCE_SELECTOR);
-  if (!source || !viewport.contains(source)) return null;
-
-  const startFormula = mathWrapperOf(first.parentElement);
-  const endFormula = mathWrapperOf(last.parentElement);
-  if (startFormula) range.setStartBefore(startFormula);
-  else range.setStart(first, first === range.startContainer ? range.startOffset : 0);
-  if (endFormula) range.setEndAfter(endFormula);
-  else range.setEnd(last, last === range.endContainer ? range.endOffset : last.length);
-
-  if (
-    range.collapsed ||
-    !source.contains(range.startContainer) ||
-    !source.contains(range.endContainer) ||
-    excludedAncestor(range.startContainer) !== null ||
-    excludedAncestor(range.endContainer) !== null
-  ) {
-    return null;
-  }
-
-  const stream = readMaterialSourceText(source);
-  let rawStart: number | null = null;
-  let rawEnd = 0;
-  for (const chunk of stream.chunks) {
-    if (!range.intersectsNode(chunk.node)) continue;
-    const start = range.startContainer === chunk.node ? range.startOffset : 0;
-    const end = range.endContainer === chunk.node ? range.endOffset : chunk.end - chunk.start;
-    if (start === end) continue;
-    rawStart ??= chunk.start + start;
-    rawEnd = chunk.start + end;
-  }
-  if (rawStart === null) return null;
-
-  const selector = createAssistantTextSelector(stream.text, rawStart, rawEnd);
-  if (selector === null) return null;
-  const headingPath = resolveHeadingPath(source, range);
-  const placed = buildLearnSelectionAnchor(material, {
-    text: stream.text,
-    start: rawStart,
-    end: rawEnd,
-    headingPath,
-  });
-  const anchor = placed ?? {
-    ...selector,
-    ...(headingPath ? { headingPath: headingPath.slice(0, 512) } : {}),
-  };
-  return { source, range, anchor, editable: placed !== null };
-}
-
-function setNamedHighlights(name: string, ranges: ReadonlyArray<Range>): () => void {
-  const registry = typeof CSS !== "undefined" ? CSS.highlights : undefined;
-  if (!registry || typeof Highlight === "undefined") return () => undefined;
-  if (ranges.length === 0) {
-    registry.delete(name);
-    return () => undefined;
-  }
-  const highlight = new Highlight(...ranges);
-  registry.set(name, highlight);
-  return () => {
-    if (registry.get(name) === highlight) {
-      registry.delete(name);
-    }
-  };
-}
 
 interface LearnMaterialCanvasProps {
   readonly node: LearnNodeDocument;
@@ -279,6 +75,12 @@ interface LearnMaterialCanvasProps {
   readonly onAskTutor?: ((anchor: LearnSelectionAnchor) => void) | undefined;
   /** Sets the material as an editorial article: a reading measure with breakout figures. */
   readonly editorial?: boolean;
+  /** The learner's cards on this lesson, or null where a lesson cannot have any. */
+  readonly notes?: LearnNotes | null;
+  /** Whether the page has room for the cards beside the text. */
+  readonly hasMargin?: boolean;
+  /** The margin, once there is a card to put in it. */
+  readonly rail?: HTMLElement | null;
 }
 
 export function LearnMaterialCanvas({
@@ -298,16 +100,15 @@ export function LearnMaterialCanvas({
   onAskTutor,
   onRewriteSelection,
   editorial = false,
+  notes = null,
+  hasMargin = false,
+  rail = null,
 }: LearnMaterialCanvasProps) {
   const gt = useGT();
   const view = useOwnerWindow();
-  const portalContainer = usePortalContainer();
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   const sourceRef = useRef<HTMLDivElement>(null);
-  const toolbarRef = useRef<HTMLDivElement>(null);
-  const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
-
-  const [selection, setSelection] = useState<CapturedLearnSelection | null>(null);
+  const [noteDraft, setNoteDraft] = useState<LearnNoteDraft | null>(null);
   const [activeDraft, setActiveDraft] = useState<{
     readonly source: HTMLElement;
     readonly range: Range;
@@ -332,99 +133,16 @@ export function LearnMaterialCanvas({
   const [prevScopeKey, setPrevScopeKey] = useState(scopeKey);
   if (prevScopeKey !== scopeKey) {
     setPrevScopeKey(scopeKey);
-    setSelection(null);
     setActiveDraft(null);
+    setNoteDraft(null);
   }
-
-  const handleToolbarTab = useEffectEvent((event: KeyboardEvent) => {
-    const toolbar = toolbarRef.current;
-    if (
-      !toolbar ||
-      event.isComposing ||
-      event.defaultPrevented ||
-      toolbar.contains(event.target as Node) ||
-      event.key !== "Tab" ||
-      event.shiftKey ||
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey
-    ) {
-      return;
-    }
-    const action = toolbar.querySelector<HTMLButtonElement>("button:enabled");
-    if (!action) return;
-    event.preventDefault();
-    event.stopPropagation();
-    action.focus({ preventScroll: true });
+  const toolbar = useLearnSelectionToolbar({
+    viewport,
+    enabled: selectionEnabled,
+    material: node.zoomContent.material,
+    scopeKey,
   });
-
-  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- measures the toolbar DOM node and places it beside the selection before paint, as the chat's selection actions do
-  useLayoutEffect(() => {
-    const toolbar = toolbarRef.current;
-    if (!toolbar || !selection) return;
-    const space = { width: view.innerWidth, height: view.innerHeight };
-    toolbar.style.left = "0px";
-    toolbar.style.maxWidth = `${resolveSelectionToolbarMaxWidth({ bounds: selection.placement.bounds, viewport: space })}px`;
-    const position = resolveSelectionToolbarPosition({
-      ...selection.placement,
-      size: { width: toolbar.offsetWidth, height: toolbar.offsetHeight },
-      viewport: space,
-    });
-    toolbar.style.left = `${position.x}px`;
-    toolbar.style.top = `${position.y}px`;
-  });
-
-  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- subscribes to DOM text selection inside the rendered material viewport
-  useEffect(() => {
-    if (!viewport || !selectionEnabled) return;
-    const clear = () => setSelection(null);
-    const update = () => {
-      const captured = captureLearnSelection(
-        viewport,
-        view.getSelection(),
-        node.zoomContent.material,
-      );
-      if (!captured) {
-        clear();
-        return;
-      }
-      const rect = captured.range.getBoundingClientRect();
-      const viewportRect = viewport.getBoundingClientRect();
-      if (!isSelectionRectVisible(rect, [viewportRect])) {
-        clear();
-        return;
-      }
-      setSelection({
-        source: captured.source,
-        range: captured.range,
-        anchor: captured.anchor,
-        editable: captured.editable,
-        placement: {
-          bounds: viewportRect,
-          selection: rect,
-          // The article's own edge, so every selection in it shows the actions in one column.
-          anchorLeft: captured.source.getBoundingClientRect().left,
-        },
-      });
-    };
-
-    const actions = observeSelectionActions({
-      element: viewport,
-      getActionElement: () => toolbarRef.current,
-      restoreAfterScroll: true,
-      onSelection: update,
-      onDismiss: clear,
-    });
-    actionsRef.current = actions;
-    view.document.addEventListener("keydown", handleToolbarTab, true);
-    view.document.addEventListener("selectionchange", actions.selectionChanged);
-    return () => {
-      view.document.removeEventListener("keydown", handleToolbarTab, true);
-      view.document.removeEventListener("selectionchange", actions.selectionChanged);
-      actions.dispose();
-      actionsRef.current = null;
-    };
-  }, [view, viewport, selectionEnabled, node.zoomContent.material]);
+  const { selection } = toolbar;
 
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- registers CSS Custom Highlight ranges for anchored overlay patches
   useEffect(() => {
@@ -460,9 +178,15 @@ export function LearnMaterialCanvas({
     return setNamedHighlights(DRAFT_HIGHLIGHT_NAME, [activeDraft.range]);
   }, [activeDraft]);
 
-  const dismissToolbar = () => {
-    actionsRef.current?.cancel();
-    setSelection(null);
+  const dismissToolbar = toolbar.dismiss;
+
+  const openNote = () => {
+    const draft = selection === null ? null : learnNoteDraftOf(selection);
+    if (draft === null || notes === null) return;
+    view.getSelection()?.removeAllRanges();
+    dismissToolbar();
+    if (notes.reattachId === null) setNoteDraft(draft);
+    else void notes.reattach(notes.reattachId, draft.anchor);
   };
 
   const openInlineComposer = (mode: ProposalMode) => {
@@ -670,6 +394,8 @@ export function LearnMaterialCanvas({
         </Alert>
       ) : null}
 
+      {notes?.reattachId ? <LearnReattachBanner notes={notes} /> : null}
+
       {editorial ? null : quickReferenceCard}
 
       <div ref={sourceRef} {...{ [LEARN_SOURCE_ATTRIBUTE]: node.slug }} className="min-w-0">
@@ -702,69 +428,95 @@ export function LearnMaterialCanvas({
 
       {editorial ? quickReferenceCard : null}
 
-      {selection !== null && activeDraft === null
-        ? createPortal(
-            <div
-              ref={toolbarRef}
-              role="toolbar"
-              aria-label={gt`Selection actions`}
-              className="fixed z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
-              onPointerDown={(event) => event.preventDefault()}
-              onKeyDown={(event) => {
-                event.stopPropagation();
-                if (event.key === "Escape" && !event.nativeEvent.isComposing) {
-                  event.preventDefault();
-                  dismissToolbar();
-                }
-              }}
+      {notes !== null && selectionEnabled ? (
+        <LearnMarginNotes
+          root={viewport}
+          notes={notes}
+          material={node.zoomContent.material}
+          rail={rail}
+          cwd={cwd}
+          environmentId={environmentId}
+        />
+      ) : null}
+      {notes !== null && noteDraft !== null ? (
+        <LearnNoteComposer
+          draft={noteDraft}
+          notes={notes}
+          hasMargin={hasMargin}
+          onClose={() => setNoteDraft(null)}
+        />
+      ) : null}
+
+      {selection !== null && activeDraft === null && noteDraft === null ? (
+        <LearnSelectionToolbar toolbar={toolbar}>
+          {notes?.reattachId ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={selection.noteAnchor === null}
+              onClick={openNote}
             >
-              {reanchoringPatch !== null ? (
+              <CrosshairIcon aria-hidden="true" />
+              <T>Attach here</T>
+            </Button>
+          ) : reanchoringPatch !== null ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={!canProposePatch || !selection.editable}
+              aria-label={gt`Re-anchor patch to selected text`}
+              onClick={() => openInlineComposer("answer")}
+            >
+              <CrosshairIcon aria-hidden="true" />
+              <T>Re-anchor here</T>
+            </Button>
+          ) : (
+            <>
+              {notes !== null ? (
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
-                  disabled={!canProposePatch || !selection.editable}
-                  aria-label={gt`Re-anchor patch to selected text`}
-                  onClick={() => openInlineComposer("answer")}
+                  disabled={selection.noteAnchor === null}
+                  onClick={openNote}
                 >
-                  <CrosshairIcon aria-hidden="true" />
-                  <T>Re-anchor here</T>
+                  <MessageSquareTextIcon aria-hidden="true" />
+                  {notes.canAsk ? <T>Ask beside the text</T> : <T>Add a note</T>}
                 </Button>
-              ) : (
-                <>
-                  {onAskTutor ? (
-                    <Button type="button" size="sm" variant="ghost" onClick={askTutor}>
-                      <MessageCircleQuestionMarkIcon aria-hidden="true" />
-                      <T>Explain this</T>
-                    </Button>
-                  ) : null}
-                  {onRewriteSelection ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={!canProposePatch || !selection.editable}
-                      onClick={() => openInlineComposer("ai")}
-                    >
-                      <BotIcon aria-hidden="true" />
-                      <T>Rewrite with AI</T>
-                    </Button>
-                  ) : null}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    disabled={!canProposePatch || !selection.editable}
-                    onClick={() => openInlineComposer("rewrite")}
-                  >
-                    <MessageSquarePlusIcon aria-hidden="true" />
-                    <T>Edit text directly</T>
-                  </Button>
-                </>
-              )}
-            </div>,
-            portalContainer ?? view.document.body,
-          )
-        : null}
+              ) : null}
+              {onAskTutor ? (
+                <Button type="button" size="sm" variant="ghost" onClick={askTutor}>
+                  <MessageCircleQuestionMarkIcon aria-hidden="true" />
+                  <T>Explain this</T>
+                </Button>
+              ) : null}
+              {onRewriteSelection ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={!canProposePatch || !selection.editable}
+                  onClick={() => openInlineComposer("ai")}
+                >
+                  <BotIcon aria-hidden="true" />
+                  <T>Rewrite with AI</T>
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={!canProposePatch || !selection.editable}
+                onClick={() => openInlineComposer("rewrite")}
+              >
+                <MessageSquarePlusIcon aria-hidden="true" />
+                <T>Edit text directly</T>
+              </Button>
+            </>
+          )}
+        </LearnSelectionToolbar>
+      ) : null}
 
       {activeDraft !== null ? (
         <Popover

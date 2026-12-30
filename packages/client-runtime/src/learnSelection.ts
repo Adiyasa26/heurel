@@ -1,5 +1,6 @@
 import type { LearnSelectionAnchor } from "@heurel/contracts/learn";
 import { mapLearnGlossaryRefs } from "@heurel/shared/learnGlossaryRefs";
+import { type LearnTextRange, resolveLearnSelectionAnchor } from "@heurel/shared/learnTree";
 import { GITHUB_ALERT_MARKER } from "@heurel/shared/markdownGithubAlerts";
 import type { Nodes } from "mdast";
 import remarkGfm from "remark-gfm";
@@ -242,9 +243,28 @@ function matchCopy(page: string, from: number, to: number, source: string): numb
   return alikeOnPage.length === alike.length ? alike[alikeOnPage.indexOf(from)]! : null;
 }
 
+/** The part of a lesson's Markdown that a page shows, such as one beat. */
+export interface LearnShownPart extends LearnTextRange {
+  /** Ranges of the lesson inside this part that the page leaves out, such as a beat's stage. */
+  readonly hidden?: ReadonlyArray<LearnTextRange> | undefined;
+}
+
+/** What the page shows of the lesson. Blanks keep the offsets where something is left out. */
+function readPart(material: string, { end, hidden = [], start }: LearnShownPart): ShownText {
+  let text = material;
+  for (const part of hidden) {
+    const blank = text.slice(part.start, part.end).replace(/[^\r\n]/g, " ");
+    text = text.slice(0, part.start) + blank + text.slice(part.end);
+  }
+  return readMarkdown(text.slice(start, end));
+}
+
+const visible = (text: string) => text.replace(/\s/g, "");
+
 /**
- * The anchor for editing a page selection in a lesson's Markdown. Null when the passage cannot be
- * told apart from another, or when replacing it would break bold text, a link, a table or a tag.
+ * The anchor for a page selection in a lesson's Markdown. Null when the passage cannot be told
+ * apart from another, or when replacing it would break bold text, a link, a table or a tag.
+ * A note replaces nothing, so with `purpose: "note"` the anchor takes in such markup instead.
  */
 export function buildLearnSelectionAnchor(
   material: string,
@@ -254,13 +274,19 @@ export function buildLearnSelectionAnchor(
     readonly end: number;
     readonly headingPath?: string | undefined;
   },
+  {
+    purpose = "edit",
+    within = { start: 0, end: material.length },
+  }: {
+    readonly purpose?: "edit" | "note";
+    readonly within?: LearnShownPart | undefined;
+  } = {},
 ): LearnSelectionAnchor | null {
-  const visible = (text: string) => text.replace(/\s/g, "");
   const pageFrom = visible(page.text.slice(0, page.start)).length;
   const length = visible(page.text.slice(page.start, page.end)).length;
   if (length === 0) return null;
 
-  const shown = readMarkdown(material);
+  const shown = readPart(material, within);
   const from = matchCopy(visible(page.text), pageFrom, pageFrom + length, shown.chars.join(""));
   if (from === null) return null;
   const to = from + length;
@@ -271,18 +297,20 @@ export function buildLearnSelectionAnchor(
   for (const markup of shown.markup) {
     if (to <= markup.from || from >= markup.to) continue;
     if (!markup.term && from >= markup.from && to <= markup.to) continue;
-    if (markup.cell || from > markup.from || to < markup.to) return null;
+    if (purpose === "edit" && (markup.cell || from > markup.from || to < markup.to)) return null;
     start = Math.min(start, markup.start);
     end = Math.max(end, markup.end);
   }
   let openTags = 0;
-  for (const tag of shown.tags) {
+  for (const tag of purpose === "edit" ? shown.tags : []) {
     if (tag.at < start || tag.at >= end) continue;
     openTags += tag.depth;
     if (openTags < 0) return null;
   }
   if (start >= end || openTags !== 0 || end - start > MAX_ANCHOR_TEXT) return null;
 
+  start += within.start;
+  end += within.start;
   return {
     text: material.slice(start, end),
     start,
@@ -291,4 +319,35 @@ export function buildLearnSelectionAnchor(
     suffix: material.slice(end, end + CONTEXT),
     ...(page.headingPath ? { headingPath: page.headingPath.slice(0, 512) } : {}),
   };
+}
+
+/**
+ * Where a page shows each anchored passage, as offsets in the page's text. Null for a passage that
+ * the material no longer has, or that this page does not show.
+ */
+export function locateLearnAnchors(
+  material: string,
+  pageText: string,
+  anchors: ReadonlyArray<LearnSelectionAnchor>,
+  within: LearnShownPart = { start: 0, end: material.length },
+): ReadonlyArray<LearnTextRange | null> {
+  if (anchors.length === 0) return [];
+  const shown = readPart(material, within);
+  const source = shown.chars.join("");
+  const page = visible(pageText);
+  const offsets: number[] = [];
+  for (let at = 0; at < pageText.length; at += 1) if (/\S/.test(pageText[at]!)) offsets.push(at);
+
+  return anchors.map((anchor) => {
+    const range = resolveLearnSelectionAnchor(material, anchor);
+    if (range === null || range.start < within.start || range.end > within.end) return null;
+    const start = range.start - within.start;
+    const end = range.end - within.start;
+    const from = shown.starts.findIndex((at) => at >= start);
+    const last = shown.ends.findLastIndex((at) => at !== -1 && at <= end);
+    if (from === -1 || last < from) return null;
+    const at = matchCopy(source, from, last + 1, page);
+    if (at === null) return null;
+    return { start: offsets[at]!, end: offsets[at + last - from]! + 1 };
+  });
 }

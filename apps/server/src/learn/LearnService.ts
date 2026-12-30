@@ -235,6 +235,11 @@ export class LearnService extends Context.Service<
       LearnError
     >;
     readonly readNode: (input: LearnReadNodeInput) => Effect.Effect<LearnNodeDocument, LearnError>;
+    /** What notes need to know about a course and its lessons. */
+    readonly readNoteCourse: (
+      input: { readonly workspaceRoot: string; readonly courseId?: string | undefined },
+      options?: { readonly forChange?: boolean },
+    ) => Effect.Effect<LearnNoteCourse, LearnError>;
     /** Records a pending proposal; nothing changes until someone accepts it. */
     readonly proposePatch: (
       input: LearnProposePatchInput,
@@ -375,6 +380,28 @@ export class LearnService extends Context.Service<
     readonly currentResultRevision: (courseUid: string) => number;
   }
 >()("heurel/learn/LearnService") {}
+
+export interface LearnNoteLesson {
+  readonly slug: string;
+  readonly lessonId?: string | undefined;
+  readonly title: string;
+  readonly locked: boolean;
+  /** The text that the learner reads, with every accepted change. */
+  readonly material: string;
+}
+
+export interface LearnNoteCourse {
+  readonly workspace: LearnOverlayService.LearnWorkspace;
+  readonly courseId: string;
+  /** Undefined until the course is opened for the first time. */
+  readonly courseUid?: string | undefined;
+  readonly ensureCourseUid: Effect.Effect<string, LearnError>;
+  /** By its id first, so a note stays with a lesson that got a new name. */
+  readonly findLesson: (ref: {
+    readonly nodeSlug: string;
+    readonly lessonId?: string | undefined;
+  }) => LearnNoteLesson | undefined;
+}
 
 export type LearnResultSavedEvent = LearnCourseResults.LearnCommittedResult & {
   /** When true, progress was removed (e.g. redoCluster): invalidate automatic eligibility without triggering a launch. */
@@ -2451,6 +2478,33 @@ const make = Effect.gen(function* () {
       return yield* buildDocument(state, yield* requireNode(state, input.nodeSlug), yield* now);
     },
   );
+
+  const readNoteCourse: LearnService["Service"]["readNoteCourse"] = Effect.fn(
+    "LearnService.readNoteCourse",
+  )(function* (input, options) {
+    const state = yield* options?.forChange === true ? loadForChange(input) : load(input);
+    const { found } = state.results;
+    return {
+      workspace: state.workspace,
+      courseId: state.courseId,
+      courseUid: found.courseUid,
+      ensureCourseUid: results.ensureCourseUid(found, toCourseMap(state)),
+      findLesson: ({ lessonId, nodeSlug }) => {
+        const node = Result.getOrUndefined(
+          findNode(state, { nodeSlug: state.currentSlug(nodeSlug), lessonId }),
+        );
+        return node === undefined
+          ? undefined
+          : {
+              slug: node.slug,
+              ...lessonIdOf(state, node),
+              title: node.title,
+              locked: node.status === "locked",
+              material: node.projection.material,
+            };
+      },
+    };
+  });
 
   const proposePatch: LearnService["Service"]["proposePatch"] = Effect.fn(
     "LearnService.proposePatch",
@@ -4850,6 +4904,7 @@ const make = Effect.gen(function* () {
     startRun,
     endRun,
     readNode,
+    readNoteCourse,
     proposePatch,
     resolvePatch,
     requestHint,

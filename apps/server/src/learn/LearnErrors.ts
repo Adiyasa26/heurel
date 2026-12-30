@@ -6,6 +6,7 @@ import {
   LearnChapterProblem,
   LearnMaterialProblem,
   LearnResultsIssue,
+  type LearnRequestProblem,
   LearnRpcError,
   type LearnRpcErrorCode,
   type LearnSaveProblem,
@@ -158,6 +159,9 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
       "web-address-too-long",
       "web-page-secret",
       "likely-secret",
+      "note-secret",
+      "note-full",
+      "note-changed",
       "invalid-image",
       "image-too-large",
       "hands-on-prerequisite-required",
@@ -237,6 +241,12 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
         return "This page may contain a password or key, so its text is not shown.";
       case "likely-secret":
         return "Your profile text looks like it contains a password, token, or API key, so it was not saved. Remove any secrets and try again.";
+      case "note-secret":
+        return "This looks like it contains a password, token, or API key, so it was not saved with the course. Remove it, or keep the note private.";
+      case "note-full":
+        return "This thread is full. Continue in the tutor chat.";
+      case "note-changed":
+        return "Someone changed who can read this card. Look at the card, then try again.";
       case "invalid-image":
         return "That screenshot is not a supported PNG, JPEG, or WebP image.";
       case "image-too-large":
@@ -254,6 +264,15 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
       case "pretest-changed":
         return "The pretest changed. Close and reopen it to answer the current questions.";
     }
+  }
+}
+
+export class LearnNoteNotFoundError extends Schema.TaggedError<LearnNoteNotFoundError>()(
+  "LearnNoteNotFoundError",
+  { noteId: Schema.String },
+) {
+  override get message(): string {
+    return "That note is gone.";
   }
 }
 
@@ -543,6 +562,7 @@ export class LearnGenerationError extends Schema.TaggedError<LearnGenerationErro
       "generateWarmup",
       "regenerateTitle",
       "reviewPracticeSnapshot",
+      "answerMarginQuestion",
     ]),
     reason: Schema.Literals([
       "provider_unavailable",
@@ -556,6 +576,18 @@ export class LearnGenerationError extends Schema.TaggedError<LearnGenerationErro
   },
 ) {
   override get message(): string {
+    if (this.operation === "answerMarginQuestion") {
+      switch (this.reason) {
+        case "rate_limited":
+          return "The selected model is currently rate-limited. Wait or choose another one.";
+        case "provider_unavailable":
+          return "The selected model is not available right now. Check Settings → Providers and try again.";
+        case "timeout":
+          return "Answering took too long. Try again.";
+        default:
+          return "The question could not be answered. Try again.";
+      }
+    }
     switch (this.reason) {
       case "vision_unsupported":
         return "Your selected tutor model doesn't support pictures. Switch to a vision-capable model to use 'Show my tutor'.";
@@ -609,6 +641,7 @@ export type LearnError =
   | LearnRouteNotFoundError
   | LearnPatchConflictError
   | LearnInvalidRequestError
+  | LearnNoteNotFoundError
   | LearnMaterialNotFoundError
   | LearnMaterialError
   | LearnStorageError
@@ -637,6 +670,7 @@ const RPC_CODES = {
   LearnRouteNotFoundError: "not_found",
   LearnPatchConflictError: "conflict",
   LearnInvalidRequestError: "invalid_request",
+  LearnNoteNotFoundError: "not_found",
   LearnMaterialNotFoundError: "not_found",
   LearnMaterialError: "invalid_request",
   LearnStorageError: "unavailable",
@@ -677,8 +711,24 @@ const saveProblemOf = (error: LearnError): LearnSaveProblem | undefined => {
   }
 };
 
+const requestProblemOf = (error: LearnError): LearnRequestProblem | undefined => {
+  if (error._tag !== "LearnInvalidRequestError") return undefined;
+  switch (error.reason) {
+    case "note-secret":
+      return "likely-secret";
+    case "node-locked":
+    case "anchor-unresolved":
+    case "note-full":
+    case "note-changed":
+      return error.reason;
+    default:
+      return undefined;
+  }
+};
+
 /** Messages are built from each error's own attributes, never its cause, so clients may see them. */
 export const toLearnRpcError = (error: LearnError) => {
+  const requestProblem = requestProblemOf(error);
   const saveProblem = saveProblemOf(error);
   const code: LearnRpcErrorCode =
     error._tag === "LearnGenerationError" &&
@@ -698,5 +748,6 @@ export const toLearnRpcError = (error: LearnError) => {
     ...(error._tag === "LearnInvalidRequestError" && error.reason === "likely-secret"
       ? { profileProblem: "likely-secret" as const }
       : {}),
+    ...(requestProblem === undefined ? {} : { requestProblem }),
   });
 };

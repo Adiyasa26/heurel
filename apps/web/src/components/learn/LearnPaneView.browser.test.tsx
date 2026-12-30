@@ -85,6 +85,7 @@ vi.mock(import("./useLearnCourseFolder"), () => ({
   useLearnCourseFolder: () => courseFolder.open,
 }));
 vi.mock(import("./useLearnTutor"), () => ({
+  readTutorExplicitModelSelection: () => undefined,
   useLearnTutor: (input) => ({
     canUseTutor: input.environmentId !== null,
     activeTutorThreadId: null,

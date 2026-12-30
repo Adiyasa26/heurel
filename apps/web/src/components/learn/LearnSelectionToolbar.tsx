@@ -1,0 +1,191 @@
+import type { LearnShownPart } from "@heurel/client-runtime/learn-selection";
+import { useGT } from "gt-react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { createPortal } from "react-dom";
+
+import { usePortalContainer } from "~/components/ui/portal-container";
+import { useOwnerWindow } from "~/lib/ownerWindow";
+import {
+  isSelectionRectVisible,
+  observeSelectionActions,
+  resolveSelectionToolbarMaxWidth,
+  resolveSelectionToolbarPosition,
+} from "~/lib/selectionActions";
+
+import { captureLearnSelection, type LearnMaterialSelection } from "./learnMaterialSelection";
+
+interface PlacedLearnSelection extends LearnMaterialSelection {
+  readonly placement: Pick<
+    Parameters<typeof resolveSelectionToolbarPosition>[0],
+    "bounds" | "selection" | "anchorLeft"
+  >;
+}
+
+export interface LearnSelectionToolbarState {
+  readonly selection: PlacedLearnSelection | null;
+  readonly toolbarRef: RefObject<HTMLDivElement | null>;
+  /** Hides the actions and leaves the selected text as it is. */
+  readonly dismiss: () => void;
+}
+
+/** Follows the text selected in the lesson material that `viewport` shows. */
+export function useLearnSelectionToolbar({
+  enabled,
+  material,
+  partOf,
+  scopeKey,
+  viewport,
+}: {
+  readonly viewport: HTMLElement | null;
+  readonly enabled: boolean;
+  readonly material: string;
+  /** The part of the material that a source element shows, when that is not all of it. */
+  readonly partOf?: ((source: HTMLElement) => LearnShownPart | undefined) | undefined;
+  /** A selection made under one key is gone under the next. */
+  readonly scopeKey: string;
+}): LearnSelectionToolbarState {
+  const view = useOwnerWindow();
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
+  const [selection, setSelection] = useState<PlacedLearnSelection | null>(null);
+  const [prevScopeKey, setPrevScopeKey] = useState(scopeKey);
+  if (prevScopeKey !== scopeKey) {
+    setPrevScopeKey(scopeKey);
+    setSelection(null);
+  }
+
+  const handleToolbarTab = useEffectEvent((event: KeyboardEvent) => {
+    const toolbar = toolbarRef.current;
+    if (
+      !toolbar ||
+      event.isComposing ||
+      event.defaultPrevented ||
+      toolbar.contains(event.target as Node) ||
+      event.key !== "Tab" ||
+      event.shiftKey ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey
+    ) {
+      return;
+    }
+    const action = toolbar.querySelector<HTMLButtonElement>("button:enabled");
+    if (!action) return;
+    event.preventDefault();
+    event.stopPropagation();
+    action.focus({ preventScroll: true });
+  });
+
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- measures the toolbar DOM node and places it beside the selection before paint, as the chat's selection actions do
+  useLayoutEffect(() => {
+    const toolbar = toolbarRef.current;
+    if (!toolbar || !selection) return;
+    const space = { width: view.innerWidth, height: view.innerHeight };
+    toolbar.style.left = "0px";
+    toolbar.style.maxWidth = `${resolveSelectionToolbarMaxWidth({ bounds: selection.placement.bounds, viewport: space })}px`;
+    const position = resolveSelectionToolbarPosition({
+      ...selection.placement,
+      size: { width: toolbar.offsetWidth, height: toolbar.offsetHeight },
+      viewport: space,
+    });
+    toolbar.style.left = `${position.x}px`;
+    toolbar.style.top = `${position.y}px`;
+  });
+
+  const capture = useEffectEvent((within: HTMLElement) =>
+    captureLearnSelection(within, view.getSelection(), material, partOf),
+  );
+
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- subscribes to DOM text selection inside the rendered material viewport
+  useEffect(() => {
+    if (!viewport || !enabled) return;
+    const clear = () => setSelection(null);
+    const update = () => {
+      const captured = capture(viewport);
+      if (!captured) {
+        clear();
+        return;
+      }
+      const rect = captured.range.getBoundingClientRect();
+      const viewportRect = viewport.getBoundingClientRect();
+      if (!isSelectionRectVisible(rect, [viewportRect])) {
+        clear();
+        return;
+      }
+      setSelection({
+        ...captured,
+        placement: {
+          bounds: viewportRect,
+          selection: rect,
+          // The article's own edge, so every selection in it shows the actions in one column.
+          anchorLeft: captured.source.getBoundingClientRect().left,
+        },
+      });
+    };
+
+    const actions = observeSelectionActions({
+      element: viewport,
+      getActionElement: () => toolbarRef.current,
+      restoreAfterScroll: true,
+      onSelection: update,
+      onDismiss: clear,
+    });
+    actionsRef.current = actions;
+    view.document.addEventListener("keydown", handleToolbarTab, true);
+    view.document.addEventListener("selectionchange", actions.selectionChanged);
+    return () => {
+      view.document.removeEventListener("keydown", handleToolbarTab, true);
+      view.document.removeEventListener("selectionchange", actions.selectionChanged);
+      actions.dispose();
+      actionsRef.current = null;
+    };
+  }, [view, viewport, enabled]);
+
+  return {
+    selection,
+    toolbarRef,
+    dismiss: () => {
+      actionsRef.current?.cancel();
+      setSelection(null);
+    },
+  };
+}
+
+export function LearnSelectionToolbar({
+  children,
+  toolbar,
+}: {
+  readonly toolbar: LearnSelectionToolbarState;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  const view = useOwnerWindow();
+  const portalContainer = usePortalContainer();
+  return createPortal(
+    <div
+      ref={toolbar.toolbarRef}
+      role="toolbar"
+      aria-label={gt`Selection actions`}
+      className="fixed z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+      onPointerDown={(event) => event.preventDefault()}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          toolbar.dismiss();
+        }
+      }}
+    >
+      {children}
+    </div>,
+    portalContainer ?? view.document.body,
+  );
+}

@@ -119,6 +119,14 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.learnRegenerateTitle]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnUpdateProfile]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnReviewPracticeSnapshot]: AuthOrchestrationOperateScope,
+  // Private notes are kept from every client that can only read the workspace.
+  [WS_METHODS.learnListNotes]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnAskMarginQuestion]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnCreateNote]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnUpdateNote]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnSetNotePrivacy]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnReanchorNote]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnDeleteNote]: AuthOrchestrationOperateScope,
   // A check runs the course's command in the workspace, as a terminal does.
   [WS_METHODS.learnRunCheck]: AuthTerminalOperateScope,
   // Preflight probes the toolchain and compiling may dry-run checks, both as a terminal does.

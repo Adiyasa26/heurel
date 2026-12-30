@@ -299,6 +299,7 @@ it.effect(
             generateLearnWarmup: () => unsupported("generateLearnWarmup"),
             generateLearnWizard: () => unsupported("generateLearnWizard"),
             reviewLearnPracticeSnapshot: () => unsupported("reviewLearnPracticeSnapshot"),
+            answerLearnMarginQuestion: () => unsupported("answerLearnMarginQuestion"),
           } satisfies ProviderTextGeneration;
         }),
       }).pipe(

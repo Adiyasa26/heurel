@@ -6,7 +6,7 @@ import {
   mapLearnGlossaryRefs,
   stripLearnGlossaryRefs,
 } from "./learnGlossaryRefs.ts";
-import { splitLearnFrontmatter } from "./learnTree.ts";
+import { type LearnTextRange, splitLearnFrontmatter } from "./learnTree.ts";
 
 /** What a ```` ```stage <kind> ```` fence shows in the sticky stage pane. */
 const LEARN_STAGE_KINDS = ["code", "formula", "mermaid", "image", "html-interactive"] as const;
@@ -51,6 +51,11 @@ export type LearnBeatToken =
 export interface LearnBeat {
   readonly index: number;
   readonly sectionIndex: number;
+  /** Where the beat is in the lesson body it was parsed from, with its stage fence. */
+  readonly start: number;
+  readonly end: number;
+  /** The stage fences in that range. The beat's prose does not show them. */
+  readonly hidden: ReadonlyArray<LearnTextRange>;
   /** The beat's prose markdown, without its stage fence; `[[term]]` references stay in place. */
   readonly markdown: string;
   readonly tokens: ReadonlyArray<LearnBeatToken>;
@@ -139,8 +144,11 @@ function readStageInfo(info: string, body: string): StageFence {
 function splitBeatChunk(lines: ReadonlyArray<string>): {
   readonly prose: string;
   readonly stage: StageFence | undefined;
+  /** The first and the last line of each stage fence. */
+  readonly fences: ReadonlyArray<{ readonly first: number; readonly last: number }>;
 } {
   const prose: string[] = [];
+  const fences: Array<{ readonly first: number; readonly last: number }> = [];
   let stage: StageFence | undefined;
   let fence: string | undefined;
   for (let index = 0; index < lines.length; index += 1) {
@@ -163,14 +171,16 @@ function splitBeatChunk(lines: ReadonlyArray<string>): {
       continue;
     }
     const body: string[] = [];
+    const first = index;
     index += 1;
     while (index < lines.length && !closesFence(lines[index] ?? "", marker)) {
       body.push(lines[index] ?? "");
       index += 1;
     }
+    fences.push({ first, last: Math.min(index, lines.length - 1) });
     stage ??= readStageInfo(info[1] ?? "", body.join("\n").replace(/\n+$/, ""));
   }
-  return { prose: prose.join("\n").trim(), stage };
+  return { prose: prose.join("\n").trim(), stage, fences };
 }
 
 /** Every distinct term a lesson references, normalized, in first-use order. */
@@ -292,14 +302,27 @@ export function tokenizeLearnBeatProse(markdown: string): ReadonlyArray<LearnBea
 
 /** Splits a beat lesson body at `+++` lines outside code fences and resolves each beat's stage. */
 export function parseLearnBeats(body: string): LearnBeatLesson {
-  const chunks: string[][] = [[]];
+  const chunks: Array<{
+    readonly lines: string[];
+    readonly lineStarts: number[];
+    readonly start: number;
+    end: number;
+  }> = [{ lines: [], lineStarts: [], start: 0, end: 0 }];
   let fence: string | undefined;
-  for (const line of body.replace(/\r\n?/g, "\n").split("\n")) {
+  for (const match of body.matchAll(/([^\r\n]*)(\r\n?|\n|$)/g)) {
+    const line = match[1]!;
+    const lineEnd = match.index + line.length;
+    // The empty match after a last line without a line break is no line of its own.
+    if (match[0] === "" && match.index > 0 && !/[\r\n]/.test(body[match.index - 1]!)) continue;
     if (fence === undefined && BEAT_SEPARATOR.test(line)) {
-      chunks.push([]);
+      const start = match.index + match[0].length;
+      chunks.push({ lines: [], lineStarts: [], start, end: start });
       continue;
     }
-    chunks.at(-1)?.push(line);
+    const chunk = chunks.at(-1)!;
+    chunk.lines.push(line);
+    chunk.lineStarts.push(match.index);
+    chunk.end = lineEnd;
     if (fence !== undefined) {
       if (closesFence(line, fence)) fence = undefined;
     } else {
@@ -312,7 +335,7 @@ export function parseLearnBeats(body: string): LearnBeatLesson {
   let stage: LearnBeatStage | null = null;
   let declaredStages = 0;
   for (const chunk of chunks) {
-    const { prose, stage: fence } = splitBeatChunk(chunk);
+    const { prose, stage: fence, fences } = splitBeatChunk(chunk.lines);
     if (fence !== undefined) {
       if (fence.kind !== undefined && fence.body.trim() !== "") {
         stage = {
@@ -347,6 +370,12 @@ export function parseLearnBeats(body: string): LearnBeatLesson {
     beats.push({
       index,
       sectionIndex: sections.length - 1,
+      start: chunk.start,
+      end: chunk.end,
+      hidden: fences.map(({ first, last }) => ({
+        start: chunk.lineStarts[first]!,
+        end: chunk.lineStarts[last]! + chunk.lines[last]!.length,
+      })),
       markdown: prose,
       tokens: tokenizeLearnBeatProse(prose),
       stage,

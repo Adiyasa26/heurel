@@ -11,6 +11,7 @@ import { extractJsonObject } from "@heurel/shared/schemaJson";
 import type { ProviderTextGeneration, TextGenerationInlineImage } from "./textGeneration.ts";
 import {
   buildLearnIntakePrompt,
+  buildLearnMarginAnswerPrompt,
   buildLearnPracticeSnapshotPrompt,
   isLearnIntakeConversation,
   buildLearnWarmupPrompt,
@@ -19,6 +20,7 @@ import {
   LearnWizardLenientRawOutput,
   normalizeLearnWizardRawOutput,
   validateLearnIntakeOutput,
+  validateLearnMarginAnswer,
   validateLearnPracticeSnapshotOutput,
   validateLearnWarmupHtml,
 } from "./learnGenerationPrompts.ts";
@@ -376,6 +378,19 @@ export function fromRunner(
       });
     });
 
+  const answerLearnMarginQuestion: ProviderTextGeneration["answerLearnMarginQuestion"] = Effect.fn(
+    `${name}.answerLearnMarginQuestion`,
+  )(function* (input) {
+    const generated = yield* run({
+      operation: "answerLearnMarginQuestion",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      responseTimeout: input.responseTimeout,
+      ...buildLearnMarginAnswerPrompt(input),
+    });
+    return yield* validateLearnMarginAnswer(generated);
+  });
+
   return {
     generateCommitMessage,
     generatePrContent,
@@ -387,5 +402,6 @@ export function fromRunner(
     generateLearnWarmup,
     generateLearnWizard,
     reviewLearnPracticeSnapshot,
+    answerLearnMarginQuestion,
   } satisfies ProviderTextGeneration;
 }

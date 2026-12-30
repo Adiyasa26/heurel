@@ -341,6 +341,10 @@ function createTextGeneration(
           detail: "Not used.",
         }),
       ),
+    answerLearnMarginQuestion: () =>
+      Effect.fail(
+        new TextGenerationError({ operation: "answerLearnMarginQuestion", detail: "Not used." }),
+      ),
     ...overrides,
   };
 
@@ -396,6 +400,7 @@ function createTextGeneration(
     generateLearnWarmup: (input) => implementation.generateLearnWarmup(input),
     generateLearnWizard: (input) => implementation.generateLearnWizard(input),
     reviewLearnPracticeSnapshot: (input) => implementation.reviewLearnPracticeSnapshot(input),
+    answerLearnMarginQuestion: (input) => implementation.answerLearnMarginQuestion(input),
   };
 }
 

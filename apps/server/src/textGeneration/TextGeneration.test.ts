@@ -428,189 +428,201 @@ it.effect("a provider update does not hold a branch name past its timeout", () =
   }),
 );
 
-it.effect(
-  "never falls back across providers for reviewLearnPracticeSnapshot on rate-limit or non-vision models",
-  () =>
-    Effect.gen(function* () {
-      const tinyPng = new Uint8Array(
-        Buffer.from(
-          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
-          "base64",
-        ),
-      );
-      const chosenId = ProviderInstanceId.make("codex");
-      const otherId = ProviderInstanceId.make("claudeAgent");
-      const chosenCalls: ModelSelection[] = [];
-      const otherCalls: ModelSelection[] = [];
-      const makeSnapshot = (
-        instanceId: ProviderInstanceId,
-        driver: ProviderDriverKind,
-        overrides: Partial<ServerProvider> = {},
-      ): ServerProvider => ({
-        instanceId,
-        driver,
-        displayName: driver,
-        status: "ready",
-        enabled: true,
-        installed: true,
-        version: null,
-        auth: { status: "authenticated" },
-        checkedAt: "2026-12-29T00:00:00.000Z",
-        models: [
-          {
-            slug: "vision-model",
-            name: "Vision",
-            isCustom: false,
-            capabilities: { imageInput: true },
-          },
-          {
-            slug: "text-only-model",
-            name: "Text Only",
-            isCustom: false,
-            capabilities: { imageInput: false },
-          },
-        ],
-        slashCommands: [],
-        skills: [],
-        ...overrides,
-      });
+it.effect("never sends a practice picture or a private question to another provider", () =>
+  Effect.gen(function* () {
+    const tinyPng = new Uint8Array(
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    );
+    const chosenId = ProviderInstanceId.make("codex");
+    const otherId = ProviderInstanceId.make("claudeAgent");
+    const chosenCalls: ModelSelection[] = [];
+    const otherCalls: ModelSelection[] = [];
+    const makeSnapshot = (
+      instanceId: ProviderInstanceId,
+      driver: ProviderDriverKind,
+      overrides: Partial<ServerProvider> = {},
+    ): ServerProvider => ({
+      instanceId,
+      driver,
+      displayName: driver,
+      status: "ready",
+      enabled: true,
+      installed: true,
+      version: null,
+      auth: { status: "authenticated" },
+      checkedAt: "2026-12-29T00:00:00.000Z",
+      models: [
+        {
+          slug: "vision-model",
+          name: "Vision",
+          isCustom: false,
+          capabilities: { imageInput: true },
+        },
+        {
+          slug: "text-only-model",
+          name: "Text Only",
+          isCustom: false,
+          capabilities: { imageInput: false },
+        },
+      ],
+      slashCommands: [],
+      skills: [],
+      ...overrides,
+    });
 
-      const runWithSnapshots = (chosenSnapshot: ServerProvider) =>
-        Effect.gen(function* () {
-          const instances: ProviderInstance[] = [
-            {
-              instanceId: chosenId,
+    const runWithSnapshots = (chosenSnapshot: ServerProvider) =>
+      Effect.gen(function* () {
+        const instances: ProviderInstance[] = [
+          {
+            instanceId: chosenId,
+            driverKind: chosenSnapshot.driver,
+            continuationIdentity: {
               driverKind: chosenSnapshot.driver,
-              continuationIdentity: {
-                driverKind: chosenSnapshot.driver,
-                continuationKey: chosenId,
-              },
-              displayName: "Codex",
-              enabled: chosenSnapshot.enabled,
-              snapshot: makeStaticSnapshot(chosenSnapshot),
-              orchestrationAdapter: makeTestOrchestrationAdapter(chosenId, chosenSnapshot.driver),
-              textGeneration: TextGenerationOperations.fromRunner(
-                "Chosen",
-                (request) => {
-                  chosenCalls.push(request.modelSelection);
-                  return TextGenerationOperations.decodeJsonReply(
-                    request,
-                    "Chosen",
-                    '{"hint":"ok","verdict":null}',
-                  );
-                },
-                { supportsInlineImage: true },
-              ),
+              continuationKey: chosenId,
             },
-            {
-              instanceId: otherId,
+            displayName: "Codex",
+            enabled: chosenSnapshot.enabled,
+            snapshot: makeStaticSnapshot(chosenSnapshot),
+            orchestrationAdapter: makeTestOrchestrationAdapter(chosenId, chosenSnapshot.driver),
+            textGeneration: TextGenerationOperations.fromRunner(
+              "Chosen",
+              (request) => {
+                chosenCalls.push(request.modelSelection);
+                return TextGenerationOperations.decodeJsonReply(
+                  request,
+                  "Chosen",
+                  '{"hint":"ok","verdict":null}',
+                );
+              },
+              { supportsInlineImage: true },
+            ),
+          },
+          {
+            instanceId: otherId,
+            driverKind: ProviderDriverKind.make("claudeAgent"),
+            continuationIdentity: {
               driverKind: ProviderDriverKind.make("claudeAgent"),
-              continuationIdentity: {
-                driverKind: ProviderDriverKind.make("claudeAgent"),
-                continuationKey: otherId,
-              },
-              displayName: "Claude",
-              enabled: true,
-              snapshot: makeStaticSnapshot(
-                makeSnapshot(otherId, ProviderDriverKind.make("claudeAgent")),
-              ),
-              orchestrationAdapter: makeTestOrchestrationAdapter(
-                otherId,
-                ProviderDriverKind.make("claudeAgent"),
-              ),
-              textGeneration: TextGenerationOperations.fromRunner(
-                "Other",
-                (request) => {
-                  otherCalls.push(request.modelSelection);
-                  return TextGenerationOperations.decodeJsonReply(
-                    request,
-                    "Other",
-                    '{"hint":"leaked to other provider","verdict":null}',
-                  );
-                },
-                { supportsInlineImage: true },
-              ),
+              continuationKey: otherId,
             },
-          ];
-          return yield* TextGeneration.make.pipe(
-            Effect.provide(
-              Layer.mergeAll(
-                layerProviderInstanceRegistry(instances),
-                TextGenerators.layer.pipe(
-                  Layer.provide(
-                    Layer.succeed(
-                      HttpClient.HttpClient,
-                      HttpClient.make(() => Effect.die("unexpected http request")),
-                    ),
+            displayName: "Claude",
+            enabled: true,
+            snapshot: makeStaticSnapshot(
+              makeSnapshot(otherId, ProviderDriverKind.make("claudeAgent")),
+            ),
+            orchestrationAdapter: makeTestOrchestrationAdapter(
+              otherId,
+              ProviderDriverKind.make("claudeAgent"),
+            ),
+            textGeneration: TextGenerationOperations.fromRunner(
+              "Other",
+              (request) => {
+                otherCalls.push(request.modelSelection);
+                return TextGenerationOperations.decodeJsonReply(
+                  request,
+                  "Other",
+                  '{"hint":"leaked to other provider","verdict":null}',
+                );
+              },
+              { supportsInlineImage: true },
+            ),
+          },
+        ];
+        return yield* TextGeneration.make.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              layerProviderInstanceRegistry(instances),
+              TextGenerators.layer.pipe(
+                Layer.provide(
+                  Layer.succeed(
+                    HttpClient.HttpClient,
+                    HttpClient.make(() => Effect.die("unexpected http request")),
                   ),
-                  Layer.provide(NodeServices.layer),
-                  Layer.provide(NodeCrypto.layer),
                 ),
-                layerEmptySourceControlRegistry,
-                Layer.succeed(
-                  ProviderInstallationGate.ProviderInstallationGate,
-                  ProviderInstallationGate.make({
-                    isInstalling: () => Effect.succeed(false),
-                    hold: () => Effect.void,
-                  }),
-                ),
-              ).pipe(
-                Layer.provideMerge(
-                  ServerSettings.layerTest({
-                    defaultModelSelection: { instanceId: otherId, model: "vision-model" },
-                  }),
-                ),
+                Layer.provide(NodeServices.layer),
+                Layer.provide(NodeCrypto.layer),
+              ),
+              layerEmptySourceControlRegistry,
+              Layer.succeed(
+                ProviderInstallationGate.ProviderInstallationGate,
+                ProviderInstallationGate.make({
+                  isInstalling: () => Effect.succeed(false),
+                  hold: () => Effect.void,
+                }),
+              ),
+            ).pipe(
+              Layer.provideMerge(
+                ServerSettings.layerTest({
+                  defaultModelSelection: { instanceId: otherId, model: "vision-model" },
+                }),
               ),
             ),
-          );
-        });
+          ),
+        );
+      });
 
-      // 1. Text-only model fails with vision_unsupported and never falls back to otherId.
-      const textOnlyService = yield* runWithSnapshots(
-        makeSnapshot(chosenId, ProviderDriverKind.make("codex")),
-      );
-      const textOnlyError = yield* Effect.flip(
-        textOnlyService.reviewLearnPracticeSnapshot({
-          cwd: "/tmp",
-          lessonTitle: "Frame",
-          recordAsCheck: false,
-          inlineImage: { bytes: tinyPng, mimeType: "image/png" },
-          modelSelection: { instanceId: chosenId, model: "text-only-model" },
-        }),
-      );
-      expect(textOnlyError.reason).toBe("vision_unsupported");
-      expect(chosenCalls).toEqual([]);
-      expect(otherCalls).toEqual([]);
+    // 1. Text-only model fails with vision_unsupported and never falls back to otherId.
+    const textOnlyService = yield* runWithSnapshots(
+      makeSnapshot(chosenId, ProviderDriverKind.make("codex")),
+    );
+    const textOnlyError = yield* Effect.flip(
+      textOnlyService.reviewLearnPracticeSnapshot({
+        cwd: "/tmp",
+        lessonTitle: "Frame",
+        recordAsCheck: false,
+        inlineImage: { bytes: tinyPng, mimeType: "image/png" },
+        modelSelection: { instanceId: chosenId, model: "text-only-model" },
+      }),
+    );
+    expect(textOnlyError.reason).toBe("vision_unsupported");
+    expect(chosenCalls).toEqual([]);
+    expect(otherCalls).toEqual([]);
 
-      // 2. Rate-limited chosen provider fails explicitly and never sends the picture to otherId.
-      const rateLimitedService = yield* runWithSnapshots(
-        makeSnapshot(chosenId, ProviderDriverKind.make("codex"), {
-          usageLimits: {
-            checkedAt: "2026-12-29T00:00:00.000Z",
-            windows: [
-              {
-                id: "5h",
-                kind: "session",
-                label: "5h",
-                usedPercent: 100,
-                resetsAt: "2099-01-01T00:00:00.000Z",
-              },
-            ],
-          },
-        }),
-      );
-      const rateLimitError = yield* Effect.flip(
-        rateLimitedService.reviewLearnPracticeSnapshot({
-          cwd: "/tmp",
-          lessonTitle: "Frame",
-          recordAsCheck: false,
-          inlineImage: { bytes: tinyPng, mimeType: "image/png" },
-          modelSelection: { instanceId: chosenId, model: "vision-model" },
-        }),
-      );
-      expect(rateLimitError.reason).toBe("rate_limited");
-      expect(rateLimitError.detail).toContain("rate-limited");
-      expect(chosenCalls).toEqual([]);
-      expect(otherCalls).toEqual([]);
-    }),
+    // 2. Rate-limited chosen provider fails explicitly and never sends the picture to otherId.
+    const rateLimitedService = yield* runWithSnapshots(
+      makeSnapshot(chosenId, ProviderDriverKind.make("codex"), {
+        usageLimits: {
+          checkedAt: "2026-12-29T00:00:00.000Z",
+          windows: [
+            {
+              id: "5h",
+              kind: "session",
+              label: "5h",
+              usedPercent: 100,
+              resetsAt: "2099-01-01T00:00:00.000Z",
+            },
+          ],
+        },
+      }),
+    );
+    const rateLimitError = yield* Effect.flip(
+      rateLimitedService.reviewLearnPracticeSnapshot({
+        cwd: "/tmp",
+        lessonTitle: "Frame",
+        recordAsCheck: false,
+        inlineImage: { bytes: tinyPng, mimeType: "image/png" },
+        modelSelection: { instanceId: chosenId, model: "vision-model" },
+      }),
+    );
+    expect(rateLimitError.reason).toBe("rate_limited");
+    expect(rateLimitError.detail).toContain("rate-limited");
+
+    // 3. Neither does a question on a private card, which holds the learner's own words.
+    yield* Effect.flip(
+      rateLimitedService.answerLearnMarginQuestion({
+        cwd: "/tmp",
+        lessonTitle: "Frame",
+        passage: "A frame holds layers.",
+        surrounding: "A frame holds layers.",
+        priorTurns: [],
+        question: "Why?",
+        allowCrossProviderFallback: false,
+        modelSelection: { instanceId: chosenId, model: "vision-model" },
+      }),
+    );
+    expect(chosenCalls).toEqual([]);
+    expect(otherCalls).toEqual([]);
+  }),
 );

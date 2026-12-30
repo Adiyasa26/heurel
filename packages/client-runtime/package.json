@@ -119,6 +119,7 @@
     "./app-store": "./src/appStore.ts",
     "./github-star-prompt": "./src/githubStarPrompt.ts",
     "./environment": "./src/environment/index.ts",
+    "./learn-margin-layout": "./src/learnMarginLayout.ts",
     "./learn-selection": "./src/learnSelection.ts",
     "./learn-topic-text": "./src/learnTopicText.ts",
     "./web-page-reader": "./src/webPageReader.ts",

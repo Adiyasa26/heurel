@@ -201,6 +201,28 @@ export interface LearnPracticeSnapshotReviewResult {
   readonly verdict?: LearnPracticeSnapshotVerdict | undefined;
 }
 
+export interface LearnMarginAnswerInput {
+  readonly cwd: string;
+  readonly lessonTitle: string;
+  readonly headingPath?: string | undefined;
+  readonly passage: string;
+  /** The passage with the paragraph before and after it. */
+  readonly surrounding: string;
+  /** Earlier questions in this thread, oldest first. */
+  readonly priorTurns: ReadonlyArray<{ readonly question: string; readonly answer: string }>;
+  /** Private learner profile block (`<learner_profile>`), omitted when empty or off. */
+  readonly learnerProfile?: string | undefined;
+  readonly question: string;
+  /** False keeps the question from every provider but the selected one. */
+  readonly allowCrossProviderFallback: boolean;
+  readonly modelSelection: ModelSelection;
+  readonly responseTimeout?: `${number} ${Duration.Unit}` | undefined;
+}
+
+export interface LearnMarginAnswerResult {
+  readonly answer: string;
+}
+
 export interface ProviderTextGeneration {
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
@@ -241,4 +263,8 @@ export interface ProviderTextGeneration {
   readonly reviewLearnPracticeSnapshot: (
     input: LearnPracticeSnapshotReviewInput,
   ) => Effect.Effect<LearnPracticeSnapshotReviewResult, TextGenerationError>;
+
+  readonly answerLearnMarginQuestion: (
+    input: LearnMarginAnswerInput,
+  ) => Effect.Effect<LearnMarginAnswerResult, TextGenerationError>;
 }

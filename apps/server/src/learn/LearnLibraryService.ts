@@ -45,6 +45,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { classifyLearnCourseFolder, removeLearnCourseStorage } from "./learnCourseCleanup.ts";
 import { makeLearnCourseFiles } from "./learnCourseFiles.ts";
+import { makeLearnPrivateNotes } from "./learnPrivateNotes.ts";
 import {
   findLearnCourseProjectId,
   hasLiveRunOnThreads,
@@ -449,6 +450,7 @@ const make = Effect.gen(function* () {
   const providers = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const history = yield* LearnGitHistory.LearnGitHistory;
   const files = yield* makeLearnCourseFiles;
+  const privateNotes = yield* makeLearnPrivateNotes;
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -855,6 +857,7 @@ const make = Effect.gen(function* () {
       const at = yield* nowIso;
       // First, so a crash after the folder has its new identity never leaves it without its files.
       yield* materials.copyToCourse({ from: row.courseUid, to: courseUid });
+      yield* privateNotes.copy({ from: row.courseUid, to: courseUid, courseId });
       yield* learn.separateCourse({
         workspaceRoot: workspace.root,
         courseUid,
@@ -1077,6 +1080,7 @@ const make = Effect.gen(function* () {
           Effect.gen(function* () {
             const finalChecked = yield* inspect;
             const { entry, allDrafts, resolvedProjectId } = finalChecked;
+            let holdsOtherCourse = false;
             yield* removeLearnCourseStorage({
               courseUid: entry.courseUid,
               workspaceRoot: entry.workspaceRoot,
@@ -1090,7 +1094,10 @@ const make = Effect.gen(function* () {
                 if (inFolder === "unreadable") {
                   return yield* new LearnResultsIssueError({ issue: "results-missing" });
                 }
-                if (inFolder === "other-course") return "other-course";
+                if (inFolder === "other-course") {
+                  holdsOtherCourse = true;
+                  return "other-course";
+                }
                 yield* learn.keepResults({ workspaceRoot: entry.workspaceRoot });
                 return "remove";
               }),
@@ -1108,6 +1115,17 @@ const make = Effect.gen(function* () {
               Effect.provideService(ProjectService.ProjectService, projects),
               Effect.provideService(LearnRegistryRepository, registry),
             );
+            // Also when the folder was already gone. With another course there, this one lives elsewhere.
+            if (!holdsOtherCourse) {
+              yield* privateNotes.remove(entry.courseUid).pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning("learn course delete could not remove private notes", {
+                    courseUid: entry.courseUid,
+                    cause,
+                  }),
+                ),
+              );
+            }
             return { entry, allDrafts };
           }),
         );
