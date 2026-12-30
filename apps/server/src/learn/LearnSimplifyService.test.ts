@@ -4,7 +4,9 @@ import { describe, expect, it } from "@effect/vitest";
 import { type LearnSelectionAnchor, LearnSlug } from "@heurel/contracts/learn";
 import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import * as TextGenerationOperations from "@heurel/provider-core/server/textGenerationOperations";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -56,11 +58,13 @@ const setup = Effect.gen(function* () {
   const prompts: Array<string> = [];
   /** What the model makes of the passage it is given, in turn. The last one is used again. */
   const replies: Array<(passage: string) => string> = [];
+  /** Runs while the model writes, before its answer. */
+  const pause = { wait: Effect.void as Effect.Effect<void> };
   const answers = TextGenerationOperations.fromRunner("Test", (request) => {
     prompts.push(request.prompt);
     const passage = /<passage>\n([\s\S]*)\n<\/passage>/.exec(request.prompt)![1]!;
     const reply = replies.length > 1 ? replies.shift()! : replies[0]!;
-    return TextGenerationOperations.decodeJsonReply(
+    const decoded = TextGenerationOperations.decodeJsonReply(
       request,
       "Test",
       JSON.stringify({
@@ -71,6 +75,7 @@ const setup = Effect.gen(function* () {
         ],
       }),
     );
+    return Effect.andThen(pause.wait, decoded);
   });
   const layer = LearnSimplifyService.layer.pipe(
     Layer.provideMerge(Layer.mergeAll(LearnService.layer, LearnProfileService.layer)),
@@ -83,7 +88,7 @@ const setup = Effect.gen(function* () {
     ),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
-  return { layer, prompts, replies, workspaceRoot, write };
+  return { layer, pause, prompts, replies, workspaceRoot, write };
 });
 
 const token = (passage: string) => /\[\[HEUREL_KEEP_[^\]]*\]\]/.exec(passage)![0];
@@ -161,6 +166,72 @@ describe("LearnSimplifyService", () => {
         yield* ask(PASSAGE, "paragraph");
         expect(yield* problemOf(ask(`${PASSAGE}\n\n${CODE}`, "section"))).toBe("simplify-overlap");
         expect(prompts).toHaveLength(1);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("stores nothing for a part that changed or went while the model wrote", () =>
+    Effect.gen(function* () {
+      const { layer, pause, replies, workspaceRoot, write } = yield* setup;
+      yield* Effect.gen(function* () {
+        const simplify = yield* LearnSimplifyService.LearnSimplifyService;
+        const input = {
+          workspaceRoot,
+          nodeSlug: LEAD,
+          scope: "paragraph",
+          anchor: anchorFor(PASSAGE),
+          modelSelection: MODEL_SELECTION,
+        } as const;
+        /** Makes a request, and does something else before the model answers it. */
+        const during = Effect.fnUntraced(function* <A, E, R>(
+          request: typeof input & { readonly regenerate?: boolean },
+          meanwhile: Effect.Effect<A, E, R>,
+        ) {
+          const asked = yield* Deferred.make<void>();
+          const answer = yield* Deferred.make<void>();
+          pause.wait = Effect.andThen(Deferred.succeed(asked, undefined), Deferred.await(answer));
+          const running = yield* Effect.forkChild(simplify.simplifyPassage(request));
+          yield* Deferred.await(asked);
+          pause.wait = Effect.void;
+          yield* meanwhile;
+          yield* Deferred.succeed(answer, undefined);
+          return Fiber.join(running);
+        });
+        const file = `course/nodes/${LEAD}/material.md`;
+        replies.push(good);
+        const gone = yield* during(input, write(file, MATERIAL.replace(PASSAGE, "New text.")));
+        expect(yield* problemOf(gone)).toBe("anchor-unresolved");
+        yield* write(file, MATERIAL);
+        expect(yield* simplify.listSimplifications(input)).toEqual([]);
+
+        let section = "";
+        const overlapping = yield* during(
+          input,
+          Effect.gen(function* () {
+            replies.splice(0, 1, (passage) => passage);
+            const anchor = anchorFor(`${PASSAGE}\n\n${CODE}`);
+            section = (yield* simplify.simplifyPassage({ ...input, scope: "section", anchor })).id;
+            replies.splice(0, 1, good);
+          }),
+        );
+        expect(yield* problemOf(overlapping)).toBe("simplify-overlap");
+        yield* simplify.deleteSimplification({ workspaceRoot, simplificationId: section });
+
+        const { id: simplificationId } = yield* simplify.simplifyPassage(input);
+        const again = { ...input, regenerate: true };
+        const hidden = yield* during(
+          again,
+          simplify.setSimplificationActive({ workspaceRoot, simplificationId, active: false }),
+        );
+        expect(yield* hidden).toMatchObject({ id: simplificationId, active: false });
+        const removed = yield* during(
+          again,
+          simplify.deleteSimplification({ workspaceRoot, simplificationId }),
+        );
+        expect(toLearnRpcError(yield* Effect.flip(removed)).message).toBe(
+          "This simpler version is gone. Reopen the lesson.",
+        );
+        expect(yield* simplify.listSimplifications(input)).toEqual([]);
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

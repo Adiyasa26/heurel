@@ -99,7 +99,12 @@ const rows = await Effect.runPromise(
       const row = { case: fixture.id, sample: at + 1, text: "" };
       if (cost >= maxCost) return { ...row, problems: ["not run: cost limit"] };
       const nonce = (0x1a2b3c00 + at).toString(16);
-      const source = prepareLearnSimplifySource(fixture.passage, fixture.scope, nonce)!;
+      const source = prepareLearnSimplifySource(
+        fixture.passage,
+        fixture.scope,
+        nonce,
+        fixture.passage,
+      )!;
       const reply = yield* generation
         .simplifyLearnPassage({
           cwd,

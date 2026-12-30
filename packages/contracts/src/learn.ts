@@ -3155,6 +3155,8 @@ const LearnNoteFields = {
 export const LearnSimplifiedQuote = Schema.Struct({
   simplificationId: LearnSimplificationId,
   text: TrimmedNonEmptyString.check(Schema.isMaxLength(4_000)),
+  /** Where `text` was in the simplified text, which can hold the same words more than once. */
+  start: NonNegativeInt,
 });
 export type LearnSimplifiedQuote = typeof LearnSimplifiedQuote.Type;
 

@@ -18,6 +18,7 @@ import type {
   LearnMaterialProblem,
   LearnNodeDocument,
   LearnPatchRecord,
+  LearnSimplification,
   LearnTreeSnapshot,
 } from "@heurel/contracts/learn";
 import { isMacPlatform } from "@heurel/shared/keybindings";
@@ -79,6 +80,7 @@ const rpc = vi.hoisted(() => ({
   client: null as LearnStudioRpcClient | null,
   canRefresh: true,
   canConnectedCourses: false,
+  canSimplify: false,
   canChangeMaterial: undefined as boolean | undefined,
   canUpdateConnectedCourse: undefined as boolean | undefined,
   libraryCourses: null as ReadonlyArray<LearnLibraryCourse> | null,
@@ -203,7 +205,10 @@ vi.mock(import("../../state/entities"), async (original) => {
     },
     useServerConfigs: () => {
       const configs = actual.useServerConfigs();
-      return rpc.materials || rpc.chapterWriterSupported || rpc.canConnectedCourses
+      return rpc.materials ||
+        rpc.chapterWriterSupported ||
+        rpc.canConnectedCourses ||
+        rpc.canSimplify
         ? (new Map([
             [
               ENVIRONMENT,
@@ -216,6 +221,7 @@ vi.mock(import("../../state/entities"), async (original) => {
                     learnPageRefresh: rpc.canRefresh,
                     learnChapterWriter: rpc.chapterWriterSupported,
                     learnConnectedCourses: rpc.canConnectedCourses,
+                    learnSimplify: rpc.canSimplify,
                   },
                 },
               },
@@ -719,6 +725,7 @@ async function reset(tree = makeTree(), node: LearnNodeDocument = NODE) {
   forgetLearnMapCameras();
   forgetLearnConnectedSession();
   rpc.canConnectedCourses = false;
+  rpc.canSimplify = false;
   rpc.canChangeMaterial = undefined;
   rpc.canUpdateConnectedCourse = undefined;
   rpc.libraryCourses = null;
@@ -2673,6 +2680,57 @@ describe("LearnWorkspaceView", () => {
     await userEvent.click(toggle);
     await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
     await expect.element(reader.getByText("Apply scale first")).not.toBeInTheDocument();
+  });
+
+  it("switches a simplified part, and takes the switch back when it is not saved", async () => {
+    const first = "Utilise the interval preceding replenishment.";
+    const second = "Then anticipate the subsequent delivery.";
+    const original = `${first}\n\n${second}`;
+    const material = `# Bevel\n\n${original}\n\nCount the boxes.\n`;
+    const start = material.indexOf(original);
+    const record: LearnSimplification = {
+      id: "simplified-1",
+      courseId: NODE.courseId,
+      nodeSlug: NODE.slug,
+      scope: "section",
+      anchor: { text: original, start, end: start + original.length, prefix: "", suffix: "" },
+      simplifiedMarkdown: "Wait for the new boxes.",
+      hardTerms: [],
+      active: true,
+      createdAt: "2026-12-30T00:00:00.000Z",
+    };
+    const client = await reset(makeTree("guided"), {
+      ...NODE,
+      zoomContent: { ...NODE.zoomContent, material },
+    });
+    rpc.canSimplify = true;
+    const save = vi.fn<LearnStudioRpcClient["setSimplificationActive"]>();
+    rpc.client = {
+      ...client,
+      listSimplifications: async () => ({ ok: true, data: [record] }),
+      setSimplificationActive: save,
+    };
+    useLearnStudioStore.getState().setLessonOpen(true);
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} />);
+    const reader = page.getByTestId("learn-lesson-reader");
+    await expect.element(reader.getByText("Wait for the new boxes.")).toBeVisible();
+    await expect.element(reader.getByText(first)).not.toBeInTheDocument();
+
+    save.mockResolvedValue({ ok: true, data: { ...record, active: false } });
+    const showOriginal = reader.getByRole("button", { name: "Show original" });
+    (showOriginal.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(reader.getByText(second)).toBeVisible();
+    const showSimpler = reader.getByRole("button", { name: "Show simpler" });
+    // The original has one paragraph more, so this is another button in another place.
+    await expect.element(showSimpler).toHaveFocus();
+
+    save.mockResolvedValue({ ok: false, code: "unavailable", message: "Not saved." });
+    await userEvent.click(showSimpler);
+    await expect.element(reader.getByRole("alert")).toHaveTextContent("Not saved.");
+    await expect.element(reader.getByText(first)).toBeVisible();
+    expect(save.mock.calls.map(([{ active }]) => active)).toEqual([false, true]);
   });
 
   it("keeps the Quick reference collapsed after the article body at Standard depth", async () => {

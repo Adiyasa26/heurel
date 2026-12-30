@@ -29,13 +29,27 @@ describe("buildLearnShownLesson", () => {
 
     const note = toLearnSourceAnchor(simple, anchorIn(simple.shown, "the wait"));
     expect(note.anchor.text).toBe(ORIGINAL);
-    expect(note.simplified).toEqual({ simplificationId: "simplified-1", text: "the wait" });
+    expect(note.simplified).toEqual({
+      simplificationId: "simplified-1",
+      text: "the wait",
+      start: SIMPLE.indexOf("the wait"),
+    });
     expect(toLearnShownAnchor(simple, note)?.text).toBe("the wait");
     expect(toLearnShownAnchor(original, note)?.text).toBe(ORIGINAL);
     const rewritten = { ...part(true), simplified: { markdown: "Lead: `lead`.", hardTerms: [] } };
     expect(toLearnShownAnchor(buildLearnShownLesson(MATERIAL, [rewritten]), note)?.text).toBe(
       "Lead: `lead`.",
     );
+  });
+
+  it("finds the words that were selected when the simplified text repeats them", () => {
+    const markdown = "The box is full. Then the box is moved.";
+    const lesson = buildLearnShownLesson(MATERIAL, [
+      { ...part(true), simplified: { markdown, hardTerms: [] } },
+    ]);
+    const start = lesson.shown.lastIndexOf("box");
+    const anchor = { text: "box", start, end: start + 3, prefix: "", suffix: "" };
+    expect(toLearnShownAnchor(lesson, toLearnSourceAnchor(lesson, anchor))?.start).toBe(start);
   });
 
   it("moves passages around a simplified part both ways", () => {

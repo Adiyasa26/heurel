@@ -7,6 +7,7 @@ import type { LearnSelectionAnchor, LearnSimplifyScope } from "@heurel/contracts
 import { T, useGT } from "gt-react";
 import { FeatherIcon, RefreshCwIcon, Trash2Icon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { flushSync } from "react-dom";
 
 import type { ChatMarkdownContextReference } from "~/components/ChatMarkdown";
 import { Button } from "~/components/ui/button";
@@ -52,6 +53,8 @@ function LearnSimplifiedControl({
   const gt = useGT();
   const record = simplifier.records.get(id);
   const job = simplifier.jobs.get(id);
+  // The new text would undo a switch or a removal made while it is written.
+  const isRunning = job !== undefined && job.problem === undefined;
   const { canSimplify, canSwitch } = simplifier;
   return (
     <span
@@ -89,57 +92,64 @@ function LearnSimplifiedControl({
           <T>Making this simpler…</T>
         </span>
       ) : null}
-      {record === undefined ? null : record.active ? (
+      {record?.active ? (
         <>
           <FeatherIcon aria-hidden="true" className="size-3" />
           <T>Simplified</T>
-          <Button
-            type="button"
-            size="micro"
-            variant="ghost"
-            disabled={!canSwitch}
-            onClick={() => simplifier.setActive(id, false)}
-          >
+        </>
+      ) : null}
+      {record === undefined ? null : (
+        <Button
+          type="button"
+          size="micro"
+          variant="ghost"
+          data-learn-simplified-switch={id}
+          disabled={!canSwitch || isRunning}
+          onClick={(event) => {
+            const { ownerDocument } = event.currentTarget;
+            flushSync(() => simplifier.setActive(id, !record.active));
+            // The two texts can have a different number of blocks, and then this is a new button.
+            if (ownerDocument.activeElement !== ownerDocument.body) return;
+            ownerDocument
+              .querySelector<HTMLElement>(`[data-learn-simplified-switch="${CSS.escape(id)}"]`)
+              ?.focus();
+          }}
+        >
+          {record.active ? (
             <T>Show original</T>
-          </Button>
-          {canSimplify && job === undefined ? (
-            <Button
-              type="button"
-              size="icon-micro"
-              variant="ghost"
-              aria-label={gt`Simplify again`}
-              title={gt`Simplify again`}
-              onClick={() => simplifier.retry(id)}
-            >
-              <RefreshCwIcon aria-hidden="true" />
-            </Button>
-          ) : null}
-        </>
-      ) : (
-        <>
-          <Button
-            type="button"
-            size="micro"
-            variant="ghost"
-            disabled={!canSwitch}
-            onClick={() => simplifier.setActive(id, true)}
-          >
-            <FeatherIcon aria-hidden="true" />
-            <T>Show simpler</T>
-          </Button>
-          <Button
-            type="button"
-            size="icon-micro"
-            variant="ghost"
-            disabled={!canSwitch}
-            aria-label={gt`Remove the simpler text`}
-            title={gt`Remove the simpler text`}
-            onClick={() => simplifier.remove(id)}
-          >
-            <Trash2Icon aria-hidden="true" />
-          </Button>
-        </>
+          ) : (
+            <>
+              <FeatherIcon aria-hidden="true" />
+              <T>Show simpler</T>
+            </>
+          )}
+        </Button>
       )}
+      {record?.active && canSimplify && job === undefined ? (
+        <Button
+          type="button"
+          size="icon-micro"
+          variant="ghost"
+          aria-label={gt`Simplify again`}
+          title={gt`Simplify again`}
+          onClick={() => simplifier.retry(id)}
+        >
+          <RefreshCwIcon aria-hidden="true" />
+        </Button>
+      ) : null}
+      {record?.active === false ? (
+        <Button
+          type="button"
+          size="icon-micro"
+          variant="ghost"
+          disabled={!canSwitch || isRunning}
+          aria-label={gt`Remove the simpler text`}
+          title={gt`Remove the simpler text`}
+          onClick={() => simplifier.remove(id)}
+        >
+          <Trash2Icon aria-hidden="true" />
+        </Button>
+      ) : null}
     </span>
   );
 }

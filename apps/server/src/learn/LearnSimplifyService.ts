@@ -196,6 +196,9 @@ const make = Effect.gen(function* () {
         nodeSlug: lesson.slug,
       });
     }
+    if (same === undefined && input.regenerate === true) {
+      return yield* new LearnInvalidRequestError({ reason: "simplification-unknown" });
+    }
     if (same !== undefined && input.regenerate !== true) {
       return same.active
         ? same
@@ -206,7 +209,7 @@ const make = Effect.gen(function* () {
     do {
       nonce = (yield* random.uuidV4()).slice(0, 8);
     } while (passage.includes(nonce));
-    const source = prepareLearnSimplifySource(passage, input.scope, nonce);
+    const source = prepareLearnSimplifySource(passage, input.scope, nonce, lesson.material);
     if (source === null) {
       return yield* new LearnInvalidRequestError({
         reason: "simplify-nothing-to-rewrite",
@@ -228,16 +231,19 @@ const make = Effect.gen(function* () {
     return yield* locked(
       Effect.gen(function* () {
         // The lesson and its other simplifications can have changed while the model answered.
-        const { course, lesson, same, stored } = yield* locate();
+        const { course, lesson, same: current, stored } = yield* locate();
+        if (same !== undefined && current === undefined) {
+          return yield* new LearnInvalidRequestError({ reason: "simplification-unknown" });
+        }
         return yield* store(course, stored, {
-          id: same?.id ?? `simplified-${yield* random.uuidV4()}`,
+          id: current?.id ?? `simplified-${yield* random.uuidV4()}`,
           courseId: course.courseId,
           nodeSlug: lesson.slug,
           ...(lesson.lessonId === undefined ? {} : { lessonId: lesson.lessonId }),
           scope: input.scope,
           anchor: input.anchor,
           ...rewritten,
-          active: true,
+          active: current?.active ?? true,
           createdAt: DateTime.formatIso(yield* DateTime.now),
         });
       }),

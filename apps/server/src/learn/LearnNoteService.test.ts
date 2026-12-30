@@ -181,6 +181,10 @@ describe("LearnNoteService", () => {
           modelSelection: MODEL_SELECTION,
         };
         expect(yield* problemOf(notes.askMarginQuestion(secret))).toBe("likely-secret");
+        const simplified = { simplificationId: "simplified-1", text: FAKE_KEY, start: 0 };
+        expect(
+          yield* problemOf(notes.askMarginQuestion({ ...secret, question: "Why?", simplified })),
+        ).toBe("likely-secret");
         expect(
           yield* problemOf(
             notes.askMarginQuestion({ ...secret, nodeSlug: LOCKED, question: "Why?" }),

@@ -96,6 +96,7 @@ export function buildLearnShownLesson(
                 written,
               ),
             linkTo(LEARN_SIMPLIFIED_PARAGRAPH_KIND, part.id, "."),
+            material,
           )) +
       (endsInLearnProse(text) ? " " : "\n\n") +
       linkTo(LEARN_SIMPLIFIED_CONTROL_KIND, part.id, ".");
@@ -157,9 +158,12 @@ export function toLearnSourceAnchor(
     ...(headingPath === undefined ? {} : { headingPath }),
   };
   const text = anchor.text.trim().slice(0, MAX_QUOTE).trim();
-  return simplifiedPart === undefined || text === ""
-    ? { anchor: moved }
-    : { anchor: moved, simplified: { simplificationId: simplifiedPart.part.id, text } };
+  if (simplifiedPart === undefined || text === "") return { anchor: moved };
+  const start = anchor.start + anchor.text.indexOf(text) - simplifiedPart.shown.start;
+  return {
+    anchor: moved,
+    simplified: { simplificationId: simplifiedPart.part.id, text, start: Math.max(0, start) },
+  };
 }
 
 /** Where the page shows a passage of the lesson. Null when the lesson no longer has it. */
@@ -174,13 +178,23 @@ export function toLearnShownAnchor(
   if (source === null) return null;
   const range = moveRange(lesson.parts, source, "source");
   const { simplified } = note;
-  const isShown = lesson.parts.some(
+  const shownPart = lesson.parts.find(
     ({ part }) => part.id === simplified?.simplificationId && part.simplified !== undefined,
   );
-  if (simplified !== undefined && isShown) {
-    const at = lesson.shown.indexOf(simplified.text, range.start);
-    const end = at + simplified.text.length;
-    if (at !== -1 && end <= range.end) return anchorAt(lesson.shown, { start: at, end });
+  if (simplified !== undefined && shownPart !== undefined) {
+    const { text } = simplified;
+    const wanted = shownPart.shown.start + simplified.start;
+    let nearest = -1;
+    for (
+      let at = lesson.shown.indexOf(text, range.start);
+      at !== -1 && at + text.length <= range.end;
+      at = lesson.shown.indexOf(text, at + 1)
+    ) {
+      if (nearest === -1 || Math.abs(at - wanted) < Math.abs(nearest - wanted)) nearest = at;
+    }
+    if (nearest !== -1) {
+      return anchorAt(lesson.shown, { start: nearest, end: nearest + text.length });
+    }
   }
   return anchorAt(lesson.shown, range);
 }
@@ -202,6 +216,7 @@ export function findLearnSimplifyTarget(
       material.slice(snapped.start, snapped.end),
       snapped.scope,
       "00000000",
+      material,
     ) === null
   ) {
     return null;

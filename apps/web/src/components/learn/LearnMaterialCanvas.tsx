@@ -177,7 +177,14 @@ export function LearnMaterialCanvas({
       disposePending();
       disposeActive();
     };
-  }, [selectionEnabled, node.pendingProposals, node.activePatches, displayedMarkdown]);
+  }, [
+    selectionEnabled,
+    node.pendingProposals,
+    node.activePatches,
+    displayedMarkdown,
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- A switch of simplified text draws new nodes, which the ranges have to be found in again.
+    lesson.marked,
+  ]);
 
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- highlights the active inline composer anchor with CSS.highlights
   useEffect(() => {

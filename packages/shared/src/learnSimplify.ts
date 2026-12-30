@@ -4,6 +4,7 @@ import remarkMath from "remark-math";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
+import { isLearnBeatSeparator } from "./learnBeats.ts";
 import { mapLearnGlossaryRefs } from "./learnGlossaryRefs.ts";
 import type { LearnTextRange } from "./learnTree.ts";
 
@@ -27,6 +28,37 @@ const rangeOf = (node: Nodes): LearnTextRange => ({
 });
 
 const overlaps = (a: LearnTextRange, b: LearnTextRange) => a.start < b.end && b.start < a.end;
+
+/**
+ * What `[text][ref]` and `[^1]` in one part of a lesson point to. They stand mostly at the end of
+ * the lesson, and Markdown reads such a reference as plain words when it cannot find its target.
+ */
+function readDefinitions(lesson: string): string {
+  if (!lesson.includes("]:")) return "";
+  const labelsOf = (node: Nodes): ReadonlyArray<string> => {
+    if (node.type === "definition" || node.type === "footnoteDefinition") {
+      const { end, start } = rangeOf(node);
+      const label = /^\[(?:\\.|[^\]\\])*\]:/.exec(lesson.slice(start, end));
+      const inside = "children" in node ? node.children.flatMap(labelsOf) : [];
+      return label === null ? inside : [label[0], ...inside];
+    }
+    return "children" in node ? node.children.flatMap(labelsOf) : [];
+  };
+  return labelsOf(parser.parse(lesson))
+    .map((label) => `\n\n${label} x`)
+    .join("");
+}
+
+// Each part of the lesson on the page asks for the same ones.
+let lastRead = { lesson: "", definitions: "" };
+function definitionsIn(lesson: string): string {
+  if (lastRead.lesson !== lesson) lastRead = { lesson, definitions: readDefinitions(lesson) };
+  return lastRead.definitions;
+}
+
+/** The blocks of a part, read with the definitions of its lesson. */
+const blocksOf = (part: string, definitions: string): ReadonlyArray<RootContent> =>
+  parser.parse(part + definitions).children.filter((node) => rangeOf(node).start < part.length);
 
 /** A paragraph, or a list of nothing but paragraphs. Other blocks are kept as they are. */
 const isProse = (node: RootContent): boolean =>
@@ -90,14 +122,18 @@ export function snapLearnSimplifyPassage(
     end: end + within.start,
     scope,
   });
-  const blocks = parser.parse(text).children.filter((node) => overlaps(rangeOf(node), range));
+  const blocks = blocksOf(text, definitionsIn(material)).filter((node) =>
+    overlaps(rangeOf(node), range),
+  );
   const first = blocks[0];
   const last = blocks.at(-1);
   if (first === undefined || last === undefined) return null;
+  // A block that is not closed also takes the definitions behind the text.
+  const lastEnd = Math.min(rangeOf(last).end, text.length);
   const paragraphs = blocks.flatMap(paragraphsOf).filter((node) => overlaps(rangeOf(node), range));
   const paragraph = paragraphs[0];
   if (blocks.length > 1 || paragraphs.length !== 1 || paragraph === undefined) {
-    return blocks.some(isProse) ? placed(rangeOf(first).start, rangeOf(last).end, "section") : null;
+    return blocks.some(isProse) ? placed(rangeOf(first).start, lastEnd, "section") : null;
   }
 
   const { end, start } = rangeOf(paragraph);
@@ -140,20 +176,28 @@ export interface LearnSimplifySource {
     readonly written: string;
     readonly isBlock: boolean;
   }>;
+  readonly definitions: string;
 }
 
 const KEEP = "HEUREL_KEEP";
 
-/** Null when the passage has no words to rewrite. `nonce` may not occur in the passage. */
+const hasBeatSeparator = (text: string) => text.split(/\r?\n/).some(isLearnBeatSeparator);
+
+/**
+ * Null when the passage has no words to rewrite, or goes across beats. `nonce` may not occur in the
+ * passage.
+ */
 export function prepareLearnSimplifySource(
   passage: string,
   scope: LearnSimplifyScope,
   nonce: string,
+  lesson: string,
 ): LearnSimplifySource | null {
   // Inside a list or a quote the next lines of a paragraph carry marks that belong to the block.
   const source =
     scope === "section" ? passage : passage.replace(/[ \t]*\r?\n[ \t]*(?:>[ \t]?)*/g, " ");
-  const blocks = parser.parse(source).children;
+  const definitions = definitionsIn(lesson);
+  const blocks = blocksOf(source, definitions);
   if (scope !== "section" && (blocks.length !== 1 || blocks[0]?.type !== "paragraph")) return null;
 
   const blockRanges = blocks.filter((node) => !isProse(node)).map(rangeOf);
@@ -183,41 +227,47 @@ export function prepareLearnSimplifySource(
   });
   text += source.slice(at);
   const words = kept.reduce((rest, { token }) => rest.replace(token, ""), text);
-  return /\p{L}/u.test(words) ? { scope, text, kept } : null;
+  return /\p{L}/u.test(words) && !hasBeatSeparator(text)
+    ? { scope, text, kept, definitions }
+    : null;
 }
 
 const TOKEN = new RegExp(String.raw`\[\[${KEEP}_[^\]]*\]\]`, "g");
-const REWRITTEN = new Set([...PLAIN_INLINE, "root", "paragraph", "list", "listItem"]);
+const bracketsIn = (text: string) => text.split("[[").length - 1;
+const REWRITTEN = new Set([...PLAIN_INLINE, "paragraph", "list", "listItem"]);
 
 /**
  * Puts the kept parts back into the rewrite. Null when the rewrite lost, repeated, moved or
- * invented one, or added markup of its own, such as code or a link.
+ * invented one, or added markup of its own, such as code, a link or a new beat.
  */
 export function restoreLearnSimplified(
-  { kept, scope }: LearnSimplifySource,
+  { definitions, kept, scope, text: asked }: LearnSimplifySource,
   rewritten: string,
 ): string | null {
   const text = scope === "section" ? rewritten.trim() : rewritten.trim().replace(/\s*\n\s*/g, " ");
   const tokens: ReadonlyArray<string> = text.match(TOKEN) ?? [];
+  const words = text.replace(TOKEN, "");
   if (
     text === "" ||
     tokens.length !== kept.length ||
     new Set(tokens).size !== kept.length ||
     kept.some(({ token }) => !tokens.includes(token)) ||
-    text.replace(TOKEN, "").includes(KEEP) ||
-    text.replace(TOKEN, "").includes("[[")
+    words.includes(KEEP) ||
+    // Prose can hold brackets that are no reference, such as "[[1, 2], [3, 4]]".
+    bracketsIn(words) > bracketsIn(asked.replace(TOKEN, "")) ||
+    glossaryRefRanges(words).length > 0 ||
+    hasBeatSeparator(text)
   ) {
     return null;
   }
 
-  const root = parser.parse(text);
+  const blocks = blocksOf(text, definitions);
   const isRewritten = (node: Nodes): boolean =>
     REWRITTEN.has(node.type) && (!("children" in node) || node.children.every(isRewritten));
-  if (!isRewritten(root)) return null;
-  if (scope !== "section" && (root.children.length !== 1 || root.children[0]?.type !== "paragraph"))
-    return null;
+  if (!blocks.every(isRewritten)) return null;
+  if (scope !== "section" && (blocks.length !== 1 || blocks[0]?.type !== "paragraph")) return null;
   // Code, a table or a heading needs its own lines, and stays in the order of the lesson.
-  const ownLines = root.children.map((node) => {
+  const ownLines = blocks.map((node) => {
     const { end, start } = rangeOf(node);
     return text.slice(start, end).trim();
   });
@@ -248,10 +298,11 @@ export function markLearnSimplified(
   terms: ReadonlyArray<string>,
   wrapTerm: (written: string, term: string) => string,
   paragraphEnd: string,
+  lesson: string,
 ): string {
   const refs = glossaryRefRanges(markdown);
   const edits: Array<LearnTextRange & { readonly text: string }> = [];
-  for (const paragraph of parser.parse(markdown).children.flatMap(paragraphsOf)) {
+  for (const paragraph of blocksOf(markdown, definitionsIn(lesson)).flatMap(paragraphsOf)) {
     const pieces = plainTexts(paragraph.children);
     const { end } = rangeOf(paragraph);
     for (const term of terms) {

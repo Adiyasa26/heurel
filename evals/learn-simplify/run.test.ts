@@ -5,7 +5,12 @@ import { cases } from "./cases.ts";
 import { gradeSimplified } from "./grade.ts";
 
 const fixture = cases.find(({ id }) => id === "sentence-condition")!;
-const source = prepareLearnSimplifySource(fixture.passage, fixture.scope, "0a1b2c3d")!;
+const source = prepareLearnSimplifySource(
+  fixture.passage,
+  fixture.scope,
+  "0a1b2c3d",
+  fixture.passage,
+)!;
 const grade = (reply: string) => gradeSimplified(fixture, source, reply).problems;
 
 describe("gradeSimplified", () => {
@@ -25,7 +30,7 @@ describe("gradeSimplified", () => {
 
   it("has cases that the app would send to a model", () => {
     for (const { id, passage, scope } of cases) {
-      expect(prepareLearnSimplifySource(passage, scope, "0a1b2c3d"), id).not.toBeNull();
+      expect(prepareLearnSimplifySource(passage, scope, "0a1b2c3d", passage), id).not.toBeNull();
     }
   });
 });
