@@ -94,12 +94,13 @@ const CODE_LANGUAGE = /^[a-z\d+#._-]{1,30}$/i;
 /** Fences that Heurel runs or draws, or that can report a check as passed. */
 const ACTIVE_LANGUAGE = /learn|interactive|stage|mermaid/i;
 const EMBEDDED =
-  /!\[|<\s*(?:img|picture|source|iframe|object|embed|script|style|link|svg|video|audio|form|input|pre|code)\b/i;
+  /!\[|\[\[|<\s*(?:img|picture|source|iframe|object|embed|script|style|link|svg|video|audio|form|input|pre|code)\b/i;
 
 /**
  * Text and plain code only. An untrusted page must not bring anything that runs in a lesson, nor
  * a picture whose address tells its owner that the lesson was read. The lesson around the text
- * decides what is code, so these are refused in code examples too.
+ * decides what is code, so these are refused in code examples too. Glossary references (`[[term]]`)
+ * become their label before rendering, which could put a refused block back together.
  */
 function isPlainProse(markdown: string): boolean {
   for (const [, info] of markdown.matchAll(FENCE_INFO)) {
@@ -194,10 +195,10 @@ export function buildLearnSourcePatchesPrompt(
     "",
     "The ops:",
     '- "insert": adds markdown before or after the paragraph that holds quote.',
-    '- "rewrite": replaces exactly the text in quote with markdown. Use it only for a small passage that the source makes clearer or more complete.',
+    '- "rewrite": replaces the paragraph in quote with markdown. quote must be that one whole paragraph, up to 600 characters. Use it only when the source makes it clearer or more complete.',
     '- "attach": adds an example or a reference at the end of the lesson. Needs kind and title.',
     '- "split": adds a new optional side lesson below the lesson, for a topic too big for it. Needs title and slug (lowercase words joined with hyphens, not used by another lesson). markdown is the whole new lesson.',
-    "- quote: 20 to 300 characters copied character for character from the lesson's Text, and found only once in it.",
+    "- quote: 20 to 300 characters (for a rewrite, the whole paragraph) copied character for character from the lesson's Text, and found only once in it.",
     "",
     `- Name the source as "${input.sourceLabel}" when you refer to it.`,
     "- Write in the language of the lessons.",

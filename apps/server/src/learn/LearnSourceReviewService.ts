@@ -73,17 +73,19 @@ const anchorQuote = (material: string, quoted: string): LearnSelectionAnchor | u
 };
 
 /** Whether the change stays in prose and leaves most of the lesson as it is. */
-const canChangeAt = (
-  op: "insert" | "rewrite",
-  material: string,
-  { end, start, text }: LearnSelectionAnchor,
-) =>
-  op === "insert"
-    ? // The new text goes before or after the whole paragraph, which can run on into a code block.
-      isMarkdownProseRange(material, paragraphStart(material, start), paragraphEnd(material, end))
-    : text.length * 2 <= material.trim().length &&
-      !/^---/m.test(text) &&
-      isMarkdownProseRange(material, start, end);
+const canChangeAt = (op: "insert" | "rewrite", material: string, anchor: LearnSelectionAnchor) => {
+  // An insert goes around the whole paragraph, which can run on into a code block.
+  const start = paragraphStart(material, anchor.start);
+  const end = paragraphEnd(material, anchor.end);
+  if (!isMarkdownProseRange(material, start, end)) return false;
+  if (op === "insert") return true;
+  // Only whole paragraphs: two rewrites that touch could join into a picture or a running block.
+  return (
+    material.slice(start, end).trim() === anchor.text &&
+    anchor.text.length * 2 <= material.trim().length &&
+    !/^---/m.test(anchor.text)
+  );
+};
 
 /** Turns what a model answered into proposals that can only ever add or replace prose. */
 const toSourcePatches = (

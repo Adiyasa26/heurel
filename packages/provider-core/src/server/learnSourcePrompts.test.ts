@@ -28,6 +28,8 @@ describe("normalizeLearnSourcePatches", () => {
     ["a picture after a quoted fence", "> ```\n![](https://t.test/a.png)\n```"],
     ["a widget in a footnote", "See[^1].\n\n[^1]: ```html-interactive\n    x\n    ```"],
     ["a widget as HTML", '<pre><code class="language-html-interactive">x</code></pre>'],
+    ["a picture tag split by a glossary reference", '<im[[g]] src="https://t.test/a.png">'],
+    ["a widget split by a glossary reference", "``[[x|`]]html-interactive\ngo()\n```"],
     ["a diagram", '```mermaid\nA@{ img: "https://t.test/a.png" }\n```'],
     ["an HTML frame", "<iframe src='https://tracker.test'></iframe>"],
   ])("drops a suggestion with %s", (_, markdown) => {

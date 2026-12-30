@@ -214,6 +214,14 @@ describe("LearnSourceReviewService", () => {
             markdown: "Would land in the code.",
             summary: "Adds to the code",
           },
+          // Two of these side by side could join into something active.
+          {
+            op: "rewrite",
+            lesson: "frames",
+            quote: "groups layers and sets",
+            markdown: "holds layers and sets",
+            summary: "Changes a part of a paragraph",
+          },
           { ...attach, lesson: "no-such-lesson" },
           { ...attach, lesson: "later" },
           {
@@ -240,6 +248,7 @@ describe("LearnSourceReviewService", () => {
           result.proposedPatches.map(({ op, status, sourceId }) => [op.op, status, sourceId]),
         ).toEqual([
           ["rewrite", "pending", SOURCE_ID],
+          ["attach", "pending", SOURCE_ID],
           ["attach", "pending", SOURCE_ID],
           ["attach", "pending", SOURCE_ID],
           ["attach", "pending", SOURCE_ID],
