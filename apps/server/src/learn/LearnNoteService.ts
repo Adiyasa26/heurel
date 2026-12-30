@@ -175,25 +175,27 @@ const make = Effect.gen(function* () {
     notes: ReadonlyArray<LearnNoteRecord>,
   ) => overlay.writeMarginNotes(course.workspace, course.courseId, notes);
 
+  /** Fails when a leftover copy cannot be cleaned up, so no change can bring that copy back. */
   const read = Effect.fnUntraced(function* (course: LearnService.LearnNoteCourse) {
+    const { cleanUp, settled } = yield* readSettled(course);
+    yield* cleanUp;
+    return settled;
+  });
+
+  const readSettled = Effect.fnUntraced(function* (course: LearnService.LearnNoteCourse) {
     const { courseUid } = course;
     const stored: StoredNotes = {
       shared: yield* overlay.readMarginNotes(course.workspace, course.courseId),
       own: courseUid === undefined ? [] : yield* privateNotes.read(courseUid),
     };
     const settled = settle(stored);
-    yield* Effect.gen(function* () {
+    const cleanUp = Effect.gen(function* () {
       if (settled.shared.length < stored.shared.length) yield* writeShared(course, settled.shared);
       if (courseUid !== undefined && settled.own.length < stored.own.length) {
         yield* privateNotes.write(courseUid, settled.own);
       }
-    }).pipe(
-      // The next read tries again. Until then the notes are at least shown as they should be.
-      Effect.catch((cause) =>
-        Effect.logWarning("Could not finish moving a Learn note.", { cause }),
-      ),
-    );
-    return settled;
+    });
+    return { cleanUp, settled };
   });
 
   const requireNote = Effect.fnUntraced(function* (
@@ -292,7 +294,14 @@ const make = Effect.gen(function* () {
     const { course, own, shared } = yield* locked(
       Effect.gen(function* () {
         const course = yield* learn.readNoteCourse(input);
-        return { course, ...(yield* read(course)) };
+        const { cleanUp, settled } = yield* readSettled(course);
+        // The next read tries again. Until then the notes are at least shown as they should be.
+        yield* cleanUp.pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not finish moving a Learn note.", { cause }),
+          ),
+        );
+        return { course, ...settled };
       }),
     );
     return [...shared, ...own]
@@ -326,6 +335,9 @@ const make = Effect.gen(function* () {
       if (note.kind !== "margin-qa") return yield* new LearnNoteNotFoundError({ noteId: id });
       if (note.turns.length >= LEARN_MARGIN_MAX_TURNS) {
         return yield* new LearnInvalidRequestError({ reason: "note-full" });
+      }
+      if (input.isPrivate !== undefined && input.isPrivate !== note.isPrivate) {
+        return yield* new LearnInvalidRequestError({ reason: "note-changed" });
       }
       return note;
     });
@@ -366,7 +378,7 @@ const make = Effect.gen(function* () {
     return yield* changing(
       input,
       Effect.fnUntraced(function* (course, stored) {
-        // The learner can have deleted the thread or made it private while the model answered.
+        // The learner can have deleted the thread or changed who reads it while the model answered.
         const current =
           noteId === undefined ? undefined : yield* findThread(course, stored, noteId);
         const note: LearnMarginQaNote =
@@ -432,11 +444,12 @@ const make = Effect.gen(function* () {
   const updateNote: LearnNoteService["Service"]["updateNote"] = Effect.fn(
     "LearnNoteService.updateNote",
   )(function* (input) {
-    return yield* change(input, (note) =>
-      note.kind === "note"
+    return yield* change(input, (note) => {
+      if (note.kind !== "note") return Effect.fail(new LearnNoteNotFoundError({ noteId: note.id }));
+      return note.isPrivate === input.isPrivate
         ? Effect.succeed({ ...note, body: input.body })
-        : Effect.fail(new LearnNoteNotFoundError({ noteId: note.id })),
-    );
+        : Effect.fail(new LearnInvalidRequestError({ reason: "note-changed" }));
+    });
   });
 
   const setNotePrivacy: LearnNoteService["Service"]["setNotePrivacy"] = Effect.fn(

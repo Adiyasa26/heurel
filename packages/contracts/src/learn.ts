@@ -3148,6 +3148,7 @@ export const LearnAskMarginQuestionInput = Schema.Struct({
   noteId: Schema.optional(LearnNoteId),
   anchor: LearnSelectionAnchor,
   question: TrimmedNonEmptyString.check(Schema.isMaxLength(LEARN_MARGIN_QUESTION_MAX_CHARS)),
+  /** What the learner saw. A thread that has another privacy by now refuses the question. */
   isPrivate: Schema.optional(Schema.Boolean),
   modelSelection: ModelSelection,
 });
@@ -3166,6 +3167,8 @@ export type LearnCreateNoteInput = typeof LearnCreateNoteInput.Type;
 export const LearnUpdateNoteInput = Schema.Struct({
   ...LearnNoteRefFields,
   body: TrimmedNonEmptyString.check(Schema.isMaxLength(LEARN_NOTE_MAX_CHARS)),
+  /** What the learner saw. A note that has another privacy by now refuses the text. */
+  isPrivate: Schema.Boolean,
 });
 export type LearnUpdateNoteInput = typeof LearnUpdateNoteInput.Type;
 
@@ -3263,6 +3266,7 @@ export const LearnRequestProblem = Schema.Literals([
   "node-locked",
   "anchor-unresolved",
   "note-full",
+  "note-changed",
 ]);
 export type LearnRequestProblem = typeof LearnRequestProblem.Type;
 

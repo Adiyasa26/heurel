@@ -247,6 +247,25 @@ describe("LearnNoteService", () => {
             ),
           ).toBe("note-full");
           expect(asked).toHaveLength(6);
+
+          // Another window made the card shared, and this one still shows it as private.
+          const stale = yield* notes.askMarginQuestion({
+            ...input,
+            question: "One",
+            isPrivate: true,
+          });
+          yield* notes.setNotePrivacy({ workspaceRoot, noteId: stale.id, isPrivate: false });
+          expect(
+            yield* problemOf(
+              notes.askMarginQuestion({
+                ...input,
+                question: "Mine",
+                noteId: stale.id,
+                isPrivate: true,
+              }),
+            ),
+          ).toBe("note-changed");
+          expect(asked).toHaveLength(7);
         }).pipe(Effect.provide(layer));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

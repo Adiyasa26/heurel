@@ -161,6 +161,7 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
       "likely-secret",
       "note-secret",
       "note-full",
+      "note-changed",
       "invalid-image",
       "image-too-large",
       "hands-on-prerequisite-required",
@@ -244,6 +245,8 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
         return "This looks like it contains a password, token, or API key, so it was not saved with the course. Remove it, or keep the note private.";
       case "note-full":
         return "This thread is full. Continue in the tutor chat.";
+      case "note-changed":
+        return "Someone changed who can read this card. Look at the card, then try again.";
       case "invalid-image":
         return "That screenshot is not a supported PNG, JPEG, or WebP image.";
       case "image-too-large":
@@ -716,6 +719,7 @@ const requestProblemOf = (error: LearnError): LearnRequestProblem | undefined =>
     case "node-locked":
     case "anchor-unresolved":
     case "note-full":
+    case "note-changed":
       return error.reason;
     default:
       return undefined;

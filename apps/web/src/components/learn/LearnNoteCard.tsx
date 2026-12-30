@@ -254,7 +254,7 @@ export function LearnNoteCard({
             modelLabel={undefined}
             onCancel={() => setEditing(false)}
             onSave={async (body) => {
-              const outcome = await notes.update(note.id, body);
+              const outcome = await notes.update(note, body);
               if (outcome === null) setEditing(false);
               return outcome;
             }}

@@ -1,5 +1,6 @@
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
+  LearnManualNote,
   LearnMarginQaNote,
   LearnNodeDocument,
   LearnNoteRecord,
@@ -58,7 +59,7 @@ export interface LearnNotes {
     readonly body: string;
     readonly isPrivate: boolean;
   }) => Promise<LearnNoteOutcome>;
-  readonly update: (noteId: string, body: string) => Promise<LearnNoteOutcome>;
+  readonly update: (note: LearnManualNote, body: string) => Promise<LearnNoteOutcome>;
   readonly setPrivate: (noteId: string, isPrivate: boolean) => Promise<LearnNoteOutcome>;
   readonly reattach: (noteId: string, anchor: LearnSelectionAnchor) => Promise<void>;
   readonly remove: (noteId: string) => Promise<LearnNoteOutcome>;
@@ -66,13 +67,6 @@ export interface LearnNotes {
 }
 
 const NO_NOTES: ReadonlyArray<LearnNoteRecord> = [];
-
-const problemOf = (
-  result: Extract<LearnCallResult<unknown>, { readonly ok: false }>,
-): LearnNoteProblem => ({
-  message: result.message,
-  likelySecret: result.requestProblem === "likely-secret",
-});
 
 /** Null while the lesson cannot have notes: locked, or on a server or connection without them. */
 export function useLearnNotes({
@@ -177,6 +171,16 @@ export function useLearnNotes({
         ? notes.map((other) => (other.id === note.id ? note : other))
         : [...notes, note],
     );
+  const problemOf = (
+    result: Extract<LearnCallResult<unknown>, { readonly ok: false }>,
+  ): LearnNoteProblem => {
+    // Another window changed the card, so this one shows an old copy.
+    if (result.requestProblem === "note-changed") setAttempt((current) => current + 1);
+    return {
+      message: result.message,
+      likelySecret: result.requestProblem === "likely-secret",
+    };
+  };
   const settle = (result: LearnCallResult<LearnNoteRecord>): LearnNoteOutcome => {
     if (!result.ok) return problemOf(result);
     put(result.data);
@@ -237,7 +241,8 @@ export function useLearnNotes({
       if (result.ok) setActiveId(result.data.id);
       return settle(result);
     },
-    update: async (noteId, body) => settle(await client.updateNote({ ...course, noteId, body })),
+    update: async ({ id, isPrivate }, body) =>
+      settle(await client.updateNote({ ...course, noteId: id, body, isPrivate })),
     setPrivate: async (noteId, isPrivate) =>
       settle(await client.setNotePrivacy({ ...course, noteId, isPrivate })),
     reattach: async (noteId, anchor) => {
