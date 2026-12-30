@@ -53,7 +53,7 @@ visualPrimitives:
     takeaway: About 100 times fewer, because each comparison halves the names that are left.
 ```
 
-`bars` items may add `denominator`. `points` items are `{ label, value }`, one per observation, with an optional `group` naming the series; put sample sizes in `sourceNote`. `paired` items are `{ id, label, before, after }`, with `beforeLabel` and `afterLabel` on the figure. Use your lesson's real numbers, or set `schematic: true`.
+`bars` items may add `denominator`. `points` items are `{ label, value }`, one per observation, with an optional `group` naming the series; put sample sizes in `sourceNote`. A figure holds at most 60 items across all groups, so plot summaries or a stated sample of larger data. `paired` items are `{ id, label, before, after }`, with `beforeLabel` and `afterLabel` on the figure. Use your lesson's real numbers, or set `schematic: true`.
 
 ## Template
 
