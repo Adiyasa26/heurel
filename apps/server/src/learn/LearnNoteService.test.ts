@@ -174,6 +174,7 @@ describe("LearnNoteService", () => {
       yield* Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
+        const learn = yield* LearnService.LearnService;
         const notes = yield* LearnNoteService.LearnNoteService;
         const overlayOf = (courseId: string) =>
           `.heurel-learn/overlay/${courseId}/margin-notes.json`;
@@ -192,11 +193,27 @@ describe("LearnNoteService", () => {
           JSON.stringify({ version: 1, notes: [first, onlyThere] }),
         );
 
-        yield* notes.listNotes({ workspaceRoot });
+        yield* write(overlayOf("broken-id"), "{");
 
+        const listed = yield* notes.listNotes({ workspaceRoot });
+        expect(listed).toEqual([expect.objectContaining({ id: first.id, isPrivate: true })]);
         const inFolder = yield* textIn(workspaceRoot);
         expect(inFolder).not.toContain(first.body);
         expect(inFolder).toContain(onlyThere.body);
+
+        // Nobody knows what the broken file holds, so only a note that has to leave the folder waits.
+        const second = yield* create("Fridays sell out");
+        yield* Effect.flip(
+          notes.setNotePrivacy({ workspaceRoot, noteId: second.id, isPrivate: true }),
+        );
+        yield* fs.remove(path.join(workspaceRoot, overlayOf("broken-id")));
+
+        // As a read that began before the course was separated and got its id from here.
+        const { workspace } = yield* learn.readNoteCourse({ workspaceRoot });
+        yield* learn.dropMarginNoteCopies(workspace, "older-id", [second]);
+        expect((yield* notes.listNotes({ workspaceRoot })).map(({ id }) => id)).toContain(
+          second.id,
+        );
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

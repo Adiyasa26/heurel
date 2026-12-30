@@ -50,6 +50,7 @@ import {
   type LearnNodeReadiness,
   type LearnNodeRole,
   type LearnNodeStatus,
+  type LearnNoteRecord,
   type LearnPatchOp,
   type LearnPatchRecord,
   type LearnPreflightInput,
@@ -292,6 +293,15 @@ export class LearnService extends Context.Service<
     readonly dropAnsweredJournalProposals: (
       workspace: LearnOverlayService.LearnWorkspace,
       courseId: string,
+    ) => Effect.Effect<void, LearnError>;
+    /**
+     * Removes what Separate left of these notes under an older course id. Does nothing when the
+     * course is not `courseId` any more, because then the newer id has the only good copy.
+     */
+    readonly dropMarginNoteCopies: (
+      workspace: LearnOverlayService.LearnWorkspace,
+      courseId: string,
+      notes: ReadonlyArray<LearnNoteRecord>,
     ) => Effect.Effect<void, LearnError>;
     /** Changes `journal.md` between the other writes to it. Returning the same list writes nothing. */
     readonly changeJournal: (
@@ -2832,6 +2842,14 @@ const make = Effect.gen(function* () {
     workspace,
     courseId,
   ) => locked(overlay.dropAnsweredJournalProposals(workspace, courseId));
+
+  const dropMarginNoteCopies: LearnService["Service"]["dropMarginNoteCopies"] = Effect.fn(
+    "LearnService.dropMarginNoteCopies",
+  )(function* (workspace, courseId, notes) {
+    const { found } = yield* readMap(workspace, undefined);
+    if (found.courseId !== courseId) return;
+    yield* overlay.dropMarginNoteCopies(workspace, courseId, notes);
+  }, locked);
 
   const proposePatch: LearnService["Service"]["proposePatch"] = Effect.fn(
     "LearnService.proposePatch",
@@ -5414,6 +5432,7 @@ const make = Effect.gen(function* () {
     readNoteCourse,
     changeJournal,
     dropAnsweredJournalProposals,
+    dropMarginNoteCopies,
     proposePatch,
     proposePatches,
     readLessonTexts,

@@ -287,10 +287,6 @@ const make = Effect.gen(function* () {
         yield* privateNotes.write(courseUid, settled.own);
       }
       if (settled.shared.length < stored.shared.length) yield* writeShared(course, settled.shared);
-      yield* overlay.dropMarginNoteCopies(course.workspace, course.courseId, [
-        ...settled.shared,
-        ...settled.own,
-      ]);
       if (leftovers.length === 0) return;
       if (wholeness.includes(false)) {
         return yield* new LearnInvalidRequestError({ reason: "journal-entry-not-whole" });
@@ -310,6 +306,12 @@ const make = Effect.gen(function* () {
     });
     return { cleanUp, settled };
   });
+
+  /** A note that becomes private or is deleted must not stay readable under an older course id. */
+  const dropCopies = (
+    { courseId, workspace }: LearnService.LearnNoteCourse,
+    notes: ReadonlyArray<LearnNoteRecord>,
+  ) => learn.dropMarginNoteCopies(workspace, courseId, notes);
 
   const requireNote = Effect.fnUntraced(function* (
     course: LearnService.LearnNoteCourse,
@@ -378,6 +380,9 @@ const make = Effect.gen(function* () {
     const entry = note.isPrivate ? stored.journal.find(({ id }) => id === note.id) : undefined;
     if (entry !== undefined)
       yield* learn.dropAnsweredJournalProposals(course.workspace, course.courseId);
+    if (note.isPrivate && stored.shared.some(({ id }) => id === note.id)) {
+      yield* dropCopies(course, [note]);
+    }
     yield* Effect.uninterruptible(
       Effect.gen(function* () {
         if (note.isPrivate && courseUid !== undefined) {
@@ -432,6 +437,7 @@ const make = Effect.gen(function* () {
         const { cleanUp, settled } = yield* readSettled(course);
         // The next read tries again. Until then the notes are at least shown as they should be.
         const isMoveUnfinished = yield* cleanUp.pipe(
+          Effect.andThen(dropCopies(course, [...settled.shared, ...settled.own])),
           Effect.as(false),
           Effect.catch((cause) =>
             Effect.logWarning("Could not finish moving a Learn note.", { cause }).pipe(
@@ -660,6 +666,7 @@ const make = Effect.gen(function* () {
       input,
       Effect.fnUntraced(function* (course, stored) {
         const note = yield* requireNote(course, stored, input.noteId);
+        if (isLessonNote(note)) yield* dropCopies(course, [note]);
         const without = (notes: ReadonlyArray<LearnNoteRecord>) =>
           notes.filter(({ id }) => id !== note.id);
         if (!note.isPrivate && note.kind === "journal") {

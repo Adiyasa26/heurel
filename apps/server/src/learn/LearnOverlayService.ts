@@ -323,7 +323,8 @@ export class LearnOverlayService extends Context.Service<
     ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
     /**
      * Removes the copies of `notes` that {@link copyCourseData} left under an older id. A note that
-     * only the older id has, or has with a later change, stays.
+     * only the older id has, or has with a later change, stays. A file that cannot be read fails
+     * this only after the others are done.
      */
     readonly dropMarginNoteCopies: (
       workspace: LearnWorkspace,
@@ -796,20 +797,24 @@ const make = Effect.gen(function* () {
     "LearnOverlayService.dropMarginNoteCopies",
   )(function* (workspace, currentId, notes) {
     const changedAt = new Map(notes.map(({ id, updatedAt }) => [id, updatedAt]));
-    for (const courseId of yield* listOverlayCourseIds(workspace)) {
-      if (courseId === currentId) continue;
-      const older = yield* readMarginNotes(workspace, courseId);
-      const kept = older.filter(({ id, updatedAt }) => updatedAt > (changedAt.get(id) ?? ""));
-      if (kept.length === older.length) continue;
+    const dropFrom = Effect.fnUntraced(function* (courseId: string) {
       const segments = marginNotesPath(courseId);
       const file = path.join(workspace.dataDir, ...segments);
+      const older = yield* readMarginNotes(workspace, courseId);
+      const kept = older.filter(({ id, updatedAt }) => updatedAt > (changedAt.get(id) ?? ""));
+      if (kept.length === older.length) return;
+      // A link here can lead to the current file.
+      if ((yield* realPathIfPresent(file)) !== file) return;
       if (kept.length === 0) {
-        yield* fileSystem.remove(file).pipe(Effect.mapError(toWriteError(file)));
-        continue;
+        yield* fileSystem.remove(file, { force: true }).pipe(Effect.mapError(toWriteError(file)));
+        return;
       }
       const text = yield* formatLearnNotes(kept).pipe(Effect.mapError(toWriteError(file)));
       yield* writeData(workspace, segments, text);
-    }
+    });
+    const olderIds = (yield* listOverlayCourseIds(workspace)).filter((id) => id !== currentId);
+    const outcomes = yield* Effect.forEach(olderIds, (id) => Effect.result(dropFrom(id)));
+    yield* Effect.forEach(outcomes, Effect.fromResult, { discard: true });
   });
 
   const readSimplifications: LearnOverlayService["Service"]["readSimplifications"] = Effect.fn(
