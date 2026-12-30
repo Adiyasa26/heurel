@@ -3062,7 +3062,7 @@ export function LearnWorkspaceView({
                   <LearnFailureHelp
                     node={nodeDoc}
                     busy={hintPending}
-                    showHint={hintsInHelp || nodeDoc.quiz !== undefined}
+                    showHint={hintsInHelp}
                     onHint={permissions.canRequestHint ? () => void requestHint() : undefined}
                     onExplain={
                       tutorEnabled && tutorNodeContext
@@ -3091,7 +3091,7 @@ export function LearnWorkspaceView({
                 nodeDoc.status !== "locked" &&
                 !hintsInHelp &&
                 (nodeDoc.hasCheck || nodeDoc.wager || nodeDoc.assessmentCapability?.wager) &&
-                !nodeDoc.quiz ? (
+                (!nodeDoc.quiz || nodeDoc.hints.length > 0) ? (
                   <div
                     className="flex flex-wrap items-center gap-2.5 border-t border-border/70 bg-background/80 px-4 py-2 text-xs md:pe-(--learn-lesson-inset-right)"
                     style={hintBarStyle}
@@ -3106,14 +3106,16 @@ export function LearnWorkspaceView({
                       )}
                     </p>
                     {openExerciseButton}
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      disabled={!canRequestSelectedHint || hintPending}
-                      onClick={() => void requestHint()}
-                    >
-                      {nodeDoc.hintLevel ? <T>Next hint</T> : <T>Show a hint</T>}
-                    </Button>
+                    {nodeDoc.quiz ? null : (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={!canRequestSelectedHint || hintPending}
+                        onClick={() => void requestHint()}
+                      >
+                        {nodeDoc.hintLevel ? <T>Next hint</T> : <T>Show a hint</T>}
+                      </Button>
+                    )}
                   </div>
                 ) : null}
               </div>

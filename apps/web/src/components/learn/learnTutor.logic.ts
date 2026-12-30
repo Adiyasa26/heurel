@@ -162,7 +162,7 @@ export function buildDifferentExplanationPrompt(
       ? `Read the node with \`learn_read_node\` and my current \`${input.exercisePath}\` first.`
       : "Read the node with `learn_read_node` first.",
     "The lesson's own explanation did not work for me, so do not repeat it. Use another angle: an everyday comparison, or a small worked example of the same idea in a different situation.",
-    "If a picture would help more than words, follow `heurel-author` to add one small visual to the lesson's `visualPrimitives` frontmatter: a `data-figure` for compared numbers, or another primitive for steps, state or cause. Change nothing else in the course, run `learn_compile_course`, then tell me to look at it in the lesson.",
+    "If a picture would help more than words, show one small figure in this chat: a chart for compared numbers, or a diagram for steps, state or cause. Use the lesson's own numbers, or say that they are made up. Do not edit the course files.",
     "Do not give me the answer or a finished solution. End with one short question that shows whether I got it.",
   );
 }

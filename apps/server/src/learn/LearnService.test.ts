@@ -307,6 +307,15 @@ describe("LearnService", () => {
           recommendedPrerequisite: { slug: "type-narrowing" },
         });
 
+        yield* learn.dismissEscalation({ workspaceRoot, nodeSlug: "unwrap-generics", streak: 7 });
+        // A window that still shows the first offer must not bring back the last one.
+        const stale = yield* learn.dismissEscalation({
+          workspaceRoot,
+          nodeSlug: "unwrap-generics",
+          streak: 3,
+        });
+        expect(isLearnFailureHelpOffered(stale.failureEscalation!)).toBe(false);
+
         expect((yield* record("unwrap-generics", true)).failureEscalation).toBeUndefined();
         yield* record("unwrap-generics", false);
         yield* record("unwrap-generics", false);

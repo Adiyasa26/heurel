@@ -6807,6 +6807,36 @@ describe("LearnWorkspaceView Hands-On session", () => {
       await expect.element(help).not.toBeInTheDocument();
     }
 
+    // A quiz page shows its hints only here, so they outlast the offer.
+    const quiz: LearnNodeDocument["quiz"] = {
+      questions: [
+        {
+          id: "q1",
+          kind: "single-choice",
+          prompt: "What does a bevel do?",
+          options: ["Softens an edge", "Adds colour"],
+          correctIndices: [0],
+          explanation: "It adds a chamfer.",
+        },
+      ],
+    };
+    await reset(
+      makeTree(),
+      failing(
+        { consecutiveFailures: 3, tier: "hint", dismissedAtStreak: 3 },
+        {
+          quiz,
+          hintLevel: 1,
+          hints: [{ level: 1, kind: "nudge", text: "Look at the edge.", marksAssisted: false }],
+        },
+      ),
+    );
+    useLearnStudioStore.getState().setLessonOpen(true);
+    {
+      await using _screen = await render(<Workspace />);
+      await expect.element(page.getByText("Look at the edge.")).toBeVisible();
+    }
+
     // The next rung is the solution, so the offer becomes another explanation.
     await reset(makeTree(), failing({ consecutiveFailures: 4, tier: "hint" }, { hintLevel: 3 }));
     tutor.canUseTutor = true;

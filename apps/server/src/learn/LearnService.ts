@@ -120,6 +120,7 @@ import {
   learnNodeCompletesOnRead,
   nextLearnHintLevel,
   learnFailureTier,
+  learnNodeDirectPrerequisites,
   normalizeLearnTarget,
   parseLearnNodeMarkdown,
   parseLearnRelationshipsJson,
@@ -339,13 +340,13 @@ export class LearnService extends Context.Service<
       input: LearnStartCapstoneChallengeInput,
     ) => Effect.Effect<LearnTreeSnapshot, LearnError>;
     /** Puts the final project back behind its prerequisites, unless it is passed already. */
+    readonly cancelCapstoneChallenge: (
+      input: LearnCancelCapstoneChallengeInput,
+    ) => Effect.Effect<LearnTreeSnapshot, LearnError>;
     /** Hides the help offer after repeated failures until the next tier. */
     readonly dismissEscalation: (
       input: LearnDismissEscalationInput,
     ) => Effect.Effect<LearnNodeDocument, LearnError>;
-    readonly cancelCapstoneChallenge: (
-      input: LearnCancelCapstoneChallengeInput,
-    ) => Effect.Effect<LearnTreeSnapshot, LearnError>;
     /** Whether this machine can run the course's checks; runs no course code. */
     readonly preflight: (
       input: LearnPreflightInput,
@@ -1506,18 +1507,13 @@ const REVIEW_ORDER: ReadonlyArray<LearnNodeStatus> = [
 ];
 
 const prerequisiteToReview = (state: Assembled, node: AssembledNode) => {
-  const prerequisites = node.prerequisites?.length
-    ? node.prerequisites
-    : node.parentSlug === undefined
-      ? []
-      : [node.parentSlug];
   const masteredAt = (slug: string) => {
     const { fsrs, lastCheck, readAt } = nodeProgress(state.progress, slug);
     return fsrs?.lastReviewedAt ?? lastCheck?.ranAt ?? readAt ?? "";
   };
-  return prerequisites
+  return learnNodeDirectPrerequisites(node, state.bySlug)
     .flatMap((slug) => {
-      const candidate = slug === node.slug ? undefined : state.bySlug.get(slug);
+      const candidate = state.bySlug.get(slug);
       return candidate === undefined || candidate.status === "stub" ? [] : [candidate];
     })
     .toSorted(
@@ -4798,7 +4794,10 @@ const make = Effect.gen(function* () {
             dismissedEscalation: {
               ...progress.dismissedEscalation,
               // A failure saved since the learner looked may have reached a tier they never saw.
-              [node.slug]: Math.min(input.streak, streak),
+              [node.slug]: Math.max(
+                progress.dismissedEscalation?.[node.slug] ?? 0,
+                Math.min(input.streak, streak),
+              ),
             },
           },
           value: node.slug,
