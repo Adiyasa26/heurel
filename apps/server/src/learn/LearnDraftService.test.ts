@@ -476,13 +476,28 @@ describe("LearnDraftService", () => {
           );
         }
 
-        // Something else stands where the files of drafts go, so the notes cannot be saved.
         const draftFiles = path.join(stateDir, "learn-state", "draft-files");
-        yield* fileSystem.makeDirectory(path.dirname(draftFiles), { recursive: true });
-        yield* fileSystem.writeFileString(draftFiles, "");
-        yield* Effect.flip(createDraftFromNotes({ ...input, privateNoteIds: [own.id] }));
+        const { makeDirectory } = fileSystem;
+        const failing = vi
+          .spyOn(fileSystem, "makeDirectory")
+          .mockImplementation((folder, options) =>
+            folder.startsWith(draftFiles)
+              ? Effect.fail(
+                  PlatformError.systemError({
+                    _tag: "Unknown",
+                    module: "FileSystem",
+                    method: "makeDirectory",
+                    cause: new Error("The disk does not answer."),
+                  }),
+                )
+              : makeDirectory(folder, options),
+          );
+        const unsaved = yield* Effect.flip(
+          createDraftFromNotes({ ...input, privateNoteIds: [own.id] }),
+        );
+        expect(unsaved._tag).toBe("LearnStorageError");
+        failing.mockRestore();
         expect(yield* drafts.list).toEqual([]);
-        yield* fileSystem.remove(draftFiles);
 
         const textOf = Effect.fnUntraced(function* (draft: LearnDraft) {
           const owner = { _tag: "Draft", draftId: draft.id } as const;
