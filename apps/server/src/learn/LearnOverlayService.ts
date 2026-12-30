@@ -57,6 +57,12 @@ export const LearnNodeProgress = Schema.Struct({
   hintLevel: LearnHintLevel,
   twinRep: Schema.optional(LearnTwinRep),
   lastCheck: Schema.optional(LearnCheckResult),
+  /** Revision of the check when this lesson most recently passed cleanly. */
+  passedAssessmentRevision: Schema.optional(Schema.String),
+  /** Latest failed recheck while keeping a prior passing `lastCheck` intact. */
+  lastRecheckFailure: Schema.optional(LearnCheckResult),
+  /** Criteria from the latest failed recheck while keeping the prior passing check intact. */
+  lastRecheckFailureCriteria: Schema.optional(Schema.Array(LearnCheckCriterion)),
   checkHistory: Schema.Array(LearnCheckHistoryEntry),
   fsrs: Schema.optional(LearnFsrsState),
   lastCheckCriteria: Schema.optional(Schema.Array(LearnCheckCriterion)),

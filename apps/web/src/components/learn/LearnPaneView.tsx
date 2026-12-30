@@ -129,7 +129,12 @@ import {
   resolveLearnEditorFilePath,
   zoomLevelForShortcutKey,
 } from "./learnPane.logic";
-import { canCheckLearnNode, ungradedCheck, isLearnObservationCheck } from "./learnHandsOn.logic";
+import {
+  canCheckLearnNode,
+  latestMainCheck,
+  ungradedCheck,
+  isLearnObservationCheck,
+} from "./learnHandsOn.logic";
 import { tryLearnObservationVerify } from "./learnObservationCheck";
 import type { LearnActivityTarget } from "./LearnCourseGeneration";
 import { LearnStagedBuildBar } from "./LearnStagedBuildBar";
@@ -1026,10 +1031,9 @@ export function LearnPaneView({
         nodeTitle: nodeDoc.title,
       }
     : null;
+  const mainCheck = nodeDoc && latestMainCheck(nodeDoc);
   const failedCheck =
-    nodeDoc && !ungradedCheck(nodeDoc) && nodeDoc?.lastCheck?.passed === false
-      ? nodeDoc.lastCheck
-      : null;
+    nodeDoc && !ungradedCheck(nodeDoc) && mainCheck?.passed === false ? mainCheck : null;
 
   const askTutorAboutSelection = (anchor: LearnSelectionAnchor) => {
     if (!tutorNodeContext) return;

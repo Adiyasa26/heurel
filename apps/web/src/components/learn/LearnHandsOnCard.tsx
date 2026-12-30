@@ -33,6 +33,8 @@ import {
   isLearnCheckPassing,
   ungradedCheck,
   isLearnObservationCheck,
+  latestLearnCheck,
+  latestRecheckFailed,
   learnCheckCriteria,
   learnStepProgress,
 } from "./learnHandsOn.logic";
@@ -99,7 +101,8 @@ export function LearnHandsOnCard({
   const presentation = resolveLearnDepthPresentation(depth);
   const pending = ungradedCheck(node);
   const criteria = pending ? [] : learnCheckCriteria(node);
-  const lastCheck = node.lastCheck;
+  const recheckFailed = latestRecheckFailed(node);
+  const lastCheck = latestLearnCheck(node);
   const passing = isLearnCheckPassing(node);
   const showRunCheck = canRunCheck && canCheckLearnNode(node);
   const checkedByTutor = isLearnObservationCheck(node);
@@ -151,7 +154,11 @@ export function LearnHandsOnCard({
     >
       {passing ? <CheckCircle2Icon /> : <XCircleIcon />}
       {!passing ? (
-        <T>Failed</T>
+        recheckFailed ? (
+          <T>Recheck failed</T>
+        ) : (
+          <T>Failed</T>
+        )
       ) : node.status === "owned" ? (
         gt`Passed · Mastered`
       ) : node.status === "assisted" || node.status === "verified" ? (
@@ -269,7 +276,7 @@ export function LearnHandsOnCard({
             </li>
           ))}
         </ul>
-      ) : !node.lastCheck?.sandboxed &&
+      ) : !lastCheck?.sandboxed &&
         !node.assessmentCapability &&
         (node.checkSpec ?? node.fileCheck) ? (
         <p

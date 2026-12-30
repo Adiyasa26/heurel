@@ -95,6 +95,7 @@ import {
   isLearnCheckPassing,
   ungradedCheck,
   latestLearnCheck,
+  latestMainCheck,
   isFigmaSvgExportExercise,
   isLearnNativeAppExercise,
   joinLearnWorkspacePath,
@@ -851,7 +852,7 @@ export function LearnOpenExerciseButton({
 /** The latest check at a glance in the Step tab; it opens the Check tab. */
 function StepCheckStatus({ node }: { readonly node: LearnNodeDocument }) {
   const gt = useGT();
-  const lastCheck = node.lastCheck;
+  const lastCheck = latestMainCheck(node);
   if (!lastCheck) return null;
   const tally = tallyLearnCheck(node);
   const passed = isLearnCheckPassing(node);
@@ -976,7 +977,7 @@ function LearnRescueChips({
   const shortcut =
     typeof navigator === "undefined" ? null : learnStepShortcut(step, navigator.platform);
   const keys = shortcut ?? step.command ?? null;
-  const failed = !ungradedCheck(node) && node.lastCheck?.passed === false;
+  const failed = !ungradedCheck(node) && latestMainCheck(node)?.passed === false;
   if (keys === null && !failed) return null;
 
   return (
@@ -1474,7 +1475,7 @@ export function LearnCheckPanel({
   const { node } = session;
   if (!node) return <EmptyNode session={session} />;
   const tally = tallyLearnCheck(node);
-  const lastCheck = node.lastCheck;
+  const lastCheck = latestMainCheck(node);
   const criteria = learnCheckCriteria(node);
   const twin = learnTwinRepCheckCriteria(node);
   const passed = isLearnCheckPassing(node);

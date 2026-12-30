@@ -932,6 +932,9 @@ export function LearnWorkspaceView({
           ? { misconceptionTag: quiz.misconceptionTag }
           : {}),
         quizAnswers: quiz.answers,
+        ...(nodeDoc?.assessmentCapability?.assessmentRevision === undefined
+          ? {}
+          : { assessmentRevision: nodeDoc.assessmentCapability.assessmentRevision }),
       },
       false,
     );
@@ -2460,6 +2463,32 @@ export function LearnWorkspaceView({
                         : undefined
                     }
                     twinRep={{ canStartTwinRep, startingTwinRep, startTwinRep }}
+                    rechecking={nodeDoc !== null && busyId === nodeDoc.slug}
+                    onRecheck={(() => {
+                      if (
+                        !nodeDoc ||
+                        (nodeDoc.status !== "owned" && nodeDoc.status !== "assisted") ||
+                        (!nodeDoc.checkChangedSincePass && nodeDoc.lastRecheckFailure === undefined)
+                      ) {
+                        return undefined;
+                      }
+                      if (nodeDoc.quiz?.questions.length) {
+                        return permissions.canRecordExternalCheck
+                          ? () => openQuiz(nodeDoc.slug)
+                          : undefined;
+                      }
+                      if (!canRunSelectedCheck) return undefined;
+                      if (
+                        isLearnObservationCheck(nodeDoc) &&
+                        handsOnNodeSlug !== nodeDoc.slug &&
+                        canSnapWindow() &&
+                        environmentId !== null &&
+                        tutorEnabled
+                      ) {
+                        return () => void snapWindowForCheck();
+                      }
+                      return () => void runCheck();
+                    })()}
                     handsOnCard={
                       selectedHandsOnEligible
                         ? {

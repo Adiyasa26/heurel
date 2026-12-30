@@ -72,13 +72,14 @@ const runCheck = Effect.fn("LearnMcp.runCheck")(function* (input: LearnRunCheckI
   const node = yield* learn
     .runCheck(input, { callerThreadId: scope.thread?.threadId })
     .pipe(Effect.mapError(toMcpFailure));
-  if (node.lastCheck === undefined) return yield* unavailable();
+  const latestCheck = node.attempt ?? node.lastCheck;
+  if (latestCheck === undefined) return yield* unavailable();
   const isolated = node.assessmentCapability !== undefined;
   const { twinRep } = node;
   return {
     nodeSlug: node.slug,
     status: node.status,
-    check: withTimeoutNote(node.lastCheck),
+    check: withTimeoutNote(latestCheck),
     ...(twinRep === undefined
       ? {}
       : {
@@ -172,12 +173,13 @@ export const layer = McpToolAccess.toLayer(LearnToolkit, {
       yield* refusePlanMode;
       const learn = yield* LearnService.LearnService;
       const node = yield* learn.recordExternalCheck(input).pipe(Effect.mapError(toMcpFailure));
-      if (node.lastCheck === undefined) return yield* unavailable();
+      const latestCheck = node.attempt ?? node.lastCheck;
+      if (latestCheck === undefined) return yield* unavailable();
       const isolated = node.assessmentCapability !== undefined;
       return {
         nodeSlug: node.slug,
         status: node.status,
-        check: node.lastCheck,
+        check: latestCheck,
         ...(node.twinRep === undefined
           ? {}
           : { twinRep: redactTwinRepForMcp(node.twinRep, isolated) }),

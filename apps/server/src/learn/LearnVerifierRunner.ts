@@ -6,8 +6,11 @@ import type {
   LearnCheckResult,
   LearnCheckSpec,
   LearnCheckVariant,
+  LearnFileCheckSpec,
   LearnMisconceptionRule,
   LearnPreflightResult,
+  LearnQuizSpec,
+  LearnVisualCheckSpec,
 } from "@heurel/contracts/learn";
 import * as HostProcess from "@heurel/shared/HostProcess";
 import {
@@ -45,6 +48,64 @@ const GO_CACHE_FILL_ATTEMPTS = 2;
 /** With a check's own 30 seconds, it stays under the 60 many agents give a tool call. */
 const GO_CACHE_FILL_WAIT = "25 seconds";
 const MAX_REVISION_FILE_BYTES = 1024 * 1024;
+const MAX_REVISION_CACHE_ENTRIES = 1_000;
+
+const canonicalizeJson = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(canonicalizeJson);
+  if (typeof value === "object" && value !== null) {
+    const sorted: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>).toSorted()) {
+      const entry = (value as Record<string, unknown>)[key];
+      if (entry !== undefined) sorted[key] = canonicalizeJson(entry);
+    }
+    return sorted;
+  }
+  return value;
+};
+
+const sha256Tagged = (kind: string, payload: unknown): string => {
+  const hash = NodeCrypto.createHash("sha256");
+  hash.update(`${kind}\0`);
+  hash.update(JSON.stringify(canonicalizeJson(payload)));
+  return `sha256:${hash.digest("hex")}`;
+};
+
+/** Deterministic revision of a `fileCheck` (target path + assertions; ignores lesson prose). */
+export const computeFileCheckRevision = (fileCheck: LearnFileCheckSpec): string =>
+  sha256Tagged("file", {
+    path: fileCheck.path,
+    assertions: fileCheck.assertions,
+  });
+
+/** Deterministic revision of a quiz check (threshold + graded question fields; ignores prose). */
+export const computeQuizRevision = (quiz: LearnQuizSpec): string =>
+  sha256Tagged("quiz", {
+    passThreshold: quiz.passThreshold,
+    questions: quiz.questions.map((question) => ({
+      id: question.id,
+      kind: question.kind,
+      prompt: question.prompt,
+      options: question.options,
+      correctIndices: question.correctIndices,
+      sampleAnswer: question.sampleAnswer,
+      figureId: question.figureId,
+    })),
+  });
+
+/** Deterministic revision of a `visualCheck` (UIA/AX predicates; ignores lesson prose). */
+export const computeVisualCheckRevision = (visualCheck: LearnVisualCheckSpec): string =>
+  sha256Tagged("visual-uia", {
+    predicates: visualCheck.predicates,
+  });
+
+/** Combines one or more per-kind check revisions into a single deterministic node revision. */
+export const combineAssessmentRevisions = (
+  parts: ReadonlyArray<readonly [kind: "shell" | "file" | "quiz" | "visual-uia", rev: string]>,
+): string | undefined => {
+  if (parts.length === 0) return undefined;
+  if (parts.length === 1) return parts[0]![1];
+  return sha256Tagged("combined", parts);
+};
 
 const WINDOWS_EXECUTABLE_SUFFIX = /\.(?:exe|cmd|bat|com)$/i;
 const WINDOWS_SHIM_SUFFIX = /\.(?:cmd|bat)$/i;
@@ -152,10 +213,22 @@ export class LearnVerifierRunner extends Context.Service<
       readonly workspaceRoot: string;
       readonly checkSpec: LearnCheckSpec;
       readonly variant?: LearnCheckVariant | undefined;
+      /** Workspace-relative paths (such as the learner's exercise file) excluded from `assessmentRevision`. */
+      readonly excludeFiles?: ReadonlyArray<string> | undefined;
     }) => Effect.Effect<
       LearnCheckResult,
       LearnPathEscapeError | LearnInvalidRequestError | LearnStorageError
     >;
+    /**
+     * Deterministic `sha256:...` revision of a shell check (command, cwd, timeoutMs,
+     * misconceptionRules, and referenced check files excluding `excludeFiles`). Memoized by
+     * referenced file mtime and size so `getTree` stays fast.
+     */
+    readonly assessmentRevision: (input: {
+      readonly workspaceRoot: string;
+      readonly checkSpec: LearnCheckSpec;
+      readonly excludeFiles?: ReadonlyArray<string> | undefined;
+    }) => Effect.Effect<string | undefined>;
     /** Whether the toolchain a check needs is on PATH, without running any course code. */
     readonly preflight: (input: {
       readonly command?: string | undefined;
@@ -228,7 +301,30 @@ const make = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const platform = yield* HostProcess.Platform;
   const { providerStatusCacheDir } = yield* ServerConfig.ServerConfig;
+  const revisionCache = new Map<string, string>();
+
+  const normalizeComparablePath = (filePath: string) => {
+    const normalized = path.normalize(filePath).replaceAll("\\", "/");
+    return platform === "win32" ? normalized.toLowerCase() : normalized;
+  };
+
+  const resolveExcludedPaths = Effect.fnUntraced(function* (
+    workspaceRoot: string,
+    excludeFiles: ReadonlyArray<string> | undefined,
+  ) {
+    const excluded = new Set<string>();
+    if (excludeFiles === undefined || excludeFiles.length === 0) return excluded;
+    for (const raw of excludeFiles) {
+      if (raw.trim().length === 0 || raw.includes("\0")) continue;
+      const resolved = path.resolve(workspaceRoot, raw);
+      excluded.add(normalizeComparablePath(resolved));
+      const real = yield* fileSystem.realPath(resolved).pipe(Effect.option);
+      if (Option.isSome(real)) excluded.add(normalizeComparablePath(real.value));
+    }
+    return excluded;
+  });
 
   const exists = (candidate: string) =>
     fileSystem.exists(candidate).pipe(Effect.orElseSucceed(() => false));
@@ -286,35 +382,57 @@ const make = Effect.gen(function* () {
     return real;
   });
 
-  /** Arguments that name a file inside `cwd`, such as `exercises/checks/unwrap.mjs`. */
-  const referencedFiles = Effect.fn("LearnVerifierRunner.referencedFiles")(function* (
+  interface ReferencedFileMeta {
+    readonly name: string;
+    readonly candidate: string;
+    readonly mtimeMs: number;
+    readonly size: number;
+  }
+
+  const referencedFileMetas = Effect.fn("LearnVerifierRunner.referencedFiles")(function* (
+    workspaceRoot: string,
     cwd: string,
     args: ReadonlyArray<string>,
+    excluded: ReadonlySet<string>,
   ) {
-    const files: Array<{ readonly name: string; readonly bytes: Uint8Array }> = [];
+    const files: Array<ReferencedFileMeta> = [];
     for (const arg of args) {
       if (arg.startsWith("-") || arg.includes("\0")) continue;
       const candidate = path.resolve(cwd, arg);
-      const relative = path.relative(cwd, candidate);
+      const relative = path.relative(workspaceRoot, candidate);
       if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) continue;
-      const info = yield* fileSystem.stat(candidate).pipe(Effect.option);
+      if (excluded.has(normalizeComparablePath(candidate))) continue;
+      const real = yield* fileSystem.realPath(candidate).pipe(Effect.option);
+      if (Option.isNone(real) || excluded.has(normalizeComparablePath(real.value))) continue;
+      const resolved = path.relative(workspaceRoot, real.value);
+      if (resolved.startsWith("..") || path.isAbsolute(resolved)) continue;
+      const info = yield* fileSystem.stat(real.value).pipe(Effect.option);
       if (Option.isNone(info) || info.value.type !== "File") continue;
       if (Number(info.value.size) > MAX_REVISION_FILE_BYTES) continue;
-      const bytes = yield* fileSystem.readFile(candidate).pipe(Effect.option);
-      if (Option.isSome(bytes))
-        files.push({ name: relative.replaceAll("\\", "/"), bytes: bytes.value });
+      const mtimeMs = Option.match(info.value.mtime, {
+        onNone: () => 0,
+        onSome: (date) => date.getTime(),
+      });
+      files.push({
+        name: relative.replaceAll("\\", "/"),
+        candidate: real.value,
+        mtimeMs,
+        size: Number(info.value.size),
+      });
     }
     return files;
   });
 
   /** Changes whenever the check's spec or a check script it runs changes, never between runs. */
   const assessmentRevisionOf = Effect.fn("LearnVerifierRunner.assessmentRevision")(function* (
+    workspaceRoot: string,
     checkSpec: LearnCheckSpec,
     cwd: string,
     args: ReadonlyArray<string>,
+    excluded: ReadonlySet<string>,
+    options?: { readonly fresh?: boolean | undefined },
   ) {
-    const hash = NodeCrypto.createHash("sha256");
-    for (const part of [
+    const specParts = [
       checkSpec.command.trim(),
       checkSpec.cwd ?? ".",
       String(checkSpec.timeoutMs ?? ""),
@@ -323,14 +441,50 @@ const make = Effect.gen(function* () {
         rule.tag,
         rule.feedback,
       ]),
-    ]) {
+    ];
+    const metas = yield* referencedFileMetas(workspaceRoot, cwd, args, excluded);
+    const cacheKey = [
+      cwd,
+      ...specParts,
+      "",
+      ...metas.map((meta) => `${meta.name}\u0001${meta.mtimeMs}\u0001${meta.size}`),
+    ].join("\0");
+    if (options?.fresh !== true) {
+      const cached = revisionCache.get(cacheKey);
+      if (cached !== undefined) return cached;
+    }
+    const hash = NodeCrypto.createHash("sha256");
+    for (const part of specParts) {
       hash.update(`${part}\0`);
     }
-    for (const file of yield* referencedFiles(cwd, args)) {
-      hash.update(`\0${file.name}\0`);
-      hash.update(file.bytes);
+    for (const meta of metas) {
+      const bytes = yield* fileSystem.readFile(meta.candidate).pipe(Effect.option);
+      if (Option.isSome(bytes)) {
+        hash.update(`\0${meta.name}\0`);
+        hash.update(bytes.value);
+      }
     }
-    return `sha256:${hash.digest("hex")}`;
+    const revision = `sha256:${hash.digest("hex")}`;
+    if (revisionCache.size >= MAX_REVISION_CACHE_ENTRIES) {
+      const oldest = revisionCache.keys().next().value;
+      if (oldest !== undefined) revisionCache.delete(oldest);
+    }
+    revisionCache.set(cacheKey, revision);
+    return revision;
+  });
+
+  const assessmentRevision: LearnVerifierRunner["Service"]["assessmentRevision"] = Effect.fn(
+    "LearnVerifierRunner.assessmentRevisionForSpec",
+  )(function* ({ workspaceRoot, checkSpec, excludeFiles }) {
+    const parsed = parseSafeCheckArgv(checkSpec.command);
+    if (!parsed.ok) return undefined;
+    const cwd = yield* resolveCwd(workspaceRoot, checkSpec.cwd).pipe(
+      Effect.orElseSucceed(() => undefined),
+    );
+    if (cwd === undefined) return undefined;
+    const excluded = yield* resolveExcludedPaths(workspaceRoot, excludeFiles);
+    const [, ...args] = parsed.argv;
+    return yield* assessmentRevisionOf(workspaceRoot, checkSpec, cwd, args, excluded);
   });
 
   const wantsDirenv = Effect.fn("LearnVerifierRunner.wantsDirenv")(function* (
@@ -462,7 +616,7 @@ const make = Effect.gen(function* () {
   let runningGoCacheFill: Deferred.Deferred<void> | undefined;
 
   const run: LearnVerifierRunner["Service"]["run"] = Effect.fn("LearnVerifierRunner.run")(
-    function* ({ workspaceRoot, checkSpec, variant }) {
+    function* ({ workspaceRoot, checkSpec, variant, excludeFiles }) {
       const cwd = yield* resolveCwd(workspaceRoot, checkSpec.cwd);
       const parsed = parseSafeCheckArgv(checkSpec.command);
       const ranAtNow = Effect.map(DateTime.now, DateTime.formatIso);
@@ -496,7 +650,17 @@ const make = Effect.gen(function* () {
         yield* Deferred.await(runningGoCacheFill).pipe(Effect.timeoutOption(GO_CACHE_FILL_WAIT));
       }
       const [, ...args] = parsed.argv;
-      const assessmentRevision = yield* assessmentRevisionOf(checkSpec, cwd, args);
+      const excluded = yield* resolveExcludedPaths(workspaceRoot, excludeFiles);
+      const assessmentRevision = yield* assessmentRevisionOf(
+        workspaceRoot,
+        checkSpec,
+        cwd,
+        args,
+        excluded,
+        {
+          fresh: true,
+        },
+      );
       const timeoutMs = Math.max(
         1,
         Math.min(
@@ -696,7 +860,7 @@ const make = Effect.gen(function* () {
     if (filled) goCacheFillsLeft = 0;
   });
 
-  return LearnVerifierRunner.of({ run, preflight, fillGoCache });
+  return LearnVerifierRunner.of({ run, assessmentRevision, preflight, fillGoCache });
 });
 
 export const layer = Layer.effect(LearnVerifierRunner, make);

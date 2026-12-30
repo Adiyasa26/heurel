@@ -568,7 +568,19 @@ export const makeWithSteps = (steps: ReadonlyArray<LearnProgressStep>) => {
   });
 };
 
-const LEARN_PROGRESS_STEPS: ReadonlyArray<LearnProgressStep> = [];
+/**
+ * Version 2 adds optional `passedAssessmentRevision`, `lastRecheckFailure`, and
+ * `lastRecheckFailureCriteria` inside `progress.data` JSON (and prepares `state.data` JSON for
+ * Phase 5 learner state). Existing v1 rows remain valid as-is; bumping `course.version` prevents
+ * older Heurel builds from treating v2 JSON fields as damaged rows.
+ */
+const LEARN_PROGRESS_STEPS: ReadonlyArray<LearnProgressStep> = [
+  {
+    version: 2,
+    run: () => {},
+    expect: (before) => before,
+  },
+];
 
 const latestVersion = (steps: ReadonlyArray<LearnProgressStep>) =>
   steps.at(-1)?.version ?? LEARN_PROGRESS_FIRST_VERSION;

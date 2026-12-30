@@ -117,6 +117,8 @@ export interface LearnCommittedResult {
 export class LearnCourseResults extends Context.Service<
   LearnCourseResults,
   {
+    /** Format version this server reads and writes; exposed so callers can upgrade lazily via `open`. */
+    readonly supportedVersion: number;
     readonly find: (
       workspace: LearnWorkspace,
       authoredId: string | undefined,
@@ -1033,6 +1035,7 @@ const make = Effect.gen(function* () {
   );
 
   return LearnCourseResults.of({
+    supportedVersion: store.supportedVersion,
     find,
     look,
     lookAtSummary,

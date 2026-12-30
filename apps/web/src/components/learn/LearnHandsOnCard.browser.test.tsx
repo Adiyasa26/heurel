@@ -10,6 +10,7 @@ import {
 } from "../../hooks/useSettings";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { LearnHandsOnCard } from "./LearnHandsOnCard";
+import { LearnLessonReader } from "./LearnLessonReader";
 
 const node = (output: string): LearnNodeDocument => ({
   courseId: "orders",
@@ -146,5 +147,68 @@ describe("LearnHandsOnCard", () => {
     await expect.element(page.getByTestId("learn-app-handoff-web")).toBeVisible();
     await userEvent.click(practiceButton);
     expect(onPracticeHere).toHaveBeenCalledWith("https://excalidraw.com/");
+  });
+
+  it("shows Changed since you passed beside Mastered, triggers Recheck, and displays failed recheck criteria while keeping prior pass", async () => {
+    const onRecheck = vi.fn();
+    const changedNode: LearnNodeDocument = {
+      ...node(""),
+      status: "owned",
+      checkChangedSincePass: true,
+      lastCheck: {
+        passed: true,
+        exitCode: 0,
+        output: "PASS",
+        truncated: false,
+        usedDirenv: false,
+        ranAt: "2026-12-06T00:00:00.000Z",
+        verifier: "file",
+      },
+      lastRecheckFailure: {
+        passed: false,
+        exitCode: null,
+        output: "✗ Net Total. Missing cell",
+        truncated: false,
+        reasonCode: "assertion_failed",
+        usedDirenv: false,
+        ranAt: "2026-12-07T00:00:00.000Z",
+        verifier: "file",
+      },
+      lastRecheckFailureCriteria: [{ label: "Net Total", passed: false, detail: "Missing cell" }],
+    };
+
+    await using _screen = await render(
+      <SharedTooltipProvider>
+        <LearnLessonReader
+          node={changedNode}
+          loading={false}
+          workspaceRoot="/workspace/orders"
+          environmentId={null}
+          defaultSheetOpen={false}
+          canProposePatch={false}
+          canResolvePatch={false}
+          submittingProposal={false}
+          busyPatchId={null}
+          onSelectNode={vi.fn()}
+          onProposePatch={vi.fn(async () => false)}
+          onResolvePatch={vi.fn()}
+          onReanchorPatch={vi.fn(async () => false)}
+          onAskTutor={undefined}
+          onRecheck={onRecheck}
+        />
+      </SharedTooltipProvider>,
+    );
+
+    const banner = page.getByTestId("learn-check-changed-banner");
+    await expect.element(banner).toBeVisible();
+    await expect.element(banner.getByText("Mastered", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByTestId("learn-header-check-changed"))
+      .toHaveTextContent("Changed since you passed");
+    await expect
+      .element(page.getByTestId("learn-recheck-failure").getByText("Net Total: Missing cell"))
+      .toBeVisible();
+    await userEvent.click(page.getByTestId("learn-recheck-button"));
+    expect(onRecheck).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,7 +1,7 @@
 import type { LearnCluster, LearnTreeNodeSummary } from "@heurel/contracts/learn";
 import { resolveLearnNodeKind } from "@heurel/shared/learnTree";
 import { part, plural, T, useGT, useMessages } from "gt-react";
-import { BookOpenIcon, TriangleAlertIcon } from "lucide-react";
+import { BookOpenIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
 
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -87,6 +87,7 @@ function tokenStatuses(
   visual: LearnNodeVisual,
   resultMark: LearnMapResultMark,
   due: boolean,
+  checkChanged: boolean,
   mistakes: number,
   overview: boolean,
   graph: boolean,
@@ -101,13 +102,25 @@ function tokenStatuses(
           ((!overview || graph) && visual === "locked")
         ? visual
         : null;
+  const visibleCheckChanged = !overview && checkChanged;
   const visibleMistakes = overview ? 0 : mistakes;
-  const count = Number(primary !== null) + Number(due) + Number(visibleMistakes > 0);
+  const count =
+    Number(primary !== null) +
+    Number(due) +
+    Number(visibleCheckChanged) +
+    Number(visibleMistakes > 0);
   // The 16px slot ends at the token edge. Assisted extends 20px beyond it. Chips overlap by 4px.
   const extraWidth =
     count > 2 ? 4 : visibleMistakes > 0 ? (String(visibleMistakes).length - 1) * 6 : 0;
   const clearance = (primary === "assisted" ? 28 : 8) + (count > 1 ? 12 : 0) + extraWidth;
-  return { primary, due, mistakes: visibleMistakes, count, clearance };
+  return {
+    primary,
+    due,
+    checkChanged: visibleCheckChanged,
+    mistakes: visibleMistakes,
+    count,
+    clearance,
+  };
 }
 
 export function SkillTokenNode({
@@ -154,7 +167,15 @@ export function SkillTokenNode({
   const tone = LEARN_CLUSTER_TONES[cluster?.color ?? kindMeta.color];
   const retrievability = learnRetrievabilityPercent(node);
   const mistakes = node.mistakeCount ?? 0;
-  const statuses = tokenStatuses(visual, resultMark, due, mistakes, overview, data.graph);
+  const statuses = tokenStatuses(
+    visual,
+    resultMark,
+    due,
+    node.checkChangedSincePass === true,
+    mistakes,
+    overview,
+    data.graph,
+  );
   const isDimmed = dimmed && !selected;
   const shape =
     kind === "article" ? (
@@ -234,6 +255,9 @@ export function SkillTokenNode({
     }
   }
 
+  if (node.checkChangedSincePass) {
+    status = status ? gt`${{ status }}, Changed since you passed` : gt`Changed since you passed`;
+  }
   if (readiness) status = status ? gt`${{ status }}, ${{ readiness }}` : readiness;
   const label = isConnected
     ? data.courseTitle
@@ -612,6 +636,11 @@ function TokenTooltipStatus({
           </Badge>
         )}
         {due ? <LearnNodeStatus status="due" /> : null}
+        {node.checkChangedSincePass ? (
+          <Badge size="control" variant="warning" data-testid="learn-node-check-changed">
+            <T>Changed since you passed</T>
+          </Badge>
+        ) : null}
         {mistakes > 0 ? (
           <Badge size="control" variant="error">
             <TriangleAlertIcon />
@@ -652,7 +681,7 @@ function TokenStatusStack({
   readonly selected: boolean;
   readonly onCard?: boolean | undefined;
 }) {
-  const { primary, due, mistakes, count } = statuses;
+  const { primary, due, checkChanged, mistakes, count } = statuses;
   const ring = onCard
     ? "rounded-full bg-card ring-2 ring-card"
     : "rounded-full bg-background ring-2 ring-background";
@@ -727,7 +756,21 @@ function TokenStatusStack({
           </span>
         </span>
       ) : null}
-      {count > 2 ? (
+      {checkChanged ? (
+        <span
+          data-testid="learn-node-check-changed-chip"
+          className="z-10 rounded-full bg-background ring-2 ring-background"
+        >
+          <span
+            className={cn(
+              "flex size-4 items-center justify-center rounded-full bg-warning text-white",
+              tokenForeground,
+            )}
+          >
+            <RefreshCwIcon className="size-2.5" strokeWidth={2.5} />
+          </span>
+        </span>
+      ) : count > 2 ? (
         <span
           data-testid="learn-node-status-overflow"
           className="z-10 rounded-full bg-background ring-2 ring-background"

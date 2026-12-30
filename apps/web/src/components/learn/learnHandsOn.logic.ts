@@ -70,9 +70,23 @@ export function resolveHandsOnTargetLockInput(
   };
 }
 
-export function latestLearnCheck(node: Pick<LearnNodeDocument, "lastCheck" | "twinRep">) {
+export function latestRecheckFailed(
+  node: Pick<LearnNodeDocument, "lastCheck" | "lastRecheckFailure">,
+): boolean {
+  const failure = node.lastRecheckFailure;
+  return failure !== undefined && (!node.lastCheck || failure.ranAt >= node.lastCheck.ranAt);
+}
+
+export function latestMainCheck(node: Pick<LearnNodeDocument, "lastCheck" | "lastRecheckFailure">) {
+  return latestRecheckFailed(node) ? node.lastRecheckFailure : node.lastCheck;
+}
+
+export function latestLearnCheck(
+  node: Pick<LearnNodeDocument, "lastCheck" | "lastRecheckFailure" | "twinRep">,
+) {
+  const main = latestMainCheck(node);
   const twin = node.twinRep?.lastCheck;
-  return twin && (!node.lastCheck || twin.ranAt >= node.lastCheck.ranAt) ? twin : node.lastCheck;
+  return twin && (!main || twin.ranAt >= main.ranAt) ? twin : main;
 }
 
 export function learnEvidenceQuizAttemptAt(
@@ -111,8 +125,9 @@ function ungradedStatus(check: LearnCheckResult | undefined): LearnUngradedCheck
   return status === "environment_blocked" || status === "inconclusive" ? status : undefined;
 }
 
-export const ungradedCheck = (node: Pick<LearnNodeDocument, "lastCheck" | "twinRep">) =>
-  ungradedStatus(latestLearnCheck(node));
+export const ungradedCheck = (
+  node: Pick<LearnNodeDocument, "lastCheck" | "lastRecheckFailure" | "twinRep">,
+) => ungradedStatus(latestLearnCheck(node));
 
 export type LearnNotchRestingState =
   | LearnUngradedCheck
@@ -127,7 +142,7 @@ export type LearnNotchRestingState =
 
 /** The one thing the resting pill says; a check in flight or a lost window outranks the rest. */
 export function deriveLearnNotchRestingState(input: {
-  readonly node: Pick<LearnNodeDocument, "lastCheck" | "twinRep"> | null;
+  readonly node: Pick<LearnNodeDocument, "lastCheck" | "lastRecheckFailure" | "twinRep"> | null;
   readonly targetLock: Pick<DesktopLearnTargetLock, "connected"> | null;
   readonly checking: boolean;
   readonly focusRunning: boolean;
@@ -137,13 +152,14 @@ export function deriveLearnNotchRestingState(input: {
   if (targetLock !== null && !targetLock.connected) return "target-lost";
   const status = node && ungradedCheck(node);
   if (status) return status;
+  const main = node && latestMainCheck(node);
   if (
-    node?.lastCheck?.passed === false ||
+    main?.passed === false ||
     (node?.twinRep?.status === "pending" && node.twinRep.lastCheck?.passed === false)
   ) {
     return "failing";
   }
-  if (node?.lastCheck?.passed === true) return "passing";
+  if (main?.passed === true) return "passing";
   if (node?.twinRep?.status === "pending") return "twin-rep-cue";
   if (focusRunning) return "focus-running";
   if (targetLock?.connected) return "target-locked";
@@ -228,12 +244,18 @@ export function parseLearnCheckOutputCriteria(output: string): ReadonlyArray<Lea
  * of time has none: its lines are partial.
  */
 export function learnCheckCriteria(
-  node: Pick<LearnNodeDocument, "lastCheck" | "lastCheckCriteria">,
+  node: Pick<
+    LearnNodeDocument,
+    "lastCheck" | "lastCheckCriteria" | "lastRecheckFailure" | "lastRecheckFailureCriteria"
+  >,
 ): ReadonlyArray<LearnCheckCriterion> {
-  if (isLearnCheckTimedOut(node.lastCheck)) return [];
-  const reported = node.lastCheckCriteria ?? [];
-  if (reported.length > 0 || !node.lastCheck) return reported;
-  return parseLearnCheckOutputCriteria(node.lastCheck.output);
+  const activeCheck = latestMainCheck(node);
+  const reported = latestRecheckFailed(node)
+    ? (node.lastRecheckFailureCriteria ?? [])
+    : (node.lastCheckCriteria ?? []);
+  if (isLearnCheckTimedOut(activeCheck)) return [];
+  if (reported.length > 0 || !activeCheck) return reported;
+  return parseLearnCheckOutputCriteria(activeCheck.output);
 }
 
 export type LearnTwinRepCheckState = "pending" | "passed" | "failed";
@@ -288,14 +310,20 @@ const tallyCriteria = (criteria: ReadonlyArray<LearnCheckCriterion>): LearnCheck
  * adds its own lines, or counts as one until it prints some.
  */
 export function tallyLearnCheck(
-  node: Pick<LearnNodeDocument, "lastCheck" | "lastCheckCriteria" | "twinRep">,
+  node: Pick<
+    LearnNodeDocument,
+    | "lastCheck"
+    | "lastCheckCriteria"
+    | "lastRecheckFailure"
+    | "lastRecheckFailureCriteria"
+    | "twinRep"
+  >,
 ): LearnCheckTally | null {
-  if (!node.lastCheck || ungradedCheck(node)) return null;
+  const main = latestMainCheck(node);
+  if (!main || ungradedCheck(node)) return null;
   const criteria = learnCheckCriteria(node);
   const own =
-    criteria.length > 0
-      ? tallyCriteria(criteria)
-      : { passed: node.lastCheck.passed ? 1 : 0, total: 1 };
+    criteria.length > 0 ? tallyCriteria(criteria) : { passed: main.passed ? 1 : 0, total: 1 };
   const twin = learnTwinRepCheckCriteria(node);
   if (twin === null) return own;
   const rep2 =
@@ -307,13 +335,12 @@ export function tallyLearnCheck(
 
 /** The step's check and, while one is issued, its Twin-Rep both pass. */
 export function isLearnCheckPassing(
-  node: Pick<LearnNodeDocument, "lastCheck" | "twinRep">,
+  node: Pick<LearnNodeDocument, "lastCheck" | "lastRecheckFailure" | "twinRep">,
 ): boolean {
+  const main = latestMainCheck(node);
   return (
     !ungradedCheck(node) &&
-    (node.lastCheck?.outcomeStatus
-      ? node.lastCheck.outcomeStatus === "passed"
-      : node.lastCheck?.passed === true) &&
+    (main?.outcomeStatus ? main.outcomeStatus === "passed" : main?.passed === true) &&
     (learnTwinRepCheckCriteria(node)?.state ?? "passed") === "passed"
   );
 }
