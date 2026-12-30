@@ -95,7 +95,7 @@ const settle = ({ own, shared }: StoredNotes): StoredNotes => {
 };
 
 /** The passage with the paragraph before and after it. */
-export const learnPassageContext = (material: string, { end, start }: LearnTextRange) => {
+const learnPassageContext = (material: string, { end, start }: LearnTextRange) => {
   const paragraph = material.lastIndexOf("\n\n", start);
   const before = paragraph <= 0 ? -1 : material.lastIndexOf("\n\n", paragraph - 1);
   const own = material.indexOf("\n\n", end);

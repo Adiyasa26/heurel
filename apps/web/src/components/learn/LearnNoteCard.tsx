@@ -3,7 +3,7 @@ import { LEARN_MARGIN_MAX_TURNS, type LearnNoteRecord } from "@heurel/contracts/
 import { T, useGT } from "gt-react";
 import {
   CrosshairIcon,
-  LockIcon,
+  EyeOffIcon,
   MessageCircleQuestionMarkIcon,
   PencilIcon,
   TextSearchIcon,
@@ -189,7 +189,7 @@ export function LearnNoteCard({
               {title}
             </span>
             {note.isPrivate ? (
-              <LockIcon
+              <EyeOffIcon
                 aria-label={gt`Private to me`}
                 className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
               />

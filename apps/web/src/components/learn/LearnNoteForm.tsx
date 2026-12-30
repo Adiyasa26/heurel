@@ -1,7 +1,7 @@
 import { LEARN_MARGIN_QUESTION_MAX_CHARS, LEARN_NOTE_MAX_CHARS } from "@heurel/contracts/learn";
 import * as Schema from "effect/Schema";
 import { T, useGT, Var } from "gt-react";
-import { LockIcon, LockOpenIcon } from "lucide-react";
+import { EyeIcon, EyeOffIcon } from "lucide-react";
 import { useState, type KeyboardEvent } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -81,7 +81,7 @@ export function LearnPrivacyToggle({
       title={isPrivate ? gt`The tutor cannot read this card` : gt`The tutor can read this card`}
       onClick={() => onChange(!isPrivate)}
     >
-      {isPrivate ? <LockIcon aria-hidden="true" /> : <LockOpenIcon aria-hidden="true" />}
+      {isPrivate ? <EyeOffIcon aria-hidden="true" /> : <EyeIcon aria-hidden="true" />}
       <T>Private to me</T>
     </Button>
   );
@@ -193,7 +193,7 @@ export function LearnNoteForm({
                 else ask(true);
               }}
             >
-              <LockIcon aria-hidden="true" />
+              <EyeOffIcon aria-hidden="true" />
               {saveProblem !== null ? (
                 <T>Save as private instead</T>
               ) : (
