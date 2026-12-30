@@ -341,6 +341,17 @@ describe("LearnService", () => {
           const replaced = yield* learn.getTree({ workspaceRoot });
           expect(replaced.courseCompletion?.missingCheckSlugs).toEqual(["tagged-unions"]);
 
+          // A broken check is not asked for, but its repair brings it back.
+          const material = path.join(nodesDir, "tagged-unions", "material.md");
+          const intact = yield* fileSystem.readFileString(material);
+          yield* fileSystem.writeFileString(material, intact.replace('"check":', '"fileCheck":'));
+          yield* learn.markRead({ workspaceRoot, nodeSlug: "generic-unwrap" });
+          const broken = yield* learn.getTree({ workspaceRoot });
+          expect(broken.courseCompletion?.status).toBe("completed-via-capstone");
+          yield* fileSystem.writeFileString(material, intact);
+          const repaired = yield* learn.getTree({ workspaceRoot });
+          expect(repaired.courseCompletion?.missingCheckSlugs).toEqual(["tagged-unions"]);
+
           yield* writeWorkspaceFile(workspaceRoot, "exercises/discriminated-unions.ts", "main");
           yield* learn.runCheck({ workspaceRoot, nodeSlug: "tagged-unions" });
           const done = yield* learn.getTree({ workspaceRoot });

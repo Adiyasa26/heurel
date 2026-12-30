@@ -66,6 +66,7 @@ import {
   nextLearnNotchTab,
   tallyLearnCheck,
 } from "../learnHandsOn.logic";
+import { activeLearnSavedRoute } from "../LearnSavedRoutes";
 import { useLearnShortcutLabel } from "../learnShortcuts";
 import {
   LearnCheckPanel,
@@ -339,6 +340,7 @@ function RestingPill({
     node && session.tree
       ? nextLearnModuleSlug(session.tree.nodes, node.slug, {
           recommendedGoal: session.tree.recommendedGoal,
+          routeSlugs: activeLearnSavedRoute(session.tree)?.steps,
           courseCompletion: session.tree.courseCompletion,
         })
       : null;

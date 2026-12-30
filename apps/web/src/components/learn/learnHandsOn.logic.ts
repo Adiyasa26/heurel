@@ -186,9 +186,15 @@ export function nextLearnModuleSlug(
   options?: {
     readonly routeGoal?: string | null | undefined;
     readonly recommendedGoal?: string | null | undefined;
+    /** The saved route being followed; it goes on after an early final project. */
+    readonly routeSlugs?: ReadonlyArray<string> | undefined;
     readonly courseCompletion?: LearnCourseCompletion | undefined;
   },
 ): string | null {
+  const { routeSlugs } = options ?? {};
+  if (routeSlugs?.some((slug) => nodes.some((node) => node.slug === slug))) {
+    return learnContinueSlug({ nodes }, { routeSlugs, from: currentSlug });
+  }
   const hasRouteOrGoal = Boolean(options?.routeGoal || options?.recommendedGoal);
   const hasDagStructure = nodes.some(
     (node) =>
@@ -416,7 +422,8 @@ export function isLearnObservationCheck(node: LearnCheckNode): boolean {
         hasLearnVisualPredicates(node) &&
         !node.assessmentCapability.hasFileCheck &&
         !node.checkSpec &&
-        node.verifierKind === "visual-uia"))
+        (node.assessmentCapability.needsWindowCheck === true ||
+          node.verifierKind === "visual-uia")))
   );
 }
 

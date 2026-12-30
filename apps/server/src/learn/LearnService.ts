@@ -1093,6 +1093,8 @@ const assemble = (
 const openCapstoneChecks = (
   nodes: ReadonlyArray<AssembledNode>,
   challenge: LearnOverlayService.LearnProgress["capstoneChallenge"],
+  // Only a check that can give mastery is asked for, so a broken one never holds the learner up.
+  isOpen: (node: AssembledNode) => boolean = canCertifyMastery,
 ) => {
   const capstone = nodes.find((node) => node.slug === challenge?.capstoneSlug);
   return capstone === undefined ||
@@ -1100,8 +1102,7 @@ const openCapstoneChecks = (
     challenge.finishedAt !== undefined
     ? []
     : learnCapstoneMissingChecks(
-        // Only a check that can give mastery is asked for, else the course could never finish.
-        nodes.map((node) => ({ ...node, hasCheck: canCertifyMastery(node) })),
+        nodes.map((node) => ({ ...node, hasCheck: isOpen(node) })),
         capstone,
       );
 };
@@ -1150,7 +1151,10 @@ const settleCapstoneChallenge = (
     challenge = { ...challenge, completedAt: run.ranAt };
   }
   const passed = { ...progress, capstoneChallenge: challenge };
-  return openCapstoneChecks(withStatuses(nodes, passed), challenge).length > 0
+  // A broken lesson is asked for again once it is repaired, so it keeps the finish open.
+  const isOwed = (node: AssembledNode) =>
+    canCertifyMastery(node) || node.masteryReadiness === "needs-repair";
+  return openCapstoneChecks(withStatuses(nodes, passed), challenge, isOwed).length > 0
     ? passed
     : {
         ...progress,
@@ -1582,8 +1586,14 @@ const hasExecutableCheck = (node: AssembledNode) =>
   node.fileCheck !== undefined ||
   (node.visualCheck !== undefined && node.visualCheck.predicates.length > 0);
 
+/** Whether passing the lesson's own check can master it; a `memory` lesson needs a quiz. */
 const canCertifyMastery = (node: AssembledNode) =>
-  isLearnReadinessCertifiable(node.masteryReadiness) && hasExecutableCheck(node);
+  hasExecutableCheck(node) &&
+  evidenceSatisfiesCognitiveType({
+    cognitiveType: node.cognitiveType,
+    verifier: "shell",
+    readiness: node.masteryReadiness,
+  });
 
 const canStartCapstoneEarly = (node: AssembledNode) =>
   node.role === "capstone" && node.status !== "owned" && canCertifyMastery(node);
@@ -1601,6 +1611,7 @@ const assessmentCapability = (
     node.source.twinRep?.checkSpec !== undefined || node.source.twinRep?.visualCheck !== undefined,
   hasFileCheck: node.fileCheck !== undefined,
   hasVisualCheck: node.visualCheck !== undefined,
+  ...(needsWindowCheck(node) ? { needsWindowCheck: true } : {}),
   verificationTier: nodeVerificationTier(state, node),
   ...(assessmentRevision === undefined ? {} : { assessmentRevision }),
   ...(node.source.wager === undefined ? {} : { wager: node.source.wager }),

@@ -2104,7 +2104,7 @@ export function deriveLearnCourseCompletion(
       node.role === "capstone" ? node.status === "owned" : isLearnNodeDone(node),
     );
   return {
-    status: allDone ? "completed" : passedEarly ? "completed-via-capstone" : "in-progress",
+    status: passedEarly ? "completed-via-capstone" : allDone ? "completed" : "in-progress",
     missingCheckSlugs: [],
   };
 }

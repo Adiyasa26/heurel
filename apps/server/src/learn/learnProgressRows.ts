@@ -321,6 +321,7 @@ const buildLessonLookup = (lessons: ReadonlyArray<LearnLesson>) => {
   return {
     slugOf: (id: string) => slugById.get(id),
     isRemoved: (id: string) => removedIds.has(id),
+    lastSlugOf: (id: string) => lessons.find((lesson) => lesson.id === id)?.slug,
     idOf: (slug: string) => {
       const id = idBySlug.get(slug);
       if (id === undefined) throw new Error("Progress names a lesson that the map does not have.");
@@ -565,7 +566,11 @@ const decodeCapstoneChallenge = (lookup: LessonLookup, raw: unknown): JsonObject
   const { capstoneLessonId, ...rest } = raw as JsonObject;
   if (typeof capstoneLessonId !== "string") return undefined;
   if (rest.finishedAt === undefined && lookup.isRemoved(capstoneLessonId)) return undefined;
-  const capstoneSlug = lookup.slugOf(capstoneLessonId);
+  // Another lesson may have taken the slug since; that must not reopen a finished course.
+  const capstoneSlug =
+    rest.finishedAt === undefined
+      ? lookup.slugOf(capstoneLessonId)
+      : lookup.lastSlugOf(capstoneLessonId);
   return capstoneSlug === undefined ? undefined : { ...rest, capstoneSlug };
 };
 

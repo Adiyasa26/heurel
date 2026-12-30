@@ -995,6 +995,8 @@ export const LearnNodeAssessmentCapability = Schema.Struct({
   hasTwinCheck: Schema.Boolean,
   hasFileCheck: Schema.Boolean,
   hasVisualCheck: Schema.Boolean,
+  /** The window check is the only one, whatever `verifierKind` says. */
+  needsWindowCheck: Schema.optional(Schema.Boolean),
   verificationTier: LearnVerificationTier,
   assessmentRevision: Schema.optional(LearnAssessmentRevision),
   wager: Schema.optional(LearnWagerSpec),
