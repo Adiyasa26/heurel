@@ -8,9 +8,9 @@ import type {
 } from "./textGeneration.ts";
 import { limitSection, sliceText } from "./textGenerationUtils.ts";
 
-export const LEARN_SOURCE_TEXT_MAX_CHARS = 14_000;
-export const LEARN_SOURCE_LESSONS_MAX_CHARS = 10_000;
-export const LEARN_SOURCE_SUGGESTION_LIMIT = 8;
+const LEARN_SOURCE_TEXT_MAX_CHARS = 14_000;
+const LEARN_SOURCE_LESSONS_MAX_CHARS = 10_000;
+const LEARN_SOURCE_SUGGESTION_LIMIT = 8;
 const SUGGESTION_MARKDOWN_MAX_CHARS = 12_000;
 const LESSON_HEADING_LIMIT = 12;
 
