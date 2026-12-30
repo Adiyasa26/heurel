@@ -162,6 +162,7 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
       "note-secret",
       "note-full",
       "note-changed",
+      "journal-entry-not-whole",
       "simplify-scope-too-large",
       "simplify-nothing-to-rewrite",
       "simplify-overlap",
@@ -253,6 +254,8 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
         return "This thread is full. Continue in the tutor chat.";
       case "note-changed":
         return "Someone changed who can read this card. Look at the card, then try again.";
+      case "journal-entry-not-whole":
+        return "This journal entry is too long to keep private, or its marker is in .heurel-learn/journal.md twice. Change it there, then try again.";
       case "simplify-scope-too-large":
         return "That is too much text. Select a sentence, a paragraph, or a section.";
       case "simplify-nothing-to-rewrite":
@@ -761,6 +764,7 @@ const requestProblemOf = (error: LearnError): LearnRequestProblem | undefined =>
     case "anchor-unresolved":
     case "note-full":
     case "note-changed":
+    case "journal-entry-not-whole":
     case "simplify-scope-too-large":
     case "simplify-nothing-to-rewrite":
     case "simplify-overlap":

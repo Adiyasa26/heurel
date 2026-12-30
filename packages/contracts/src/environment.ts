@@ -122,6 +122,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   learnPracticeSnapshot: Schema.optionalKey(Schema.Boolean),
   /** Serves `learn.askMarginQuestion` and the other note requests. */
   learnMarginNotes: Schema.optionalKey(Schema.Boolean),
+  /** `learn.getNotebook`, and `learn.setNotePrivacy` on journal entries. */
+  learnNotebook: Schema.optionalKey(Schema.Boolean),
   /** `learn.simplifyPassage` and the other simplification methods. */
   learnSimplify: Schema.optionalKey(Schema.Boolean),
   /** Serves `learn.suggestChangesFromSource`. */

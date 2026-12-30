@@ -1,5 +1,5 @@
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
-import { LEARN_MARGIN_MAX_TURNS, type LearnNoteRecord } from "@heurel/contracts/learn";
+import { LEARN_MARGIN_MAX_TURNS, type LearnLessonNote } from "@heurel/contracts/learn";
 import { T, useGT } from "gt-react";
 import {
   CrosshairIcon,
@@ -134,7 +134,7 @@ export function LearnNoteCard({
   onShowPassage,
   ref,
 }: {
-  readonly note: LearnNoteRecord;
+  readonly note: LearnLessonNote;
   readonly notes: LearnNotes;
   readonly cwd: string;
   readonly environmentId: EnvironmentId | null;

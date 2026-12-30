@@ -28,7 +28,11 @@ import {
   LearnTwinRep,
 } from "@heurel/contracts/learn";
 import { writeFileStringAtomically } from "@heurel/shared/atomicWrite";
-import { parseLearnJournalMarkdown, updateLearnJournalMarkdown } from "@heurel/shared/learnJournal";
+import {
+  isLearnJournalEntryWhole,
+  parseLearnJournalMarkdown,
+  updateLearnJournalMarkdown,
+} from "@heurel/shared/learnJournal";
 import { LEGACY_LEARN_DATA_DIR } from "@heurel/shared/legacyNames";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -277,6 +281,11 @@ export class LearnOverlayService extends Context.Service<
     readonly readJournal: (
       workspace: LearnWorkspace,
     ) => Effect.Effect<ReadonlyArray<LearnJournalEntry>, LearnStorageError | LearnPathEscapeError>;
+    /** Whether `readJournal` returns all text of an entry, which can be written by hand. */
+    readonly isJournalEntryWhole: (
+      workspace: LearnWorkspace,
+      entryId: string,
+    ) => Effect.Effect<boolean, LearnStorageError | LearnPathEscapeError>;
     readonly writeJournal: (
       workspace: LearnWorkspace,
       entries: ReadonlyArray<LearnJournalEntry>,
@@ -288,10 +297,19 @@ export class LearnOverlayService extends Context.Service<
       ReadonlyArray<LearnJournalProposal>,
       LearnStorageError | LearnPathEscapeError
     >;
+    /** Keeps only the pending ones. An answered one would hold its text where a tutor can read it. */
     readonly writeJournalProposals: (
       workspace: LearnWorkspace,
       courseId: string,
       proposals: ReadonlyArray<LearnJournalProposal>,
+    ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
+    /**
+     * Leaves only the pending ones of `courseId`. Nothing shows those that {@link copyCourseData}
+     * left under an older id, and answering the copy does not answer them.
+     */
+    readonly dropAnsweredJournalProposals: (
+      workspace: LearnWorkspace,
+      courseId: string,
     ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
     /** The notes that a tutor may read. Private ones are never in this folder. */
     readonly readMarginNotes: (
@@ -299,6 +317,16 @@ export class LearnOverlayService extends Context.Service<
       courseId: string,
     ) => Effect.Effect<ReadonlyArray<LearnNoteRecord>, LearnStorageError | LearnPathEscapeError>;
     readonly writeMarginNotes: (
+      workspace: LearnWorkspace,
+      courseId: string,
+      notes: ReadonlyArray<LearnNoteRecord>,
+    ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
+    /**
+     * Removes the copies of `notes` that {@link copyCourseData} left under an older id. A note that
+     * only the older id has, or has with a later change, stays. A file that cannot be read fails
+     * this only after the others are done.
+     */
+    readonly dropMarginNoteCopies: (
       workspace: LearnWorkspace,
       courseId: string,
       notes: ReadonlyArray<LearnNoteRecord>,
@@ -667,6 +695,13 @@ const make = Effect.gen(function* () {
     return text === undefined ? [] : parseLearnJournalMarkdown(text);
   });
 
+  const isJournalEntryWhole: LearnOverlayService["Service"]["isJournalEntryWhole"] = Effect.fn(
+    "LearnOverlayService.isJournalEntryWhole",
+  )(function* (workspace, entryId) {
+    const text = yield* readData(workspace, journalPath());
+    return text === undefined || isLearnJournalEntryWhole(text, entryId);
+  });
+
   const writeJournal: LearnOverlayService["Service"]["writeJournal"] = Effect.fn(
     "LearnOverlayService.writeJournal",
   )(function* (workspace, entries) {
@@ -688,7 +723,8 @@ const make = Effect.gen(function* () {
   const writeJournalProposals: LearnOverlayService["Service"]["writeJournalProposals"] = Effect.fn(
     "LearnOverlayService.writeJournalProposals",
   )(function* (workspace, courseId, proposals) {
-    const text = yield* encodeJournalProposals({ version: 1, proposals }).pipe(
+    const pending = proposals.filter(({ status }) => status === "pending");
+    const text = yield* encodeJournalProposals({ version: 1, proposals: pending }).pipe(
       Effect.mapError(
         (cause) =>
           new LearnStorageError({
@@ -701,6 +737,40 @@ const make = Effect.gen(function* () {
     yield* pinCourseId(workspace, courseId);
     yield* writeData(workspace, journalProposalsPath(courseId), text);
   });
+
+  /** Every course id that has overlay files here: the current one and those from before Separate. */
+  const listOverlayCourseIds = Effect.fnUntraced(function* (workspace: LearnWorkspace) {
+    const directory = path.join(workspace.dataDir, "overlay");
+    const names = yield* fileSystem.readDirectory(directory).pipe(
+      Effect.catchTags({
+        PlatformError: (cause) =>
+          isNotFound(cause)
+            ? Effect.succeed<ReadonlyArray<string>>([])
+            : Effect.fail(new LearnStorageError({ operation: "read", path: directory, cause })),
+      }),
+    );
+    return names.filter(isLearnCourseId);
+  });
+
+  const dropAnsweredJournalProposals: LearnOverlayService["Service"]["dropAnsweredJournalProposals"] =
+    Effect.fn("LearnOverlayService.dropAnsweredJournalProposals")(function* (workspace, currentId) {
+      for (const courseId of yield* listOverlayCourseIds(workspace)) {
+        const segments = journalProposalsPath(courseId);
+        const text = yield* readData(workspace, segments);
+        if (text === undefined) continue;
+        const file = yield* decodeJournalProposals(text).pipe(
+          Effect.mapError(corrupt(workspace, segments)),
+        );
+        const proposals = file.proposals.filter(
+          ({ status }) => courseId === currentId && status === "pending",
+        );
+        if (proposals.length === file.proposals.length) continue;
+        const kept = yield* encodeJournalProposals({ ...file, proposals }).pipe(
+          Effect.mapError(toWriteError(path.join(workspace.dataDir, ...segments))),
+        );
+        yield* writeData(workspace, segments, kept);
+      }
+    });
 
   const readMarginNotes: LearnOverlayService["Service"]["readMarginNotes"] = Effect.fn(
     "LearnOverlayService.readMarginNotes",
@@ -721,6 +791,30 @@ const make = Effect.gen(function* () {
     );
     yield* pinCourseId(workspace, courseId);
     yield* writeData(workspace, target, text);
+  });
+
+  const dropMarginNoteCopies: LearnOverlayService["Service"]["dropMarginNoteCopies"] = Effect.fn(
+    "LearnOverlayService.dropMarginNoteCopies",
+  )(function* (workspace, currentId, notes) {
+    const changedAt = new Map(notes.map(({ id, updatedAt }) => [id, updatedAt]));
+    const dropFrom = Effect.fnUntraced(function* (courseId: string) {
+      const segments = marginNotesPath(courseId);
+      const file = path.join(workspace.dataDir, ...segments);
+      const older = yield* readMarginNotes(workspace, courseId);
+      const kept = older.filter(({ id, updatedAt }) => updatedAt > (changedAt.get(id) ?? ""));
+      if (kept.length === older.length) return;
+      // A link here can lead to the current file.
+      if ((yield* realPathIfPresent(file)) !== file) return;
+      if (kept.length === 0) {
+        yield* fileSystem.remove(file, { force: true }).pipe(Effect.mapError(toWriteError(file)));
+        return;
+      }
+      const text = yield* formatLearnNotes(kept).pipe(Effect.mapError(toWriteError(file)));
+      yield* writeData(workspace, segments, text);
+    });
+    const olderIds = (yield* listOverlayCourseIds(workspace)).filter((id) => id !== currentId);
+    const outcomes = yield* Effect.forEach(olderIds, (id) => Effect.result(dropFrom(id)));
+    yield* Effect.forEach(outcomes, Effect.fromResult, { discard: true });
   });
 
   const readSimplifications: LearnOverlayService["Service"]["readSimplifications"] = Effect.fn(
@@ -757,11 +851,14 @@ const make = Effect.gen(function* () {
     readPatches,
     writePatches,
     readJournal,
+    isJournalEntryWhole,
     writeJournal,
     readJournalProposals,
     writeJournalProposals,
+    dropAnsweredJournalProposals,
     readMarginNotes,
     writeMarginNotes,
+    dropMarginNoteCopies,
     readSimplifications,
     writeSimplifications,
   });

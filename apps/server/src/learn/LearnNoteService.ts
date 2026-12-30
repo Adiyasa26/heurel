@@ -2,16 +2,22 @@ import type {
   LearnAskMarginQuestionInput,
   LearnCreateNoteInput,
   LearnDeleteNoteInput,
+  LearnGetNotebookInput,
+  LearnJournalEntry,
+  LearnJournalNote,
+  LearnLessonNote,
   LearnListNotesInput,
   LearnManualNote,
   LearnMarginQaNote,
   LearnMarginTurn,
+  LearnNotebook,
   LearnNoteRecord,
   LearnReanchorNoteInput,
   LearnSetNotePrivacyInput,
   LearnUpdateNoteInput,
 } from "@heurel/contracts/learn";
 import { LEARN_MARGIN_MAX_TURNS } from "@heurel/contracts/learn";
+import { sortLearnNotebook } from "@heurel/shared/learnNotebook";
 import { LEARN_PROFILE_GENERATION_MAX_CHARS } from "@heurel/shared/learnProfile";
 import { type LearnTextRange, resolveLearnSelectionAnchor } from "@heurel/shared/learnTree";
 import * as Context from "effect/Context";
@@ -44,7 +50,11 @@ export class LearnNoteService extends Context.Service<
   {
     readonly listNotes: (
       input: LearnListNotesInput,
-    ) => Effect.Effect<ReadonlyArray<LearnNoteRecord>, LearnError>;
+    ) => Effect.Effect<ReadonlyArray<LearnLessonNote>, LearnError>;
+    /** Every note and journal entry of the course, in reading order. */
+    readonly getNotebook: (
+      input: LearnGetNotebookInput,
+    ) => Effect.Effect<LearnNotebook, LearnError>;
     /** Asks the selected model once, without tools, and keeps the answer beside the passage. */
     readonly askMarginQuestion: (
       input: LearnAskMarginQuestionInput,
@@ -54,46 +64,91 @@ export class LearnNoteService extends Context.Service<
     ) => Effect.Effect<LearnManualNote, LearnError>;
     readonly updateNote: (
       input: LearnUpdateNoteInput,
-    ) => Effect.Effect<LearnNoteRecord, LearnError>;
+    ) => Effect.Effect<LearnLessonNote, LearnError>;
     /** Moves the note between the course folder and Heurel's own private folder. */
     readonly setNotePrivacy: (
       input: LearnSetNotePrivacyInput,
     ) => Effect.Effect<LearnNoteRecord, LearnError>;
     readonly reanchorNote: (
       input: LearnReanchorNoteInput,
-    ) => Effect.Effect<LearnNoteRecord, LearnError>;
+    ) => Effect.Effect<LearnLessonNote, LearnError>;
     readonly deleteNote: (input: LearnDeleteNoteInput) => Effect.Effect<void, LearnError>;
   }
 >()("heurel/learn/LearnNoteService") {}
 
-/** Both files of a course, each note in one of them. */
+/** The files with the notes of a course, each note in one of them. */
 interface StoredNotes {
   readonly shared: ReadonlyArray<LearnNoteRecord>;
+  /** The entries of `journal.md`. */
+  readonly journal: ReadonlyArray<LearnJournalNote>;
   readonly own: ReadonlyArray<LearnNoteRecord>;
 }
 
 const holdsSecret = (texts: ReadonlyArray<string>) =>
   texts.some((text) => hasLikelySecret(Buffer.from(text, "utf8")));
 
-const textsOf = (note: LearnNoteRecord): ReadonlyArray<string> => [
-  note.simplified?.text ?? "",
-  ...(note.kind === "note"
-    ? [note.body]
-    : note.turns.flatMap(({ answer, question }) => [question, answer])),
-];
+const textsOf = (note: LearnNoteRecord): ReadonlyArray<string> => {
+  switch (note.kind) {
+    case "journal":
+      return [note.body];
+    case "note":
+      return [note.simplified?.text ?? "", note.body];
+    case "margin-qa":
+      return [
+        note.simplified?.text ?? "",
+        ...note.turns.flatMap(({ answer, question }) => [question, answer]),
+      ];
+  }
+};
+
+const isJournalNote = (note: LearnNoteRecord): note is LearnJournalNote => note.kind === "journal";
+const isLessonNote = (note: LearnNoteRecord): note is LearnLessonNote => note.kind !== "journal";
+
+const toJournalNote = (
+  courseId: string,
+  { createdAt, id, kind, nodeSlug, text }: LearnJournalEntry,
+): LearnJournalNote => ({
+  id,
+  kind: "journal",
+  entryKind: kind,
+  courseId,
+  ...(nodeSlug === undefined ? {} : { nodeSlug }),
+  body: text.trim(),
+  isPrivate: false,
+  createdAt,
+  updatedAt: createdAt,
+});
+
+const toJournalEntry = (note: LearnJournalNote): LearnJournalEntry => ({
+  id: note.id,
+  kind: note.entryKind,
+  text: note.body,
+  ...(note.nodeSlug === undefined ? {} : { nodeSlug: note.nodeSlug }),
+  createdAt: note.createdAt,
+});
+
+const withoutEntries =
+  (ids: ReadonlySet<string>) =>
+  (entries: ReadonlyArray<LearnJournalEntry>): ReadonlyArray<LearnJournalEntry> =>
+    entries.some(({ id }) => ids.has(id)) ? entries.filter(({ id }) => !ids.has(id)) : entries;
 
 /**
  * A crash while a note changed places leaves it in both files. The later one is right, and when
- * nobody can say, the note stays private.
+ * nobody can say, the note stays private. A journal entry has no time of its last change, so there
+ * nobody can say.
  */
-const settle = ({ own, shared }: StoredNotes): StoredNotes => {
+const settle = ({ journal, own, shared }: StoredNotes): StoredNotes => {
   const sharedAt = new Map(shared.map((note) => [note.id, note.updatedAt]));
   const kept = own.filter(({ id, updatedAt }) => {
     const other = sharedAt.get(id);
     return other === undefined || updatedAt >= other;
   });
   const ownIds = new Set(kept.map((note) => note.id));
-  return { own: kept, shared: shared.filter((note) => !ownIds.has(note.id)) };
+  return {
+    own: kept,
+    shared: shared.filter((note) => !ownIds.has(note.id)),
+    journal: journal.filter((note) => !ownIds.has(note.id)),
+  };
 };
 
 /** The passage with the paragraph before and after it. */
@@ -153,14 +208,17 @@ const make = Effect.gen(function* () {
   });
 
   /** The note under the name that its lesson has now, and whether its passage is still there. */
-  const follow = (
+  const follow = <Note extends LearnNoteRecord>(
     course: LearnService.LearnNoteCourse,
-    { orphaned: _orphaned, ...note }: LearnNoteRecord,
-  ): LearnNoteRecord => {
+    stored: Note,
+  ): Note => {
+    const { orphaned: _orphaned, ...rest } = stored;
+    const note = rest as Note;
     if (note.nodeSlug === undefined) return note;
     const lesson = course.findLesson({ nodeSlug: note.nodeSlug, lessonId: note.lessonId });
     if (lesson === undefined) return { ...note, orphaned: true };
     const isLost =
+      isLessonNote(note) &&
       note.anchor !== undefined &&
       !lesson.locked &&
       resolveLearnSelectionAnchor(lesson.material, note.anchor) === null;
@@ -170,6 +228,15 @@ const make = Effect.gen(function* () {
       ...(lesson.lessonId === undefined ? {} : { lessonId: lesson.lessonId }),
       ...(isLost ? { orphaned: true } : {}),
     };
+  };
+
+  /** Where the passage of a note is in its lesson now. */
+  const startOf = (course: LearnService.LearnNoteCourse, note: LearnNoteRecord) => {
+    if (!isLessonNote(note) || note.anchor === undefined || note.nodeSlug === undefined) return;
+    const lesson = course.findLesson({ nodeSlug: note.nodeSlug, lessonId: note.lessonId });
+    const range =
+      lesson === undefined ? null : resolveLearnSelectionAnchor(lesson.material, note.anchor);
+    return range?.start ?? note.anchor.start;
   };
 
   const writeShared = (
@@ -188,24 +255,72 @@ const make = Effect.gen(function* () {
     const { courseUid } = course;
     const stored: StoredNotes = {
       shared: yield* overlay.readMarginNotes(course.workspace, course.courseId),
+      journal: (yield* overlay.readJournal(course.workspace)).map((entry) =>
+        toJournalNote(course.courseId, entry),
+      ),
       own: courseUid === undefined ? [] : yield* privateNotes.read(courseUid),
     };
-    const settled = settle(stored);
+    const decided = settle(stored);
+    const leftovers = stored.journal.filter((entry) => !decided.journal.includes(entry));
+    const wholeness = yield* Effect.forEach(leftovers, ({ id }) =>
+      overlay.isJournalEntryWhole(course.workspace, id),
+    );
+    // The learner can have edited the entry in the file since, so that text is kept as its own note.
+    const edited = leftovers.filter(
+      ({ body }, index) =>
+        wholeness[index] === true &&
+        !decided.own.some((note) => isJournalNote(note) && note.body === body),
+    );
+    const rescued = yield* Effect.forEach(edited, (entry) =>
+      Effect.map(random.uuidV4(), (uuid): LearnJournalNote => ({
+        ...entry,
+        id: `journal-${uuid}`,
+        isPrivate: true,
+      })),
+    );
+    const settled: StoredNotes = { ...decided, own: [...decided.own, ...rescued] };
     const cleanUp = Effect.gen(function* () {
-      if (settled.shared.length < stored.shared.length) yield* writeShared(course, settled.shared);
-      if (courseUid !== undefined && settled.own.length < stored.own.length) {
+      if (
+        courseUid !== undefined &&
+        (rescued.length > 0 || decided.own.length < stored.own.length)
+      ) {
         yield* privateNotes.write(courseUid, settled.own);
       }
+      if (settled.shared.length < stored.shared.length) yield* writeShared(course, settled.shared);
+      if (leftovers.length === 0) return;
+      if (wholeness.includes(false)) {
+        return yield* new LearnInvalidRequestError({ reason: "journal-entry-not-whole" });
+      }
+      // An entry that changed again since the read stays, and the next read looks at it.
+      yield* learn.changeJournal(course.workspace, (entries) =>
+        withoutEntries(
+          new Set(
+            entries
+              .filter(({ id, text }) =>
+                leftovers.some((entry) => entry.id === id && entry.body === text.trim()),
+              )
+              .map(({ id }) => id),
+          ),
+        )(entries),
+      );
     });
     return { cleanUp, settled };
   });
+
+  /** A note that becomes private or is deleted must not stay readable under an older course id. */
+  const dropCopies = (
+    { courseId, workspace }: LearnService.LearnNoteCourse,
+    notes: ReadonlyArray<LearnNoteRecord>,
+  ) => learn.dropMarginNoteCopies(workspace, courseId, notes);
 
   const requireNote = Effect.fnUntraced(function* (
     course: LearnService.LearnNoteCourse,
     stored: StoredNotes,
     noteId: string,
   ) {
-    const note = [...stored.own, ...stored.shared].find(({ id }) => id === noteId);
+    const note = [...stored.own, ...stored.shared, ...stored.journal].find(
+      ({ id }) => id === noteId,
+    );
     if (note === undefined) return yield* new LearnNoteNotFoundError({ noteId });
     return follow(course, note);
   });
@@ -228,6 +343,15 @@ const make = Effect.gen(function* () {
       }),
     );
 
+  /** Whether `journal.md` still has this text. An editor can save the file at any time. */
+  const isUnchanged = Effect.fnUntraced(function* (
+    { workspace }: LearnService.LearnNoteCourse,
+    { body, id }: LearnJournalNote,
+  ) {
+    const entry = (yield* overlay.readJournal(workspace)).find((other) => other.id === id);
+    return entry?.text.trim() === body && (yield* overlay.isJournalEntryWhole(workspace, id));
+  });
+
   /**
    * Saves `note` in the file that its privacy asks for, then takes it out of the other one. In
    * this order a crash between the two loses nothing, and {@link settle} finishes the move.
@@ -235,8 +359,9 @@ const make = Effect.gen(function* () {
   const store = Effect.fnUntraced(function* (
     course: LearnService.LearnNoteCourse,
     stored: StoredNotes,
-    { orphaned: _orphaned, ...note }: LearnNoteRecord,
+    changed: LearnNoteRecord,
   ) {
+    const { orphaned: _orphaned, ...note } = changed;
     if (!note.isPrivate && holdsSecret(textsOf(note))) {
       return yield* new LearnInvalidRequestError({ reason: "note-secret" });
     }
@@ -252,15 +377,30 @@ const make = Effect.gen(function* () {
       course.courseUid === undefined && courseUid !== undefined
         ? yield* privateNotes.read(courseUid)
         : stored.own;
+    const entry = note.isPrivate ? stored.journal.find(({ id }) => id === note.id) : undefined;
+    if (entry !== undefined)
+      yield* learn.dropAnsweredJournalProposals(course.workspace, course.courseId);
+    if (note.isPrivate && stored.shared.some(({ id }) => id === note.id)) {
+      yield* dropCopies(course, [note]);
+    }
     yield* Effect.uninterruptible(
       Effect.gen(function* () {
         if (note.isPrivate && courseUid !== undefined) {
           yield* privateNotes.write(courseUid, put(storedOwn));
+          if (entry !== undefined && !(yield* isUnchanged(course, entry))) {
+            yield* privateNotes.write(courseUid, storedOwn);
+            return yield* new LearnInvalidRequestError({ reason: "note-changed" });
+          }
           const shared = drop(stored.shared);
           if (shared.length < stored.shared.length) yield* writeShared(course, shared);
+          yield* learn.changeJournal(course.workspace, withoutEntries(new Set([note.id])));
           return;
         }
-        yield* writeShared(course, put(stored.shared));
+        if (note.kind === "journal") {
+          yield* learn.changeJournal(course.workspace, (entries) =>
+            entries.some(({ id }) => id === note.id) ? entries : [...entries, toJournalEntry(note)],
+          );
+        } else yield* writeShared(course, put(stored.shared));
         const own = drop(storedOwn);
         if (courseUid !== undefined && own.length < storedOwn.length) {
           yield* privateNotes.write(courseUid, own);
@@ -273,12 +413,12 @@ const make = Effect.gen(function* () {
   const laterThan = (note: LearnNoteRecord) =>
     Effect.map(now, (at) => (at > note.updatedAt ? at : note.updatedAt));
 
-  const change = (
+  const change = <Note extends LearnNoteRecord>(
     input: Parameters<typeof learn.readNoteCourse>[0] & { readonly noteId: string },
     edit: (
       note: LearnNoteRecord,
       course: LearnService.LearnNoteCourse,
-    ) => Effect.Effect<LearnNoteRecord, LearnError>,
+    ) => Effect.Effect<Note, LearnError>,
   ) =>
     changing(
       input,
@@ -290,26 +430,47 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  const listNotes: LearnNoteService["Service"]["listNotes"] = Effect.fn(
-    "LearnNoteService.listNotes",
-  )(function* (input) {
-    const { course, own, shared } = yield* locked(
+  const readAll = (input: Parameters<typeof learn.readNoteCourse>[0]) =>
+    locked(
       Effect.gen(function* () {
         const course = yield* learn.readNoteCourse(input);
         const { cleanUp, settled } = yield* readSettled(course);
         // The next read tries again. Until then the notes are at least shown as they should be.
-        yield* cleanUp.pipe(
+        const isMoveUnfinished = yield* cleanUp.pipe(
+          Effect.andThen(settled.own.length === 0 ? Effect.void : dropCopies(course, settled.own)),
+          Effect.as(false),
           Effect.catch((cause) =>
-            Effect.logWarning("Could not finish moving a Learn note.", { cause }),
+            Effect.logWarning("Could not finish moving a Learn note.", { cause }).pipe(
+              Effect.as(true),
+            ),
           ),
         );
-        return { course, ...settled };
+        return { course, isMoveUnfinished, ...settled };
       }),
     );
+
+  const listNotes: LearnNoteService["Service"]["listNotes"] = Effect.fn(
+    "LearnNoteService.listNotes",
+  )(function* (input) {
+    const { course, own, shared } = yield* readAll(input);
     return [...shared, ...own]
+      .filter(isLessonNote)
       .map((note) => follow(course, note))
       .filter((note) => input.nodeSlug === undefined || note.nodeSlug === input.nodeSlug)
       .toSorted((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
+  });
+
+  const getNotebook: LearnNoteService["Service"]["getNotebook"] = Effect.fn(
+    "LearnNoteService.getNotebook",
+  )(function* (input) {
+    const { course, isMoveUnfinished, journal, own, shared } = yield* readAll(input);
+    const items = [...shared, ...journal, ...own].map((note) => follow(course, note));
+    return {
+      courseId: course.courseId,
+      courseTitle: course.map.title,
+      items: sortLearnNotebook(course.map, items, (note) => startOf(course, note)),
+      ...(isMoveUnfinished ? { isMoveUnfinished } : {}),
+    };
   });
 
   const answer = Effect.fnUntraced(
@@ -450,7 +611,7 @@ const make = Effect.gen(function* () {
   const updateNote: LearnNoteService["Service"]["updateNote"] = Effect.fn(
     "LearnNoteService.updateNote",
   )(function* (input) {
-    return yield* change(input, (note) => {
+    return yield* change(input, (note): Effect.Effect<LearnLessonNote, LearnError> => {
       if (note.kind !== "note") return Effect.fail(new LearnNoteNotFoundError({ noteId: note.id }));
       return note.isPrivate === input.isPrivate
         ? Effect.succeed({ ...note, body: input.body })
@@ -461,7 +622,21 @@ const make = Effect.gen(function* () {
   const setNotePrivacy: LearnNoteService["Service"]["setNotePrivacy"] = Effect.fn(
     "LearnNoteService.setNotePrivacy",
   )(function* (input) {
-    return yield* change(input, (note) => Effect.succeed({ ...note, isPrivate: input.isPrivate }));
+    return yield* change(
+      input,
+      Effect.fnUntraced(function* (note, course) {
+        // What does not fit would be lost, because the whole entry leaves the file.
+        const isWhole =
+          !isJournalNote(note) ||
+          note.isPrivate ||
+          !input.isPrivate ||
+          (yield* overlay.isJournalEntryWhole(course.workspace, note.id));
+        if (!isWhole) {
+          return yield* new LearnInvalidRequestError({ reason: "journal-entry-not-whole" });
+        }
+        return { ...note, isPrivate: input.isPrivate };
+      }),
+    );
   });
 
   const reanchorNote: LearnNoteService["Service"]["reanchorNote"] = Effect.fn(
@@ -470,7 +645,7 @@ const make = Effect.gen(function* () {
     return yield* change(
       input,
       Effect.fnUntraced(function* (note, course) {
-        if (note.nodeSlug === undefined) {
+        if (note.kind === "journal" || note.nodeSlug === undefined) {
           return yield* new LearnInvalidRequestError({ reason: "anchor-unresolved" });
         }
         const lesson = yield* findLesson(course, {
@@ -491,9 +666,12 @@ const make = Effect.gen(function* () {
       input,
       Effect.fnUntraced(function* (course, stored) {
         const note = yield* requireNote(course, stored, input.noteId);
+        if (isLessonNote(note)) yield* dropCopies(course, [note]);
         const without = (notes: ReadonlyArray<LearnNoteRecord>) =>
           notes.filter(({ id }) => id !== note.id);
-        if (!note.isPrivate) yield* writeShared(course, without(stored.shared));
+        if (!note.isPrivate && note.kind === "journal") {
+          yield* learn.changeJournal(course.workspace, withoutEntries(new Set([note.id])));
+        } else if (!note.isPrivate) yield* writeShared(course, without(stored.shared));
         else if (course.courseUid !== undefined) {
           yield* privateNotes.write(course.courseUid, without(stored.own));
         }
@@ -503,6 +681,7 @@ const make = Effect.gen(function* () {
 
   return LearnNoteService.of({
     listNotes,
+    getNotebook,
     askMarginQuestion,
     createNote,
     updateNote,

@@ -7,7 +7,7 @@ import {
   type LearnZoomLevel,
 } from "@heurel/contracts/learn";
 
-export type LearnView = "map" | "lesson";
+export type LearnView = "map" | "lesson" | "notebook";
 export interface LearnStudioSearch {
   readonly view?: LearnView;
   readonly draft?: LearnDraftId;
@@ -47,7 +47,7 @@ export function parseLearnStudioSearch(raw: unknown): LearnStudioSearch {
   const { starter } = record;
   const view = record.view === "intro" ? "map" : record.view;
   return {
-    ...(view === "map" || view === "lesson" ? { view } : {}),
+    ...(view === "map" || view === "lesson" || view === "notebook" ? { view } : {}),
     ...(starter === "language" || starter === "data" || starter === "music" ? { starter } : {}),
     ...(isLearnDraftId(draft) ? { draft } : {}),
     ...(env ? { env } : {}),

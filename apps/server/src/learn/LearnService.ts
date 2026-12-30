@@ -50,6 +50,7 @@ import {
   type LearnNodeReadiness,
   type LearnNodeRole,
   type LearnNodeStatus,
+  type LearnNoteRecord,
   type LearnPatchOp,
   type LearnPatchRecord,
   type LearnPreflightInput,
@@ -101,6 +102,7 @@ import {
   parseSafeCheckArgv,
 } from "@heurel/shared/learnCompiler";
 import { computeFsrsRetrievability, isFsrsDue, reviewFsrsCard } from "@heurel/shared/learnFsrs";
+import type { LearnNotebookCourse } from "@heurel/shared/learnNotebook";
 import { parseLearnPracticeUrl } from "@heurel/shared/learnPracticeUrl";
 import {
   ASSISTED_HINT_LEVEL,
@@ -201,6 +203,7 @@ import { decodeConnectedCourseFile } from "./learnConnectedCourseFile.ts";
 import { makeLearnMaterialFiles } from "./learnMaterialFiles.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
 import { gradeLearnPretest, sampleLearnPretest, sampleLearnUnlockCheck } from "./learnPretest.ts";
+import { makeLearnPrivateNotes } from "./learnPrivateNotes.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import { evaluateLearnUiPredicates } from "./learnUiPredicates.ts";
 import * as LearnVerifierRunner from "./LearnVerifierRunner.ts";
@@ -286,6 +289,25 @@ export class LearnService extends Context.Service<
       input: { readonly workspaceRoot: string; readonly courseId?: string | undefined },
       options?: { readonly forChange?: boolean },
     ) => Effect.Effect<LearnNoteCourse, LearnError>;
+    /** Removes the other copy of an entry's text: the tutor's proposal that it came from. */
+    readonly dropAnsweredJournalProposals: (
+      workspace: LearnOverlayService.LearnWorkspace,
+      courseId: string,
+    ) => Effect.Effect<void, LearnError>;
+    /**
+     * Removes what Separate left of these notes under an older course id. Refuses when the
+     * course is not `courseId` any more, because then the newer id has the only good copy.
+     */
+    readonly dropMarginNoteCopies: (
+      workspace: LearnOverlayService.LearnWorkspace,
+      courseId: string,
+      notes: ReadonlyArray<LearnNoteRecord>,
+    ) => Effect.Effect<void, LearnError>;
+    /** Changes `journal.md` between the other writes to it. Returning the same list writes nothing. */
+    readonly changeJournal: (
+      workspace: LearnOverlayService.LearnWorkspace,
+      change: (entries: ReadonlyArray<LearnJournalEntry>) => ReadonlyArray<LearnJournalEntry>,
+    ) => Effect.Effect<void, LearnError>;
     /** Records a pending proposal; nothing changes until someone accepts it. */
     readonly proposePatch: (
       input: LearnProposePatchInput,
@@ -469,6 +491,7 @@ export interface LearnNoteLesson {
 export interface LearnNoteCourse {
   readonly workspace: LearnOverlayService.LearnWorkspace;
   readonly courseId: string;
+  readonly map: LearnNotebookCourse;
   /** Undefined until the course is opened for the first time. */
   readonly courseUid?: string | undefined;
   readonly ensureCourseUid: Effect.Effect<string, LearnError>;
@@ -2001,6 +2024,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const overlay = yield* LearnOverlayService.LearnOverlayService;
+  const privateNotes = yield* makeLearnPrivateNotes;
   const results = yield* LearnCourseResults.LearnCourseResults;
   const verifier = yield* LearnVerifierRunner.LearnVerifierRunner;
   const fileVerifier = yield* LearnFileVerifier.LearnFileVerifier;
@@ -2529,6 +2553,25 @@ const make = Effect.gen(function* () {
           ],
         };
 
+  /**
+   * The journal without the entries that are private by now. A move that did not finish leaves them
+   * in the file, and anyone who can read the course gets this list.
+   */
+  const withoutPrivate = Effect.fnUntraced(function* ({ journal, results: { found } }: Assembled) {
+    if (journal.length === 0 || found.courseUid === undefined) return journal;
+    return yield* privateNotes.read(found.courseUid).pipe(
+      Effect.map((notes) => {
+        const ids = new Set(notes.map(({ id }) => id));
+        return journal.filter(({ id }) => !ids.has(id));
+      }),
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not see which Learn journal entries are private.", { cause }).pipe(
+          Effect.as<Assembled["journal"]>([]),
+        ),
+      ),
+    );
+  });
+
   const snapshot = Effect.fn("LearnService.snapshot")(function* (state: Assembled) {
     const updatedAt = yield* now;
     const activeNodeSlug = defaultActiveSlug(state);
@@ -2561,6 +2604,7 @@ const make = Effect.gen(function* () {
       })
       .map(withCurrentSlug)
       .filter(({ nodeSlug }) => state.bySlug.has(nodeSlug));
+    const journal = yield* withoutPrivate(state);
     const { relationships } = resolveLearnRelationships(
       new Set(state.course.nodes.map((node) => node.slug)),
       state.course.relationships,
@@ -2655,7 +2699,7 @@ const make = Effect.gen(function* () {
         : { lastSessionHandoff: state.progress.lastSessionHandoff }),
       ...(state.course.clusters === undefined ? {} : { clusters: state.course.clusters }),
       ...(state.course.handsOn === undefined ? {} : { handsOn: state.course.handsOn }),
-      ...(state.journal.length === 0 ? {} : { journal: state.journal.map(withCurrentSlug) }),
+      ...(journal.length === 0 ? {} : { journal: journal.map(withCurrentSlug) }),
       ...(pendingJournalProposals.length === 0
         ? {}
         : { pendingJournalProposals: pendingJournalProposals.map(withCurrentSlug) }),
@@ -2787,6 +2831,7 @@ const make = Effect.gen(function* () {
     return {
       workspace: state.workspace,
       courseId: state.courseId,
+      map: { title: state.course.title, clusters: state.course.clusters, nodes: state.nodes },
       courseUid: found.courseUid,
       ensureCourseUid: results.ensureCourseUid(found, toCourseMap(state)),
       findLesson: ({ lessonId, nodeSlug }) => {
@@ -2805,6 +2850,29 @@ const make = Effect.gen(function* () {
       },
     };
   });
+
+  const changeJournal: LearnService["Service"]["changeJournal"] = Effect.fn(
+    "LearnService.changeJournal",
+  )(function* (workspace, change) {
+    const entries = yield* overlay.readJournal(workspace);
+    const next = change(entries);
+    if (next !== entries) yield* overlay.writeJournal(workspace, next);
+  }, locked);
+
+  const dropAnsweredJournalProposals: LearnService["Service"]["dropAnsweredJournalProposals"] = (
+    workspace,
+    courseId,
+  ) => locked(overlay.dropAnsweredJournalProposals(workspace, courseId));
+
+  const dropMarginNoteCopies: LearnService["Service"]["dropMarginNoteCopies"] = Effect.fn(
+    "LearnService.dropMarginNoteCopies",
+  )(function* (workspace, courseId, notes) {
+    const { found } = yield* readMap(workspace, undefined);
+    if (found.courseId !== courseId) {
+      return yield* new LearnInvalidRequestError({ reason: "note-changed" });
+    }
+    yield* overlay.dropMarginNoteCopies(workspace, courseId, notes);
+  }, locked);
 
   const proposePatch: LearnService["Service"]["proposePatch"] = Effect.fn(
     "LearnService.proposePatch",
@@ -4350,14 +4418,7 @@ const make = Effect.gen(function* () {
     };
     const nextJournal = [...state.journal, entry];
     yield* overlay.writeJournal(state.workspace, nextJournal);
-    const nextProposals =
-      proposal === undefined
-        ? state.journalProposals
-        : state.journalProposals.map((candidate) =>
-            candidate.id === proposal.id
-              ? { ...candidate, status: "accepted" as const, updatedAt: createdAt }
-              : candidate,
-          );
+    const nextProposals = state.journalProposals.filter(({ id }) => id !== proposal?.id);
     if (proposal !== undefined) {
       yield* overlay.writeJournalProposals(state.workspace, state.courseId, nextProposals);
     }
@@ -4368,16 +4429,11 @@ const make = Effect.gen(function* () {
     "LearnService.removeJournalEntry",
   )(function* (input) {
     const state = yield* loadForChange(input);
-    const updatedAt = yield* now;
     const pendingProposal = state.journalProposals.find(
       (candidate) => candidate.id === input.entryId && candidate.status === "pending",
     );
     if (pendingProposal !== undefined) {
-      const nextProposals = state.journalProposals.map((candidate) =>
-        candidate.id === pendingProposal.id
-          ? { ...candidate, status: "discarded" as const, updatedAt }
-          : candidate,
-      );
+      const nextProposals = state.journalProposals.filter(({ id }) => id !== pendingProposal.id);
       yield* overlay.writeJournalProposals(state.workspace, state.courseId, nextProposals);
       return yield* snapshot({ ...state, journalProposals: nextProposals });
     }
@@ -5399,6 +5455,9 @@ const make = Effect.gen(function* () {
     endRun,
     readNode,
     readNoteCourse,
+    changeJournal,
+    dropAnsweredJournalProposals,
+    dropMarginNoteCopies,
     proposePatch,
     proposePatches,
     readLessonTexts,

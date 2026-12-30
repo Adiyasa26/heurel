@@ -1,7 +1,9 @@
+import type { LearnJournalEntry } from "@heurel/contracts/learn";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   formatLearnJournalMarkdown,
+  isLearnJournalEntryWhole,
   parseLearnJournalMarkdown,
   updateLearnJournalMarkdown,
 } from "./learnJournal.ts";
@@ -108,6 +110,25 @@ describe("learnJournal", () => {
     expect(removed).toContain("Scratch notes under a broken marker.");
     expect(removed).not.toContain("Ship billing.");
     expect(parseLearnJournalMarkdown(removed)).toEqual([added]);
+  });
+
+  it("knows an entry with a copied marker is not whole, and fills a marker without text", () => {
+    const entry: LearnJournalEntry = {
+      id: "journal-1",
+      kind: "insight",
+      text: "First",
+      createdAt: "2026-12-30T10:00:00.000Z",
+    };
+    const first = formatLearnJournalMarkdown([entry]);
+    expect(isLearnJournalEntryWhole(first, entry.id)).toBe(true);
+    const copied = `${first}\n${first.slice(first.indexOf("<!--")).replace("First", "Second")}`;
+    expect(parseLearnJournalMarkdown(copied)).toHaveLength(1);
+    expect(isLearnJournalEntryWhole(copied, entry.id)).toBe(false);
+
+    const emptied = first.replace("First", "");
+    expect(parseLearnJournalMarkdown(updateLearnJournalMarkdown(emptied, [entry]))).toEqual([
+      entry,
+    ]);
   });
 
   it("writes a fresh journal with its header and adds one above a blank preamble", () => {
