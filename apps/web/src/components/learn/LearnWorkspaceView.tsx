@@ -487,7 +487,8 @@ export function LearnWorkspaceView({
   const [prevPlannedRequestKey, setPrevPlannedRequestKey] = useState<string | null>(null);
   const [suppressedPlannedKey, setSuppressedPlannedKey] = useState<string | null>(null);
   const [pretestOpen, setPretestOpen] = useState(false);
-  const [dismissingPretest, setDismissingPretest] = useState(false);
+  const [dismissingPretestKey, setDismissingPretestKey] = useState<string | null>(null);
+  const dismissingPretest = dismissingPretestKey === (tree?.resultsKey ?? "");
   const [prevFolderLocationKey, setPrevFolderLocationKey] = useState(folderLocationKey);
   const [prevLoadedCourseId, setPrevLoadedCourseId] = useState<string | null>(
     tree?.courseId ?? courseId ?? null,
@@ -511,7 +512,7 @@ export function LearnWorkspaceView({
     setUpdatingConnectedSourceIds(new Set());
     setConnectingCourse(false);
     setPretestOpen(false);
-    setDismissingPretest(false);
+    setDismissingPretestKey(null);
   } else if (prevLoadedCourseId === null && loadedCourseKey !== null) {
     setPrevLoadedCourseId(loadedCourseKey);
   }
@@ -1058,6 +1059,17 @@ export function LearnWorkspaceView({
     applyTree(result.data);
   };
 
+  const isCurrentCourse = () => {
+    const current = activePracticeContextRef.current;
+    return (
+      current.mounted &&
+      current.environmentId === environmentId &&
+      isSameLearnWorkspaceRoot(current.workspaceRoot, workspaceRoot) &&
+      current.courseId === tree?.courseId &&
+      current.resultsKey === tree?.resultsKey
+    );
+  };
+
   const refreshActiveNodeAfterClusterChange = async (nextTree: LearnTreeSnapshot) => {
     if (!workspaceRoot || !activeSlug) return;
     const reread = await client.readNode({
@@ -1065,7 +1077,7 @@ export function LearnWorkspaceView({
       courseId: nextTree.courseId,
       nodeSlug: activeSlug,
     });
-    if (reread.ok) cacheNodeDoc(reread.data);
+    if (reread.ok && isCurrentCourse()) cacheNodeDoc(reread.data);
   };
 
   const testOutCluster = async (clusterId: string, score: number, unassisted: boolean) => {
@@ -1110,13 +1122,14 @@ export function LearnWorkspaceView({
 
   const dismissPretest = async () => {
     if (!workspaceRoot || !tree || !permissions.canDismissPretest || dismissingPretest) return;
-    setDismissingPretest(true);
+    setDismissingPretestKey(tree.resultsKey ?? "");
     const result = await client.dismissPretest({
       workspaceRoot,
       courseId: tree.courseId,
       resultsKey: tree.resultsKey,
     });
-    setDismissingPretest(false);
+    if (!isCurrentCourse()) return;
+    setDismissingPretestKey(null);
     if (!result.ok) {
       setError(result.message);
       return;
@@ -1126,6 +1139,7 @@ export function LearnWorkspaceView({
   };
 
   const handlePretestCompleted = (result: LearnSubmitPretestResult) => {
+    if (!isCurrentCourse()) return;
     setError(null);
     applyTree(result.tree);
     void refreshActiveNodeAfterClusterChange(result.tree);
@@ -2503,6 +2517,7 @@ export function LearnWorkspaceView({
                 <Button
                   size="xs"
                   data-testid="learn-pretest-start"
+                  disabled={dismissingPretest}
                   onClick={() => setPretestOpen(true)}
                 >
                   <T>Check what I know</T>
@@ -3190,7 +3205,9 @@ export function LearnWorkspaceView({
                   changeMapMode("graph");
                   useLearnStudioStore.getState().setSelectedFilter("due");
                 }}
-                onOpenPretest={canOpenPretest ? () => setPretestOpen(true) : undefined}
+                onOpenPretest={
+                  canOpenPretest && !dismissingPretest ? () => setPretestOpen(true) : undefined
+                }
                 handsOn={handsOnControls}
               />
             ) : null}

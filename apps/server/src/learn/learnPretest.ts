@@ -88,7 +88,10 @@ const findLinkedFigure = (
     (primitive): primitive is LearnDataFigureSpec =>
       primitive.kind === "data-figure" && primitive.id === question.figureId,
   );
-  return match;
+  if (match === undefined) return undefined;
+  // The lesson's revealable explanation can give away the answer to the linked question.
+  const { takeaway: _takeaway, ...figure } = match;
+  return figure;
 };
 
 const toAutoGradableQuestion = (

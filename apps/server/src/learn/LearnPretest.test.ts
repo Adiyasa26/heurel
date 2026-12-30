@@ -391,9 +391,10 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
           expect(serialized).not.toContain("correctIndices");
           expect(serialized).not.toContain("sampleAnswer");
           expect(serialized).not.toContain("Secret explanation");
-          expect(pretest.questions.find((q) => q.questionId === "q-mem-1")?.figure?.id).toBe(
-            "fig-bars",
-          );
+          const figure = pretest.questions.find((q) => q.questionId === "q-mem-1")?.figure;
+          expect(figure?.id).toBe("fig-bars");
+          expect(figure?.readFirstPrompt).toBe(SAMPLE_FIGURE.readFirstPrompt);
+          expect(figure).not.toHaveProperty("takeaway");
 
           // Case #22: Stale resultsKey is refused with zero partial write.
           const staleExit = yield* Effect.exit(
