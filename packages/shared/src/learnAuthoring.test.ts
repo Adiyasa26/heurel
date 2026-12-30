@@ -118,7 +118,9 @@ describe("LEARN_AUTHORING_PACK", () => {
     const withFigure = parseLearnNodeMarkdown(
       templateOf("forms/article.md").replace("---\n", () => `---\n${figure}`),
     );
-    expect(withFigure.visualPrimitives).toMatchObject([{ kind: "data-figure", chartType: "bars" }]);
+    expect(withFigure.visualPrimitives).toMatchObject([
+      { chartType: "bars", readFirstPrompt: expect.any(String), takeaway: expect.any(String) },
+    ]);
 
     const quiz = parseLearnNodeMarkdown(templateOf("forms/quiz.md"));
     expect(quiz.quiz?.passThreshold).toBe(0.66);

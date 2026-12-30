@@ -459,11 +459,11 @@ visualPrimitives:
         value: 10
     altText: Two bars from zero. Linear search needs up to 1,000 comparisons, binary search up to 10.
     sourceNote: "Counted for n = 1,000: linear n, binary floor(log2 n) + 1."
-    readFirstPrompt: Which search gains more from a list twice as long?
-    takeaway: Doubling the list doubles the linear worst case but adds one comparison to binary search.
+    readFirstPrompt: About how many times fewer comparisons does binary search need here?
+    takeaway: About 100 times fewer, because each comparison halves the names that are left.
 \`\`\`
 
-\`points\` takes the same items, one per observation, with \`group\` naming its series. \`paired\` items are \`{ id, label, before, after }\`, with \`beforeLabel\` and \`afterLabel\` on the figure. Use your lesson's real numbers, or set \`schematic: true\`.
+\`bars\` items may add \`denominator\`. \`points\` items are \`{ label, value }\`, one per observation, with an optional \`group\` naming the series; put sample sizes in \`sourceNote\`. \`paired\` items are \`{ id, label, before, after }\`, with \`beforeLabel\` and \`afterLabel\` on the figure. Use your lesson's real numbers, or set \`schematic: true\`.
 
 ## Template
 
