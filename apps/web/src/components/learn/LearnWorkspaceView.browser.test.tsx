@@ -687,7 +687,7 @@ function Workspace({
           nodeSlug={nodeSlug}
           {...(view ? { view, onViewChange: setView } : {})}
           onNodeChange={(slug, next) => {
-            if (view && next) setView(next);
+            if (view) setView(next ?? view);
             onNodeChange?.(slug);
             if (followSelection) {
               if (asyncSelection) {
@@ -6776,47 +6776,63 @@ describe("LearnWorkspaceView Hands-On session", () => {
         },
       ],
     };
-    let shown: LearnTreeSnapshot = { ...base, pendingSuggestions: [patch] };
-    const client = {
-      ...createClient(shown, parent),
-      getTree: vi.fn(async () => ({ ok: true as const, data: shown })),
-      readNode: vi.fn(async ({ nodeSlug }: { readonly nodeSlug: string }) => ({
-        ok: true as const,
-        data: nodeSlug === "chamfer" ? child : parent,
-      })),
-      resolvePatch: vi.fn(async ({ action }: { readonly action: string }) => {
-        shown = action === "accept" ? withChild : base;
-        return { ok: true as const, data: parent };
-      }),
-    };
-    rpc.client = client;
-    await using _screen = await render(
-      <Workspace workspaceRoot="/workspace/suggestions" followSelection />,
-      { router: "/learn" },
-    );
-    const banner = page.getByTestId("learn-suggestions-banner");
-    await expect
-      .element(banner)
-      .toMatchTextContent(/Your tutor suggests an extra lesson: Chamfer basics/);
-    await expect.element(banner).toMatchTextContent(/The bevel check failed three times\./);
-    await userEvent.click(page.getByRole("button", { name: "Preview" }));
-    await expect.element(page.getByText("Start with one edge.")).toBeVisible();
-    await userEvent.click(
-      page.getByRole("dialog").getByRole("button", { name: "Add lesson", exact: true }),
-    );
-    await expect.element(banner).not.toBeInTheDocument();
-    expect(client.resolvePatch).toHaveBeenLastCalledWith(
-      expect.objectContaining({ patchId: patch.id, action: "accept" }),
-    );
+    for (const leavesFirst of [false, true]) {
+      let shown: LearnTreeSnapshot = { ...base, pendingSuggestions: [patch] };
+      let answered = Promise.resolve();
+      const client = {
+        ...createClient(shown, parent),
+        getTree: vi.fn(async () => ({ ok: true as const, data: shown })),
+        readNode: vi.fn(async ({ nodeSlug }: { readonly nodeSlug: string }) => ({
+          ok: true as const,
+          data: nodeSlug === "chamfer" ? child : parent,
+        })),
+        resolvePatch: vi.fn(async ({ action }: { readonly action: string }) => {
+          await answered;
+          shown = action === "accept" ? withChild : base;
+          return { ok: true as const, data: parent };
+        }),
+      };
+      rpc.client = client;
+      await using _screen = await render(
+        <Workspace workspaceRoot="/workspace/suggestions" initialView="map" followSelection />,
+        { router: "/learn" },
+      );
+      const banner = page.getByTestId("learn-suggestions-banner");
+      await expect
+        .element(banner)
+        .toMatchTextContent(/Your tutor suggests an extra lesson: Chamfer basics/);
+      await expect.element(banner).toMatchTextContent(/The bevel check failed three times\./);
+      await userEvent.click(page.getByRole("button", { name: "Preview" }));
+      await expect.element(page.getByText("Start with one edge.")).toBeVisible();
+      await userEvent.click(
+        page.getByRole("dialog").getByRole("button", { name: "Add lesson", exact: true }),
+      );
+      await expect.element(banner).not.toBeInTheDocument();
+      expect(client.resolvePatch).toHaveBeenLastCalledWith(
+        expect.objectContaining({ patchId: patch.id, action: "accept" }),
+      );
 
-    await expect.poll(() => useLearnStudioStore.getState().activeSlug).toBe("chamfer");
-    await expect.element(page.getByRole("button", { name: "Remove this lesson" })).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Remove this lesson" }));
-    await expect.poll(() => useLearnStudioStore.getState().activeSlug).toBe("bevel");
-    expect(useLearnStudioStore.getState().lessonOpen).toBe(true);
-    await expect
-      .element(page.getByRole("button", { name: "Remove this lesson" }))
-      .not.toBeInTheDocument();
+      const remove = page.getByRole("button", { name: "Remove this lesson" });
+      await expect.element(remove).toBeVisible();
+      const { promise, resolve: answer } = Promise.withResolvers<void>();
+      answered = promise;
+      await userEvent.click(remove);
+      if (leavesFirst) await userEvent.click(page.getByTestId("learn-back-to-map"));
+      const reads = client.getTree.mock.calls.length;
+      answer();
+      await expect.poll(() => client.getTree.mock.calls.length).toBeGreaterThan(reads);
+      await expect.element(remove).not.toBeInTheDocument();
+      const parentLesson = page.getByRole("heading", {
+        name: "Bevel & Weighted Normals",
+        level: 1,
+      });
+      if (leavesFirst) {
+        await expect.element(page.getByTestId("learn-skill-tree-viewport")).toBeVisible();
+        await expect.element(parentLesson).not.toBeInTheDocument();
+      } else {
+        await expect.element(parentLesson).toBeVisible();
+      }
+    }
   });
 
   it("offers the final project, then its open checks, and never shows a skipped lesson as mastered", async () => {

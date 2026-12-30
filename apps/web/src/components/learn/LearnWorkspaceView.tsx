@@ -747,11 +747,13 @@ export function LearnWorkspaceView({
     setNodeDocs((prev) => ({ ...prev, [nodeDocumentKey(doc.courseId, doc.slug)]: doc }));
   const activeSlugRef = useRef(activeSlug);
   const lessonOpenRef = useRef(lessonOpen);
+  const requestedRef = useRef({ nodeSlug, preferredSlug });
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- answers land after awaits, so they must see the lesson on screen now, not the one their closure captured
   useEffect(() => {
     activeSlugRef.current = activeSlug;
     lessonOpenRef.current = lessonOpen;
-  }, [activeSlug, lessonOpen]);
+    requestedRef.current = { nodeSlug, preferredSlug };
+  }, [activeSlug, lessonOpen, nodeSlug, preferredSlug]);
 
   const publish = (next: {
     readonly tree: LearnTreeSnapshot | null;
@@ -787,11 +789,19 @@ export function LearnWorkspaceView({
     }
     setTree(next);
     setCourseMissing(false);
-    const resolvedSlug = pickInitialLearnNodeSlug(next, preferredSlug ?? next.activeNodeSlug);
+    const requested = requestedRef.current;
+    const resolvedSlug = pickInitialLearnNodeSlug(
+      next,
+      requested.preferredSlug ?? next.activeNodeSlug,
+    );
     publish({ tree: next, loadingTree: false, courseMissing: false, activeSlug: resolvedSlug });
     // A `node` param from another course or a deleted node would otherwise stick in the URL.
-    if (nodeSlug !== undefined && resolvedSlug !== null && nodeSlug !== resolvedSlug) {
-      onNodeChange(resolvedSlug);
+    if (
+      requested.nodeSlug !== undefined &&
+      resolvedSlug !== null &&
+      requested.nodeSlug !== resolvedSlug
+    ) {
+      onNodeChange(resolvedSlug, lessonOpenRef.current ? "lesson" : "map");
     }
   };
 
@@ -1350,10 +1360,9 @@ export function LearnWorkspaceView({
     // the open lesson picks another one, so whether it is still open is read before that.
     const next = await client.getTree({ workspaceRoot, courseId: result.data.courseId });
     if (!isCurrentCourse()) return true;
-    const isShown = activeSlugRef.current === nodeDoc.slug;
+    const isShown = lessonOpenRef.current && activeSlugRef.current === nodeDoc.slug;
     if (next.ok) applyTree(next.data);
-    if (isShown && lessonOpenRef.current) openLesson(result.data.slug);
-    else if (isShown) selectNode(result.data.slug, "map");
+    if (isShown) openLesson(result.data.slug);
     return true;
   };
 
@@ -1370,19 +1379,16 @@ export function LearnWorkspaceView({
       patchId,
       action,
     });
-    setBusyPatchId(null);
-    if (!isCurrentCourse()) return;
-    if (!result.ok) {
-      setError(result.message);
-      // It can have been decided on another device, and would hide the suggestions after it.
-      if (result.code === "conflict") await refreshTree(tree.courseId);
-      return;
+    if (isCurrentCourse()) {
+      setError(result.ok ? null : result.message);
+      if (result.ok) cacheNodeDoc(result.data);
+      // After a failure too: one that can no longer be decided would hide the suggestions after it.
+      await refreshTree(tree.courseId);
     }
-    setError(null);
-    cacheNodeDoc(result.data);
-    await refreshTree(result.data.courseId);
+    setBusyPatchId(null);
     // The path leaves side lessons out, so an added one opens instead of seeming to do nothing.
     if (
+      result.ok &&
       action === "accept" &&
       op.op === "split" &&
       isCurrentCourse() &&
