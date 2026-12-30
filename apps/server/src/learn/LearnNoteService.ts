@@ -56,6 +56,10 @@ export class LearnNoteService extends Context.Service<
     readonly getNotebook: (
       input: LearnGetNotebookInput,
     ) => Effect.Effect<LearnNotebook, LearnError>;
+    /** What a tutor may read: never a private note, also not one whose move is unfinished. */
+    readonly listSharedNotes: (
+      input: LearnGetNotebookInput,
+    ) => Effect.Effect<ReadonlyArray<LearnNoteRecord>, LearnError>;
     /** The chosen notes as one text in reading order. Refuses private ones without permission. */
     readonly exportNotes: (
       input: Pick<
@@ -468,6 +472,15 @@ const make = Effect.gen(function* () {
       .toSorted((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
   });
 
+  const listSharedNotes: LearnNoteService["Service"]["listSharedNotes"] = Effect.fn(
+    "LearnNoteService.listSharedNotes",
+  )(function* (input) {
+    const { course, journal, shared } = yield* readAll(input);
+    return [...shared, ...journal]
+      .filter(({ isPrivate }) => !isPrivate)
+      .map((note) => follow(course, note));
+  });
+
   const exportNotes: LearnNoteService["Service"]["exportNotes"] = Effect.fn(
     "LearnNoteService.exportNotes",
   )(function* (input) {
@@ -716,6 +729,7 @@ const make = Effect.gen(function* () {
   });
 
   return LearnNoteService.of({
+    listSharedNotes,
     listNotes,
     getNotebook,
     exportNotes,

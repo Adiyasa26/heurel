@@ -105,6 +105,7 @@ import React, {
 } from "react";
 import { parseAssistantCitationHref } from "@heurel/shared/assistantCitations";
 import { parseComposerContextHref } from "@heurel/shared/composerContextReferences";
+import { parseLearnCitationHref } from "@heurel/shared/learnCitations";
 import { parseThreadLinkHref } from "@heurel/shared/threadLinks";
 import { parseWorkflowRunHref } from "@heurel/shared/workflowRunLinks";
 import { AssistantCitationEmbed } from "./chat/AssistantCitationChip";
@@ -236,6 +237,7 @@ import { IssueLinkPreview, IssueLinkPreviewFallback } from "./issue/IssueLinkPre
 import { MarkdownCodeBlock, SuspenseShikiCodeBlock } from "./chat/MarkdownCodeBlock";
 import { MarkdownFindContext } from "./chat/markdownFindContext";
 import { createMarkdownRenderer, type MarkdownParseOptions } from "./chat/markdownRenderer";
+import { LearnCitationLink } from "./learn/LearnCitationLink";
 import type { MarkdownExtensions } from "../markdown/wordsHast";
 import {
   type MarkdownIslandOptions,
@@ -1757,6 +1759,10 @@ const CHAT_MARKDOWN_COMPONENTS = {
       ) : (
         <span>{label ?? gt`Thread`}</span>
       );
+    }
+    const learnCitation = href ? parseLearnCitationHref(href) : null;
+    if (learnCitation) {
+      return <LearnCitationLink citation={learnCitation} label={hastPlainTextDeep(node)} />;
     }
     const contextReference = href ? parseComposerContextHref(href) : null;
     if (contextReference) {

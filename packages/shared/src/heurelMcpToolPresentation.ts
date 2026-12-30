@@ -520,6 +520,7 @@ const HEUREL_MCP_TOOL_DEFINITIONS = {
   heurel_feedback: tool(["Write", "Writing", "Wrote", "Heurel feedback"], "feedback"),
   learn_read_node: tool(["Read", "Reading", "Read", "a course step"], "learn"),
   learn_read_source: tool(["Read", "Reading", "Read", "your material"], "learn"),
+  learn_search_course: tool(["Search", "Searching", "Searched", "your course"], "learn"),
   learn_read_page: tool(["Read", "Reading", "Read", "a web page"], "learn"),
   learn_preflight: tool(["Check", "Checking", "Checked", "a course"], "learn"),
   learn_compile_course: tool(["Compile", "Compiling", "Compiled", "a course"], "learn"),

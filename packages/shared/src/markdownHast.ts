@@ -9,6 +9,7 @@ import {
   parseMarkdownFileLink,
   parseMarkdownSandboxFileLink,
 } from "./markdownLinks.ts";
+import { LEARN_CITATION_PROTOCOL } from "./learnCitations.ts";
 import { THREAD_LINK_PROTOCOL } from "./threadLinks.ts";
 
 type MarkdownImageHastNode = {
@@ -256,6 +257,7 @@ export const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
       "heurel-citation",
       "heurel-context",
       THREAD_LINK_PROTOCOL,
+      LEARN_CITATION_PROTOCOL,
       // Scheme only: the renderer's URL transform checks the rest of the link shape.
       ...LOCAL_FILE_LINK_SCHEMES,
     ],

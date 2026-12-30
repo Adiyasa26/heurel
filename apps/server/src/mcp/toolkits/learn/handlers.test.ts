@@ -13,6 +13,7 @@ import * as McpServer from "effect/ai/McpServer";
 
 import { LearnInvalidRequestError } from "../../../learn/LearnErrors.ts";
 import * as LearnService from "../../../learn/LearnService.ts";
+import * as LearnCourseSearchService from "../../../learn/LearnCourseSearchService.ts";
 import * as LearnSourceReader from "../../../learn/LearnSourceReader.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as LearnObservationBroker from "../../LearnObservationBroker.ts";
@@ -170,6 +171,7 @@ const callAs = (
     };
     const services = Layer.mergeAll(
       Layer.succeed(McpInvocationContext.McpInvocationContext, scope),
+      Layer.mock(LearnCourseSearchService.LearnCourseSearchService)({}),
       Layer.mock(LearnSourceReader.LearnSourceReader)({}),
       Layer.mock(ThreadManagement.ThreadManagementService)({
         getThreadShell: () =>
@@ -562,6 +564,7 @@ it.effect("offers web pages to the chat itself while they are on, never to a hel
             Layer.provideMerge(
               Layer.mergeAll(
                 Layer.succeed(McpInvocationContext.McpInvocationContext, scopeOf(options)),
+                Layer.mock(LearnCourseSearchService.LearnCourseSearchService)({}),
                 Layer.mock(LearnSourceReader.LearnSourceReader)({
                   readWebPage: ({ caller, page, url }) =>
                     Effect.succeed(`${url} ${page} ${caller.runId}`),
@@ -699,6 +702,7 @@ it.effect(
           Layer.provide(
             Layer.mergeAll(
               Layer.mock(LearnService.LearnService)({ currentResultRevision: () => 0 }),
+              Layer.mock(LearnCourseSearchService.LearnCourseSearchService)({}),
               Layer.mock(LearnSourceReader.LearnSourceReader)({}),
               Layer.mock(ThreadManagement.ThreadManagementService)({
                 getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),

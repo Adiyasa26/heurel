@@ -1,5 +1,12 @@
 import * as Schema from "effect/Schema";
 
+import { LearnCitationOpenContext, type OpenLearnCitation } from "./LearnCitationLink";
+import {
+  findLearnCitedNote,
+  isLearnNoteInLesson,
+  openLearnSourceCitation,
+} from "./learnCitation.logic";
+import { useIsLearnPlaceLeft } from "./useIsLearnPlaceLeft";
 import { LearnSources } from "./LearnSourceLink";
 import {
   type CourseMaterials,
@@ -2104,6 +2111,50 @@ export function LearnWorkspaceView({
     useLearnStudioStore.getState().setLessonOpen(false);
     onViewChange?.("notebook");
   };
+  const startOpening = useIsLearnPlaceLeft(
+    JSON.stringify([environmentId, workspaceRoot, tree?.courseId, selectedSlug, view]),
+  );
+  /** The tutor covers the page on a narrow window, and when the learner made it as large as it gets. */
+  const uncoverPage = () => {
+    setMaximizeRequested(false);
+    if (shouldUseRightPanelSheet) useLearnStudioStore.getState().setTutorOpen(false);
+  };
+  const openCitation: OpenLearnCitation = async (citation) => {
+    if (!tree || workspaceRoot === null) return "failed";
+    const isLeft = startOpening();
+    if (citation.kind === "source") {
+      const show = (sourceId: string) => {
+        uncoverPage();
+        materials.show(sourceId);
+      };
+      return openLearnSourceCitation({ ...materials, show }, citation);
+    }
+    if (citation.kind === "lesson") {
+      const { passage, slug } = citation;
+      if (!tree.nodes.some((node) => node.slug === slug)) return "missing";
+      uncoverPage();
+      openLesson(slug);
+      if (passage !== undefined) setNoteTarget({ passage, slug });
+      return "opened";
+    }
+    const note = await findLearnCitedNote(
+      client,
+      { workspaceRoot, courseId: tree.courseId },
+      citation.noteId,
+    );
+    if (isLeft()) return "opened";
+    if (typeof note === "string") return note;
+    if (!isLearnNoteInLesson(note) && notebook === null) return "missing";
+    uncoverPage();
+    if (isLearnNoteInLesson(note)) {
+      openLesson(note.nodeSlug);
+      setNoteTarget({ noteId: note.id, reattach: false, slug: note.nodeSlug });
+      return "opened";
+    }
+    setNotebookPlace({ ...LEARN_NOTEBOOK_START, noteId: note.id });
+    openNotebook();
+    return "opened";
+  };
   const changeCourseView = (next: "path" | "graph") => {
     if (notebookShown) {
       setMapArrival(selectedSlug === null ? null : { slug: selectedSlug, unlocked: [] });
@@ -3869,7 +3920,11 @@ export function LearnWorkspaceView({
       </div>
     </LearnQuickHelpContext>
   );
-  return <LearnSources value={materialsWithConnected}>{content}</LearnSources>;
+  return (
+    <LearnSources value={materialsWithConnected}>
+      <LearnCitationOpenContext value={openCitation}>{content}</LearnCitationOpenContext>
+    </LearnSources>
+  );
 }
 
 /** The threads sidebar, resizable beside the stage or a sheet over it on narrow windows. */

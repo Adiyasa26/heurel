@@ -84,7 +84,7 @@ const clip = (text: string, max: number) =>
   text.length <= max ? text : text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
 
 /** The pages of a PDF. Any other text has none, so it is cut into parts at the end of a line. */
-function splitText(text: string, isPdf: boolean): ReadonlyArray<string> {
+export function splitText(text: string, isPdf: boolean): ReadonlyArray<string> {
   if (isPdf) return text.split("\f");
   const parts: string[] = [];
   let rest = text;
