@@ -218,6 +218,7 @@ export function LearnNotebookView({
               autoFocus={hasChosen}
               onClick={() => {
                 setHasChosen(true);
+                setHasAdded(false);
                 setChosen(new Set());
               }}
             >
@@ -434,37 +435,52 @@ function NewCourseBar({
   const count = notes.length;
   const privateCount = count - shared.length;
   const isTooMany = count > LEARN_NOTES_COURSE_MAX_NOTES;
-  const create = async (used: ReadonlyArray<LearnNoteRecord>, includePrivateNotes: boolean) => {
+  const ref = useRef<HTMLDivElement>(null);
+  /** Private notes in `used` are ones that the learner agreed to. */
+  const create = async (used: ReadonlyArray<LearnNoteRecord>) => {
     setAsking(false);
     setBusy(true);
     setProblem(null);
     const course = tree.title.slice(0, 120);
     const result = await createDraft({
       noteIds: used.map(({ id }) => id),
-      includePrivateNotes,
+      privateNoteIds: used.filter(({ isPrivate }) => isPrivate).map(({ id }) => id),
       topic: gt`A course from my notes on ${{ course }}`,
       name: gt`Notes from ${{ course }}`,
     });
+    // The learner went somewhere else. The draft waits in the library.
+    if (ref.current === null) return;
     setBusy(false);
     if (result.ok) onOpenDraft(result.data.id);
     else setProblem(result.message);
   };
   return (
     <div
+      ref={ref}
+      tabIndex={-1}
       role="group"
       aria-label={gt`New course from notes`}
-      className="sticky bottom-4 z-10 mt-6 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-lg"
+      className="sticky bottom-4 z-10 mt-6 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-lg outline-none"
     >
       <span role="status" className="me-auto text-sm">
         {isTooMany
           ? gt`${{ count }} selected, at most ${{ max: LEARN_NOTES_COURSE_MAX_NOTES }}`
           : gt`${{ count }} selected`}
       </span>
-      <Button type="button" size="sm" variant="ghost" autoFocus onClick={onClose}>
+      <Button type="button" size="sm" variant="ghost" autoFocus disabled={busy} onClick={onClose}>
         <T>Cancel</T>
       </Button>
       {canChooseAll ? (
-        <Button type="button" size="sm" variant="outline" onClick={onChooseAll}>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            onChooseAll();
+            // This button goes away now.
+            ref.current?.focus();
+          }}
+        >
           <T>Select all</T>
         </Button>
       ) : null}
@@ -472,7 +488,7 @@ function NewCourseBar({
         type="button"
         size="sm"
         disabled={count === 0 || isTooMany || busy}
-        onClick={() => (privateCount > 0 ? setAsking(true) : void create(notes, false))}
+        onClick={() => (privateCount > 0 ? setAsking(true) : void create(notes))}
       >
         {busy ? <Spinner size="sm" /> : <PlusIcon aria-hidden="true" />}
         <T>New course from notes</T>
@@ -502,12 +518,12 @@ function NewCourseBar({
             <Button variant="ghost" onClick={() => setAsking(false)}>
               <T>Cancel</T>
             </Button>
-            <Button variant="outline" onClick={() => void create(notes, true)}>
+            <Button variant="outline" onClick={() => void create(notes)}>
               <EyeOffIcon aria-hidden="true" />
               <T>Include private notes</T>
             </Button>
             {shared.length > 0 ? (
-              <AlertDialogAction onClick={() => void create(shared, false)}>
+              <AlertDialogAction onClick={() => void create(shared)}>
                 <T>Create without private notes</T>
               </AlertDialogAction>
             ) : null}
@@ -971,6 +987,7 @@ function NotebookNote({
               variant="ghost-muted"
               aria-label={gt`Edit note`}
               autoFocus={returnedFrom === "edit"}
+              onBlur={() => setReturnedFrom(null)}
               onClick={() => setEditing(true)}
             >
               <PencilIcon aria-hidden="true" />
@@ -982,6 +999,7 @@ function NotebookNote({
             variant="ghost-destructive"
             aria-label={gt`Delete note`}
             autoFocus={returnedFrom === "delete"}
+            onBlur={() => setReturnedFrom(null)}
             onClick={() => setConfirmingDelete(true)}
           >
             <Trash2Icon aria-hidden="true" />

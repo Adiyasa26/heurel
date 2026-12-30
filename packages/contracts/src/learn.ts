@@ -3260,8 +3260,11 @@ export const LearnCreateDraftFromNotesInput = Schema.Struct({
     Schema.isMinLength(1),
     Schema.isMaxLength(LEARN_NOTES_COURSE_MAX_NOTES),
   ),
-  /** The model that writes the new course reads the notes, so a private one needs this. */
-  includePrivateNotes: Schema.Boolean,
+  /**
+   * The private notes that the learner agreed to give to the model. Any other private one
+   * refuses the request, because it became private after they saw the list.
+   */
+  privateNoteIds: Schema.Array(LearnNoteId).check(Schema.isMaxLength(LEARN_NOTES_COURSE_MAX_NOTES)),
   /** What the learner finds typed in the new draft, and the name of its notes, in their language. */
   topic: LearnDraftTopic,
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(190)),

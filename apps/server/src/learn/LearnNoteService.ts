@@ -60,7 +60,7 @@ export class LearnNoteService extends Context.Service<
     readonly exportNotes: (
       input: Pick<
         LearnCreateDraftFromNotesInput,
-        "workspaceRoot" | "courseId" | "noteIds" | "includePrivateNotes"
+        "workspaceRoot" | "courseId" | "noteIds" | "privateNoteIds"
       >,
     ) => Effect.Effect<string, LearnError>;
     /** Asks the selected model once, without tools, and keeps the answer beside the passage. */
@@ -481,7 +481,7 @@ const make = Effect.gen(function* () {
         ? Effect.fail(new LearnNoteNotFoundError({ noteId }))
         : Effect.succeed(note);
     });
-    if (!input.includePrivateNotes && notes.some(({ isPrivate }) => isPrivate)) {
+    if (notes.some(({ id, isPrivate }) => isPrivate && !input.privateNoteIds.includes(id))) {
       return yield* new LearnInvalidRequestError({ reason: "private-notes-require-confirmation" });
     }
     return formatLearnNotebookMarkdown(

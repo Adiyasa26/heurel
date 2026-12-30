@@ -463,19 +463,24 @@ describe("LearnDraftService", () => {
         const input = {
           workspaceRoot,
           noteIds: [shared.id, own.id],
-          includePrivateNotes: false,
+          privateNoteIds: new Array<string>(),
           topic: "A course from my notes",
           name: "Notes from Rust Basics",
         };
 
-        const refused = yield* Effect.flip(createDraftFromNotes(input));
-        expect(toLearnRpcError(refused).requestProblem).toBe("private-notes-require-confirmation");
+        // The learner agreed to another note, and this one became private since.
+        for (const privateNoteIds of [[], [shared.id]]) {
+          const refused = yield* Effect.flip(createDraftFromNotes({ ...input, privateNoteIds }));
+          expect(toLearnRpcError(refused).requestProblem).toBe(
+            "private-notes-require-confirmation",
+          );
+        }
 
         // Something else stands where the files of drafts go, so the notes cannot be saved.
         const draftFiles = path.join(stateDir, "learn-state", "draft-files");
         yield* fileSystem.makeDirectory(path.dirname(draftFiles), { recursive: true });
         yield* fileSystem.writeFileString(draftFiles, "");
-        yield* Effect.flip(createDraftFromNotes({ ...input, includePrivateNotes: true }));
+        yield* Effect.flip(createDraftFromNotes({ ...input, privateNoteIds: [own.id] }));
         expect(yield* drafts.list).toEqual([]);
         yield* fileSystem.remove(draftFiles);
 
@@ -496,7 +501,7 @@ describe("LearnDraftService", () => {
         const text = yield* textOf(withoutPrivate);
         expect(text).toContain(shared.body);
         expect(text).not.toContain(own.body);
-        const withPrivate = yield* createDraftFromNotes({ ...input, includePrivateNotes: true });
+        const withPrivate = yield* createDraftFromNotes({ ...input, privateNoteIds: [own.id] });
         expect(yield* textOf(withPrivate)).toContain(own.body);
 
         yield* drafts.deleteDraft({ draftId: withPrivate.id });

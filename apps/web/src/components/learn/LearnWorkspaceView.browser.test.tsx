@@ -3035,7 +3035,7 @@ describe("LearnWorkspaceView", () => {
     await expect.element(reader.getByRole("button", { name: "Close card" })).toBeVisible();
   });
 
-  it("starts a course from chosen notes, and asks before it uses a private one", async () => {
+  it("starts a course from chosen notes, and uses a private one only after a yes", async () => {
     const at = "2026-12-30T00:00:00.000Z";
     const noteOf = (id: string, body: string, isPrivate: boolean): LearnNoteRecord => ({
       id,
@@ -3060,6 +3060,11 @@ describe("LearnWorkspaceView", () => {
         updatedAt: at,
       },
     }));
+    createDraftFromNotes.mockResolvedValueOnce({
+      ok: false,
+      code: "unavailable",
+      message: "Try again later",
+    });
     rpc.canUseNotebook = true;
     rpc.client = {
       ...client,
@@ -3091,11 +3096,21 @@ describe("LearnWorkspaceView", () => {
     await expect.element(notebook.getByText("2 selected")).toBeVisible();
     await userEvent.click(notebook.getByRole("button", { name: "New course from notes" }));
     expect(createDraftFromNotes).not.toHaveBeenCalled();
-    await userEvent.click(page.getByRole("button", { name: "Create without private notes" }));
+    await userEvent.click(page.getByRole("button", { name: "Include private notes" }));
+    await expect.element(notebook.getByRole("alert")).toHaveTextContent("Try again later");
+    expect(createDraftFromNotes).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        noteIds: ["note-shared", "note-own"],
+        privateNoteIds: ["note-own"],
+      }),
+    );
 
+    await userEvent.click(notebook.getByRole("button", { name: "New course from notes" }));
+    await userEvent.click(page.getByRole("button", { name: "Create without private notes" }));
     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/learn/new"));
-    expect(createDraftFromNotes).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ noteIds: ["note-shared"], includePrivateNotes: false }),
+    expect(createDraftFromNotes).toHaveBeenCalledTimes(2);
+    expect(createDraftFromNotes).toHaveBeenLastCalledWith(
+      expect.objectContaining({ noteIds: ["note-shared"], privateNoteIds: [] }),
     );
   });
 
