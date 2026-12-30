@@ -1371,6 +1371,7 @@ export function LearnSkillTreeCanvas({
       skipped: skippedSlugs.has(node.slug),
       passedEarly:
         tree.capstoneChallenge?.completedAt !== undefined &&
+        node.status === "owned" &&
         tree.capstoneChallenge.capstoneSlug === node.slug,
       cluster,
       dimmed: (probe !== null && id !== probe && !neighbors.has(id)) || !matchesFilters(node),

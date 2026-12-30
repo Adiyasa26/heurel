@@ -583,6 +583,8 @@ const encodeCapstoneChallenge = (
   if (challenge === undefined) {
     return decodeCapstoneChallenge(lookup, stored) === undefined ? stored : undefined;
   }
+  // A finished challenge never changes, and its slug may name another lesson by now.
+  if ((stored as JsonObject | undefined)?.finishedAt !== undefined) return stored;
   const { capstoneSlug, ...rest } = challenge;
   return { ...rest, capstoneLessonId: lookup.idOf(capstoneSlug) };
 };

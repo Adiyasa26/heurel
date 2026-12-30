@@ -1586,9 +1586,11 @@ const hasExecutableCheck = (node: AssembledNode) =>
   node.fileCheck !== undefined ||
   (node.visualCheck !== undefined && node.visualCheck.predicates.length > 0);
 
-/** Whether passing the lesson's own check can master it; a `memory` lesson needs a quiz. */
+/** Whether the lesson's own check can master it; beside a quiz, clients offer only the quiz. */
 const canCertifyMastery = (node: AssembledNode) =>
   hasExecutableCheck(node) &&
+  node.kind !== "quiz" &&
+  node.source.quiz === undefined &&
   evidenceSatisfiesCognitiveType({
     cognitiveType: node.cognitiveType,
     verifier: "shell",

@@ -279,10 +279,12 @@ export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
       const companionOf = readSlug(item.companionOf);
       const buildsOn = readBuildsOn(item.buildsOn, slug);
       buildsOnIssues.push(...buildsOn.issues);
-      // An empty list says something else than no list: the capstone covers no other lesson.
-      const covers = Array.isArray(item.covers)
-        ? (readPrerequisites(item.covers, slug) ?? [])
-        : undefined;
+      // Only a map without `covers` covers the whole course; an empty or wrong value covers nothing.
+      const covers =
+        item.covers === undefined
+          ? undefined
+          : (readPrerequisites(Array.isArray(item.covers) ? item.covers : [item.covers], slug) ??
+            []);
       entries.push({
         slug,
         title,
