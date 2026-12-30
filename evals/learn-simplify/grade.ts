@@ -5,7 +5,7 @@ import {
 import type { SimplifyCase } from "./cases.ts";
 
 /** The words of the longest sentence, without code, formulas and tables. */
-export function longestSentence(markdown: string): number {
+function longestSentence(markdown: string): number {
   const prose = markdown
     .replace(/```[\s\S]*?```/g, "")
     .replace(/^\|.*$/gm, "")
