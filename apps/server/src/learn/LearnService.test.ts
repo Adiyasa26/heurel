@@ -1076,6 +1076,25 @@ describe("LearnService", () => {
         expect(reverted.zoomContent.material).not.toContain("**Answer**");
 
         expect(yield* readCourse(workspaceRoot)).toEqual(course);
+
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          `course/nodes/${nodeSlug}/material.md`,
+          "# Another text\n",
+        );
+        const moved = yield* learn.readNode({ workspaceRoot, nodeSlug });
+        expect(moved.orphanedPatches.map((patch) => patch.id)).toEqual([lost.id]);
+        const discarded = yield* learn.resolvePatch({
+          workspaceRoot,
+          patchId: lost.id,
+          action: "discard",
+        });
+        expect(discarded.orphanedPatches).toEqual([]);
+        expect(
+          yield* learn
+            .resolvePatch({ workspaceRoot, patchId: split.id, action: "discard" })
+            .pipe(Effect.flip),
+        ).toMatchObject({ _tag: "LearnPatchConflictError" });
       }).pipe(Effect.provide(layerTest)),
   );
 

@@ -2979,7 +2979,8 @@ const make = Effect.gen(function* () {
     "LearnService.resolvePatch",
   )(function* (input) {
     const state = yield* loadForChange(input);
-    const patch = state.patches.find((candidate) => candidate.id === input.patchId);
+    // As the learner sees it: the lesson can have changed since the status was saved.
+    const patch = markOrphans(state).find((candidate) => candidate.id === input.patchId);
     if (patch === undefined) {
       return yield* new LearnPatchNotFoundError({
         courseId: state.courseId,
@@ -3005,7 +3006,7 @@ const make = Effect.gen(function* () {
         next = { ...patch, status: "accepted", updatedAt };
         break;
       case "discard":
-        if (patch.status !== "pending") return yield* conflict;
+        if (patch.status !== "pending" && patch.status !== "orphaned") return yield* conflict;
         next = { ...patch, status: "discarded", updatedAt };
         break;
       case "revert":
