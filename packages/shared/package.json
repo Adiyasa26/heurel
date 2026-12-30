@@ -239,6 +239,7 @@
     "./learnBeats": "./src/learnBeats.ts",
     "./learnGlossaryRefs": "./src/learnGlossaryRefs.ts",
     "./learnJournal": "./src/learnJournal.ts",
+    "./learnNotebook": "./src/learnNotebook.ts",
     "./learnSimplify": "./src/learnSimplify.ts",
     "./learnApps": "./src/learnApps.ts",
     "./learnVersionDrift": "./src/learnVersionDrift.ts",

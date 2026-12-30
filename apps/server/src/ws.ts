@@ -3944,6 +3944,8 @@ const layerWsRpc = (
               .pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnListNotes]: (input) =>
             learnNotes.listNotes(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnGetNotebook]: (input) =>
+            learnNotes.getNotebook(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnAskMarginQuestion]: (input) =>
             learnNotes.askMarginQuestion(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnCreateNote]: (input) =>

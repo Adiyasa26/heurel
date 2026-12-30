@@ -630,6 +630,9 @@ import {
   LearnReviewPracticeSnapshotInput,
   LearnReviewPracticeSnapshotResult,
   LearnListNotesInput,
+  LearnGetNotebookInput,
+  LearnLessonNote,
+  LearnNotebook,
   LearnAskMarginQuestionInput,
   LearnCreateNoteInput,
   LearnUpdateNoteInput,
@@ -1000,6 +1003,7 @@ export const WS_METHODS = {
   learnUpdateProfile: "learn.updateProfile",
   learnReviewPracticeSnapshot: "learn.reviewPracticeSnapshot",
   learnListNotes: "learn.listNotes",
+  learnGetNotebook: "learn.getNotebook",
   learnAskMarginQuestion: "learn.askMarginQuestion",
   learnCreateNote: "learn.createNote",
   learnUpdateNote: "learn.updateNote",
@@ -2382,7 +2386,13 @@ const WsLearnReviewPracticeSnapshotRpc = Rpc.make(WS_METHODS.learnReviewPractice
 
 const WsLearnListNotesRpc = Rpc.make(WS_METHODS.learnListNotes, {
   payload: LearnListNotesInput,
-  success: Schema.Array(LearnNoteRecord),
+  success: Schema.Array(LearnLessonNote),
+  error: LearnRpcFailure,
+});
+
+const WsLearnGetNotebookRpc = Rpc.make(WS_METHODS.learnGetNotebook, {
+  payload: LearnGetNotebookInput,
+  success: LearnNotebook,
   error: LearnRpcFailure,
 });
 
@@ -2400,7 +2410,7 @@ const WsLearnCreateNoteRpc = Rpc.make(WS_METHODS.learnCreateNote, {
 
 const WsLearnUpdateNoteRpc = Rpc.make(WS_METHODS.learnUpdateNote, {
   payload: LearnUpdateNoteInput,
-  success: LearnNoteRecord,
+  success: LearnLessonNote,
   error: LearnRpcFailure,
 });
 
@@ -2412,7 +2422,7 @@ const WsLearnSetNotePrivacyRpc = Rpc.make(WS_METHODS.learnSetNotePrivacy, {
 
 const WsLearnReanchorNoteRpc = Rpc.make(WS_METHODS.learnReanchorNote, {
   payload: LearnReanchorNoteInput,
-  success: LearnNoteRecord,
+  success: LearnLessonNote,
   error: LearnRpcFailure,
 });
 
@@ -3641,6 +3651,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnUpdateProfileRpc,
   WsLearnReviewPracticeSnapshotRpc,
   WsLearnListNotesRpc,
+  WsLearnGetNotebookRpc,
   WsLearnAskMarginQuestionRpc,
   WsLearnCreateNoteRpc,
   WsLearnUpdateNoteRpc,

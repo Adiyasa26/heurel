@@ -244,6 +244,7 @@ export const make = Effect.gen(function* () {
       learnPracticeTab: true,
       learnPracticeSnapshot: true,
       learnMarginNotes: true,
+      learnNotebook: true,
       learnSimplify: true,
       learnSourceReview: true,
       learnSourceConflicts: true,

@@ -125,6 +125,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.learnReviewPracticeSnapshot]: AuthOrchestrationOperateScope,
   // Private notes are kept from every client that can only read the workspace.
   [WS_METHODS.learnListNotes]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnGetNotebook]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnAskMarginQuestion]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnCreateNote]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnUpdateNote]: AuthOrchestrationOperateScope,
