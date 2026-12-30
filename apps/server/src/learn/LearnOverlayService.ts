@@ -25,6 +25,7 @@ import {
   LearnSavedRoute,
   LearnSessionHandoff,
   LearnSlug,
+  LearnFreshnessFile,
   LearnSourceConflict,
   LearnTwinRep,
 } from "@heurel/contracts/learn";
@@ -205,6 +206,8 @@ const decodeSimplifications = Schema.decodeUnknownEffect(
   Schema.fromJsonString(LearnSimplificationsFile),
 );
 const encodeSimplifications = Schema.encodeEffect(Schema.fromJsonString(LearnSimplificationsFile));
+const decodeFreshness = Schema.decodeUnknownOption(Schema.fromJsonString(LearnFreshnessFile));
+const encodeFreshness = Schema.encodeEffect(Schema.fromJsonString(LearnFreshnessFile));
 const decodeSourceConflicts = Schema.decodeUnknownEffect(
   Schema.fromJsonString(LearnSourceConflictsFile),
 );
@@ -352,6 +355,15 @@ export class LearnOverlayService extends Context.Service<
       workspace: LearnWorkspace,
       courseId: string,
       simplifications: ReadonlyArray<LearnSimplification>,
+    ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
+    /** What the last check found. A file that nobody can read is as good as none: a check writes it. */
+    readonly readFreshness: (
+      workspace: LearnWorkspace,
+    ) => Effect.Effect<LearnFreshnessFile | undefined, LearnStorageError | LearnPathEscapeError>;
+    readonly writeFreshness: (
+      workspace: LearnWorkspace,
+      courseId: string,
+      file: LearnFreshnessFile,
     ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
     readonly readSourceConflicts: (
       workspace: LearnWorkspace,
@@ -523,6 +535,7 @@ const make = Effect.gen(function* () {
   const simplificationsPath = (courseId: string) => ["overlay", courseId, "simplifications.json"];
   const sourceConflictsPath = (courseId: string) => ["overlay", courseId, "source-conflicts.json"];
   const journalPath = () => ["journal.md"];
+  const freshnessPath = ["freshness.json"];
   const oldProgressPath = (courseId: string) => ["progress", `${courseId}.json`];
   const oldRoutesPath = (courseId: string) => ["routes", `${courseId}.json`];
   const identityPath = () => ["identity.json"];
@@ -872,6 +885,23 @@ const make = Effect.gen(function* () {
     yield* writeData(workspace, target, text);
   });
 
+  const readFreshness: LearnOverlayService["Service"]["readFreshness"] = Effect.fn(
+    "LearnOverlayService.readFreshness",
+  )(function* (workspace) {
+    const text = yield* readData(workspace, freshnessPath);
+    return text === undefined ? undefined : Option.getOrUndefined(decodeFreshness(text));
+  });
+
+  const writeFreshness: LearnOverlayService["Service"]["writeFreshness"] = Effect.fn(
+    "LearnOverlayService.writeFreshness",
+  )(function* (workspace, courseId, file) {
+    const text = yield* encodeFreshness(file).pipe(
+      Effect.mapError(toWriteError(path.join(workspace.dataDir, ...freshnessPath))),
+    );
+    yield* pinCourseId(workspace, courseId);
+    yield* writeData(workspace, freshnessPath, text);
+  });
+
   const readSourceConflicts: LearnOverlayService["Service"]["readSourceConflicts"] = Effect.fn(
     "LearnOverlayService.readSourceConflicts",
   )(function* (workspace, courseId) {
@@ -918,6 +948,8 @@ const make = Effect.gen(function* () {
     writeSimplifications,
     readSourceConflicts,
     writeSourceConflicts,
+    readFreshness,
+    writeFreshness,
   });
 });
 

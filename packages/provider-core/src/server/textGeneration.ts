@@ -296,6 +296,33 @@ export interface LearnSourceComparisonResult {
   readonly conflicts: ReadonlyArray<LearnSourceDisagreement>;
 }
 
+export interface LearnOutdatedLessonsInput {
+  readonly cwd: string;
+  /** What changed since the lessons were written, longest first. */
+  readonly changes: ReadonlyArray<{
+    /** "File 2" or "App": never a name that the learner gave. */
+    readonly ref: string;
+    readonly removed: string;
+    readonly added: string;
+  }>;
+  readonly lessons: ReadonlyArray<{
+    readonly slug: string;
+    readonly title: string;
+    readonly headings: ReadonlyArray<string>;
+  }>;
+  readonly modelSelection: ModelSelection;
+  readonly responseTimeout?: `${number} ${Duration.Unit}` | undefined;
+}
+
+export interface LearnOutdatedLessonsResult {
+  /** The slugs are what the model wrote, so they can be invented. */
+  readonly flaggedLessons: ReadonlyArray<{
+    readonly slug: string;
+    readonly reason: string;
+    readonly source: string;
+  }>;
+}
+
 /** Prose only: no shape here can hold a command or a check. */
 export type LearnSourceSuggestion = { readonly lesson: string; readonly summary: string } & (
   | {
@@ -375,6 +402,9 @@ export interface ProviderTextGeneration {
   readonly compareLearnSources: (
     input: LearnSourceComparisonInput,
   ) => Effect.Effect<LearnSourceComparisonResult, TextGenerationError>;
+  readonly findOutdatedLearnLessons: (
+    input: LearnOutdatedLessonsInput,
+  ) => Effect.Effect<LearnOutdatedLessonsResult, TextGenerationError>;
   readonly proposeLearnSourcePatches: (
     input: LearnSourcePatchesGenerationInput,
   ) => Effect.Effect<LearnSourcePatchesGenerationResult, TextGenerationError>;

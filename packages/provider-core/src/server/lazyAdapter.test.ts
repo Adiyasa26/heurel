@@ -303,6 +303,7 @@ it.effect(
             simplifyLearnPassage: () => unsupported("simplifyLearnPassage"),
             proposeLearnSourcePatches: () => unsupported("proposeLearnSourcePatches"),
             compareLearnSources: () => unsupported("compareLearnSources"),
+            findOutdatedLearnLessons: () => unsupported("findOutdatedLearnLessons"),
           } satisfies ProviderTextGeneration;
         }),
       }).pipe(

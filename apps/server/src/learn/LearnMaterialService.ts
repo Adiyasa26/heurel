@@ -137,6 +137,18 @@ export class LearnMaterialService extends Context.Service<
       owner: LearnMaterialOwner,
       sourceId: string,
     ) => Effect.Effect<string | undefined, LearnError>;
+    /**
+     * What a course's web page says now, or undefined when the website says that it is the same.
+     * Changes nothing, and never opens a browser.
+     */
+    readonly lookAtPage: (input: {
+      readonly courseUid: string;
+      readonly sourceId: string;
+      readonly known: PublicPage.PageValidators;
+    }) => Effect.Effect<
+      { readonly text: string; readonly validators: PublicPage.PageValidators } | undefined,
+      LearnError
+    >;
     /** Reads a page the way `add` does, and keeps nothing. */
     readonly readWebPage: (input: {
       readonly url: string;
@@ -691,6 +703,43 @@ const make = Effect.gen(function* () {
         addresses,
       } satisfies PreparedItem;
     },
+    (effect) => readingPages.withPermits(1)(effect),
+  );
+
+  const lookAtPage: LearnMaterialService["Service"]["lookAtPage"] = Effect.fn(
+    "LearnMaterialService.lookAtPage",
+  )(
+    function* ({ courseUid, known, sourceId }) {
+      const owner = { _tag: "Course", courseUid } as const;
+      const [address] = yield* withLock(
+        owner,
+        Effect.gen(function* () {
+          const item = (yield* readState(owner)).items.find((entry) => entry.sourceId === sourceId);
+          return item === undefined ? [] : yield* readAddresses(owner, item);
+        }),
+      );
+      if (address === undefined) return yield* refuse("bad-address");
+      const fetched = yield* publicPages
+        .openIfChanged(address, known)
+        .pipe(Effect.mapError(pageProblem));
+      if (fetched === undefined) return undefined;
+      const { validators = {} } = fetched;
+      if (isVideoPage(fetched.url)) return yield* refuse("video");
+      const file = pageFileType(fetched);
+      if (file.type === "video" || file.type === "unsupported") return yield* refuse(file.type);
+      if (file.type === "html") {
+        const { text } = yield* readHtml(fetched);
+        return { text, validators };
+      }
+      const { extension } = file;
+      const bytes = extension === ".txt" ? toUtf8(fetched) : fetched.bytes;
+      const filePath = yield* holdDownload(bytes, extension);
+      const { text } = yield* documents
+        .read({ path: filePath, extension })
+        .pipe(Effect.mapError(pageProblem));
+      return { text, validators };
+    },
+    Effect.scoped,
     (effect) => readingPages.withPermits(1)(effect),
   );
 
@@ -1502,6 +1551,7 @@ const make = Effect.gen(function* () {
     read,
     findOriginal,
     readWebPage,
+    lookAtPage,
     claimForCourse,
     copyToCourse,
     removeOwner,

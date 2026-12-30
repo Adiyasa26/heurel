@@ -303,7 +303,11 @@ describe("LearnSettingsPanel", () => {
       let savedSettings = { ...DEFAULT_SERVER_SETTINGS, autoWriteNextChapter: false };
       const patches: Array<Record<string, unknown>> = [];
       using _fake = installFakeEnvironment([], {
-        capabilities: { learnChapterWriter: true, learnAutoWriteNextChapter: true },
+        capabilities: {
+          learnChapterWriter: true,
+          learnAutoWriteNextChapter: true,
+          learnFreshness: true,
+        },
         settings: { autoWriteNextChapter: false },
       });
       appAtomRegistry.refresh(environmentSession.sessionStateAtom(ENVIRONMENT_ID));
@@ -326,7 +330,7 @@ describe("LearnSettingsPanel", () => {
           ),
         )
         .toBeVisible();
-      await expect.element(page.getByText(/Applies to .+\./)).toBeVisible();
+      await expect.element(page.getByText(/Applies to .+\./).first()).toBeVisible();
       expect(app.container.textContent).not.toContain(
         "Writing already underway continues if you turn this off.",
       );
@@ -334,6 +338,13 @@ describe("LearnSettingsPanel", () => {
       await userEvent.click(toggle);
       await expect.element(toggle).toBeChecked();
       expect(patches).toEqual([{ autoWriteNextChapter: true }]);
+      const monthlyCheck = page.getByRole("switch", {
+        name: "Check courses for updates every month",
+      });
+      await expect.element(monthlyCheck).not.toBeChecked();
+      await userEvent.click(monthlyCheck);
+      await expect.element(monthlyCheck).toBeChecked();
+      expect(patches.at(-1)).toEqual({ learnMonthlyCheckEnabled: true });
       await expect
         .element(page.getByText("Writing already underway continues if you turn this off."))
         .toBeVisible();
@@ -371,7 +382,7 @@ describe("LearnSettingsPanel", () => {
     });
     await using screen = await render(<ConnectedLearnSettings />, { router: "/settings/learn" });
     const toggle = page.getByRole("switch", { name: "Write the next chapter automatically" });
-    const picker = page.getByRole("combobox", { name: "Computer" });
+    const picker = page.getByRole("combobox", { name: "Computer" }).first();
     await expect.element(toggle).toBeVisible();
     await vi.waitFor(() => expect(toggle.element().closest("[inert]")).toBeNull());
 
@@ -428,7 +439,7 @@ describe("LearnSettingsPanel", () => {
     await userEvent.click(page.getByRole("option", { name: "Laptop" }));
     await showLaptop({ ...limited, connection: { ...limited.connection, phase: "reconnecting" } });
     await expect.element(picker).toHaveTextContent("Laptop");
-    await expect.element(page.getByRole("status", { name: "Loading…" })).toBeVisible();
+    await expect.element(page.getByRole("status", { name: "Loading…" }).first()).toBeVisible();
     expect(toggle.query()).toBeNull();
     await showLaptop(limited);
     await expect.element(toggle).toBeChecked();

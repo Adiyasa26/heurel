@@ -14,6 +14,8 @@ import {
   useLearnCourseMaterials,
 } from "./useLearnCourseMaterials";
 import { LearnMaterialDialogs } from "./LearnCourseMaterials";
+import { LearnFreshnessBanner, LearnFreshnessDialog } from "./LearnFreshness";
+import { useLearnFreshness } from "./useLearnFreshness";
 import { LearnSourceConflictsDialog } from "./LearnSourceConflictsDialog";
 import { buildConflictTutorPrompt, isConflictInLesson } from "./learnSourceConflict.logic";
 import { useLearnSourceConflicts } from "./useLearnSourceConflicts";
@@ -1613,6 +1615,29 @@ export function LearnWorkspaceView({
     ]),
     tree?.updatedAt,
   );
+  const freshness = useLearnFreshness(
+    workspaceRoot !== null &&
+      tree !== null &&
+      environmentCapabilities?.learnFreshness === true &&
+      permissions.canReadFreshness
+      ? {
+          courseKey: courseLocationKey,
+          target: tree.target,
+          canCheck: permissions.canCheckFreshness,
+          canDismiss: permissions.canDismissFreshness,
+          lessonTitle: (slug) => tree.nodes.find((node) => node.slug === slug)?.title,
+          openLesson: (slug) => selectNode(slug, "lesson"),
+          read: () => client.getFreshness({ workspaceRoot, courseId: tree.courseId }),
+          check: (discoveredApps) =>
+            client.checkFreshnessNow({
+              workspaceRoot,
+              courseId: tree.courseId,
+              ...(discoveredApps === undefined ? {} : { discoveredApps }),
+            }),
+          dismiss: () => client.dismissFreshness({ workspaceRoot, courseId: tree.courseId }),
+        }
+      : undefined,
+  );
   const lessonConflicts =
     nodeDoc === null
       ? []
@@ -1988,7 +2013,7 @@ export function LearnWorkspaceView({
     }));
   };
 
-  const courseMaterials: CourseMaterials = { ...materials, sourceConflicts };
+  const courseMaterials: CourseMaterials = { ...materials, sourceConflicts, freshness };
   const materialsWithConnected: CourseMaterials = connected.enabled
     ? {
         ...courseMaterials,
@@ -2934,6 +2959,9 @@ export function LearnWorkspaceView({
               onResolve={(patch, action) => void resolveSuggestion(patch, action)}
             />
           ) : null}
+          {!lessonShown && !notebookShown && freshness ? (
+            <LearnFreshnessBanner freshness={freshness} />
+          ) : null}
           {!lessonShown && !notebookShown && showPretestBanner ? (
             <div
               data-testid="learn-pretest-banner"
@@ -3791,6 +3819,7 @@ export function LearnWorkspaceView({
         ) : null}
 
         <LearnMaterialDialogs state={materialsWithConnected} />
+        {freshness?.isReviewing ? <LearnFreshnessDialog freshness={freshness} /> : null}
         {sourceConflicts?.isReviewing ? (
           <LearnSourceConflictsDialog
             conflicts={sourceConflicts}

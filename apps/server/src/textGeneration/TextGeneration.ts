@@ -37,6 +37,8 @@ export type {
   LearnPracticeSnapshotReviewResult,
   LearnSourceComparisonInput,
   LearnSourceComparisonResult,
+  LearnOutdatedLessonsInput,
+  LearnOutdatedLessonsResult,
   LearnSourceLesson,
   LearnSourcePatchesGenerationInput,
   LearnSourcePatchesGenerationResult,
@@ -74,7 +76,8 @@ type TextGenerationOp =
   | "answerLearnMarginQuestion"
   | "simplifyLearnPassage"
   | "proposeLearnSourcePatches"
-  | "compareLearnSources";
+  | "compareLearnSources"
+  | "findOutdatedLearnLessons";
 
 const resolveInstance = (
   registry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
@@ -378,6 +381,19 @@ export const make = Effect.gen(function* () {
         false,
       );
     }),
+    findOutdatedLearnLessons: Effect.fn("TextGeneration.findOutdatedLearnLessons")(
+      function (input) {
+        return generate(
+          "findOutdatedLearnLessons",
+          input.modelSelection,
+          null,
+          (service, modelSelection) =>
+            service.findOutdatedLearnLessons({ ...input, modelSelection }),
+          // One small call: a second provider must not get the text as well.
+          false,
+        );
+      },
+    ),
     proposeLearnSourcePatches: Effect.fn("TextGeneration.proposeLearnSourcePatches")(
       function (input) {
         return generate(

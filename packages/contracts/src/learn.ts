@@ -3495,6 +3495,82 @@ export const LearnResolveSourceConflictInput = Schema.Struct({
 });
 export type LearnResolveSourceConflictInput = typeof LearnResolveSourceConflictInput.Type;
 
+const LearnOutdatedLesson = Schema.Struct({
+  slug: LearnSlug,
+  /** A model's words. */
+  reason: TrimmedNonEmptyString.check(Schema.isMaxLength(300)),
+  /** The page or app that changed. */
+  sourceTitle: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
+});
+export type LearnOutdatedLesson = typeof LearnOutdatedLesson.Type;
+
+/** `freshness.json` in the course's private data folder. */
+export const LearnFreshnessFile = Schema.Struct({
+  version: Schema.Literal(1),
+  /** The last check that worked. */
+  checkedAt: Schema.optional(IsoDateTime),
+  /** The checks that failed since then: each one makes the next wait longer. */
+  failure: Schema.optional(Schema.Struct({ at: IsoDateTime, count: NonNegativeInt })),
+  /** The learner put the lessons below aside. A check that finds more takes it away. */
+  dismissedAt: Schema.optional(IsoDateTime),
+  /** What each page said last time, by `sourceId`, and which version of the app was seen. */
+  sourceState: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      etag: Schema.optional(Schema.String),
+      lastModified: Schema.optional(Schema.String),
+      /** Missing while a part of the change still has to be sent to a model. */
+      textHash: Schema.optional(Schema.String),
+      askedAt: Schema.optional(IsoDateTime),
+      /** Hashes of the changed parts that a model has seen. */
+      askedParts: Schema.optional(Schema.Array(Schema.String)),
+      /** Hashes of the parts that did not fit, to send before anything newer. */
+      waitingParts: Schema.optional(Schema.Array(Schema.String)),
+    }),
+  ),
+  flaggedLessons: Schema.Array(LearnOutdatedLesson),
+});
+export type LearnFreshnessFile = typeof LearnFreshnessFile.Type;
+
+export const LearnFreshnessInput = Schema.Struct(LearnWorkspaceFields);
+export type LearnFreshnessInput = typeof LearnFreshnessInput.Type;
+
+/** Which lessons may be out of date. No lesson ever changes because of it. */
+export const LearnFreshness = Schema.Struct({
+  checkedAt: Schema.optional(IsoDateTime),
+  isDismissed: Schema.Boolean,
+  flaggedLessons: Schema.Array(LearnOutdatedLesson),
+});
+export type LearnFreshness = typeof LearnFreshness.Type;
+
+export const LearnCheckFreshnessInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  /** The course's app on the learner's computer. Only the desktop app knows its version. */
+  discoveredApps: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        appId: Schema.String.check(Schema.isMaxLength(100)),
+        displayName: Schema.String.check(Schema.isMaxLength(200)),
+        version: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
+      }),
+    ).check(Schema.isMaxLength(20)),
+  ),
+});
+export type LearnCheckFreshnessInput = typeof LearnCheckFreshnessInput.Type;
+
+export const LearnCheckFreshnessResult = Schema.Struct({
+  freshness: LearnFreshness,
+  /** The web pages this course has. */
+  pages: NonNegativeInt,
+  /** Pages that could not be read this time. */
+  unreadablePages: NonNegativeInt,
+  /** Pages with a change that waits, in part or as a whole, for the next check. */
+  postponedPages: NonNegativeInt,
+  /** Pages and apps that could be compared with what the course was written from. */
+  comparedSources: NonNegativeInt,
+});
+export type LearnCheckFreshnessResult = typeof LearnCheckFreshnessResult.Type;
+
 export const LearnRpcErrorCode = Schema.Literals([
   "invalid_request",
   "not_found",

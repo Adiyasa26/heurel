@@ -12,6 +12,7 @@ import { limitLearnComparedTexts } from "@heurel/provider-core/server/learnConfl
 import * as KeyedLock from "@heurel/shared/KeyedLock";
 import { learnMaterialLabel } from "@heurel/shared/learnMaterials";
 import { isSameLearnQuote, learnQuoteFinder } from "@heurel/shared/learnQuoteVerify";
+import { sortBySharedWords } from "@heurel/shared/learnWords";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -58,12 +59,6 @@ interface ComparedText {
   >;
 }
 
-/** Words, or pairs of characters in scripts with very short words or no spaces between them. */
-const WORDS =
-  /(?=([\p{sc=Hangul}\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}]{2}))|(?<![\p{L}\p{N}])[\p{L}\p{N}]{4,}/gu;
-const wordsOf = (text: string) =>
-  new Set(Array.from(text.toLowerCase().matchAll(WORDS), ([word, pair]) => pair ?? word));
-
 /**
  * The lessons that share the most words with the source. A lesson in another language shares none
  * and can still disagree, so the others fill what is left, in course order.
@@ -71,20 +66,11 @@ const wordsOf = (text: string) =>
 const pickLessons = <Lesson extends { readonly title: string; readonly material: string }>(
   lessons: ReadonlyArray<Lesson>,
   source: string,
-): ReadonlyArray<Lesson> => {
-  const known = wordsOf(source);
-  return lessons
-    .map((lesson) => {
-      let shared = 0;
-      for (const word of wordsOf(`${lesson.title} ${lesson.material}`)) {
-        if (known.has(word)) shared += 1;
-      }
-      return { lesson, shared };
-    })
-    .toSorted((a, b) => b.shared - a.shared)
-    .slice(0, COMPARED_LESSON_LIMIT)
-    .map(({ lesson }) => lesson);
-};
+): ReadonlyArray<Lesson> =>
+  sortBySharedWords(lessons, ({ material, title }) => `${title} ${material}`, source).slice(
+    0,
+    COMPARED_LESSON_LIMIT,
+  );
 
 const isSameSide = (one: LearnConflictSide, other: LearnConflictSide) =>
   (one.lessonId ?? one.refId) === (other.lessonId ?? other.refId) &&

@@ -244,6 +244,7 @@
     "./learnSimplify": "./src/learnSimplify.ts",
     "./learnApps": "./src/learnApps.ts",
     "./learnVersionDrift": "./src/learnVersionDrift.ts",
+    "./learnWords": "./src/learnWords.ts",
     "./learnPracticeUrl": "./src/learnPracticeUrl.ts",
     "./publicAddress": "./src/publicAddress.ts",
     "./publicProxy": "./src/publicProxy.ts"

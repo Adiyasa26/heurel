@@ -55,6 +55,13 @@ export interface FetchedPage {
   /** Lower case, without its parameters; empty when the website named none. */
   readonly contentType: string;
   readonly charset: string | undefined;
+  /** What the website wants to hear next time, to say whether the page changed. */
+  readonly validators?: PageValidators;
+}
+
+export interface PageValidators {
+  readonly etag?: string | undefined;
+  readonly lastModified?: string | undefined;
 }
 
 /** Opens a page of the public internet, and nothing else: no private network, sign-in or cookie. */
@@ -62,6 +69,14 @@ export class PublicPage extends Context.Service<
   PublicPage,
   {
     readonly open: (address: URL) => Effect.Effect<FetchedPage, PublicPageError>;
+    /**
+     * Undefined when the website says that the page is still the one with these validators. A page
+     * behind a redirect is always read: the redirect can lead to another page by now.
+     */
+    readonly openIfChanged: (
+      address: URL,
+      known: PageValidators,
+    ) => Effect.Effect<FetchedPage | undefined, PublicPageError>;
     /** The same rules for a page that another program opened. Gives where it ended. */
     readonly accept: (page: {
       readonly url: string;
@@ -170,6 +185,16 @@ const unpack = (bytes: Buffer, encoding: string) => {
   });
 };
 
+/** Header values are sent back as they came, so one that is not plain text is left alone. */
+const VALIDATOR = /^[\x20-\x7e]{1,500}$/;
+const conditionsFor = ({ etag, lastModified }: PageValidators): Record<string, string> => {
+  // A website that has an ETag must not look at the date as well.
+  if (etag !== undefined && VALIDATOR.test(etag)) return { "if-none-match": etag };
+  return lastModified !== undefined && VALIDATOR.test(lastModified)
+    ? { "if-modified-since": lastModified }
+    : {};
+};
+
 const parseContentType = (header: string | undefined) => {
   const [type = "", ...parameters] = (header ?? "").split(";");
   const charset = parameters
@@ -196,7 +221,7 @@ const make = Effect.fnUntraced(function* (network: {
       .pipe(Effect.mapError((error) => new PublicPageError({ reason: connectionProblem(error) })));
   });
 
-  const request = (url: URL) =>
+  const request = (url: URL, conditions: Record<string, string>) =>
     http
       .execute(
         HttpClientRequest.get(url, {
@@ -204,6 +229,7 @@ const make = Effect.fnUntraced(function* (network: {
             "user-agent": `Heurel/${packageJson.version}`,
             accept: "text/html,application/xhtml+xml,application/pdf;q=0.9,*/*;q=0.8",
             "accept-encoding": "gzip, deflate, br",
+            ...conditions,
           },
         }),
       )
@@ -214,10 +240,11 @@ const make = Effect.fnUntraced(function* (network: {
       );
 
   /** Asks one address. Answers with the page, or with the address that it sends us on to. */
-  const visit = Effect.fnUntraced(function* (url: URL) {
+  const visit = Effect.fnUntraced(function* (url: URL, conditions: Record<string, string>) {
     yield* checkAddress(url);
-    const response = yield* request(url);
+    const response = yield* request(url, conditions);
     const { headers, status } = response;
+    if (status === 304 && Object.keys(conditions).length > 0) return undefined;
     if (status >= 300 && status < 400 && headers.location !== undefined) {
       if (!URL.canParse(headers.location, url.href)) return yield* fail("site-down");
       const next = new URL(headers.location, url);
@@ -246,15 +273,21 @@ const make = Effect.fnUntraced(function* (network: {
     if (!body.isWhole) return yield* fail("too-large");
     const bytes = yield* unpack(body.bytes, encoding);
     if (bytes.byteLength === 0) return yield* fail("no-text");
-    return { url, bytes, ...parseContentType(headers["content-type"]) };
+    return {
+      url,
+      bytes,
+      ...parseContentType(headers["content-type"]),
+      validators: { etag: headers.etag, lastModified: headers["last-modified"] },
+    };
   }, Effect.scoped);
 
-  const open = Effect.fn("PublicPage.open")(function* (address: URL) {
+  const follow = Effect.fnUntraced(function* (address: URL, conditions: Record<string, string>) {
     return yield* Effect.gen(function* () {
       let url = address;
       for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-        const answer = yield* visit(url);
-        if (!(answer instanceof URL)) return answer;
+        const answer = yield* visit(url, hop === 0 ? conditions : {});
+        if (answer === undefined) return undefined;
+        if (!(answer instanceof URL)) return hop === 0 ? answer : { ...answer, validators: {} };
         url = answer;
       }
       // Mostly a website that waits for a cookie to come back.
@@ -265,6 +298,18 @@ const make = Effect.fnUntraced(function* (network: {
       }),
       Effect.timeoutOrElse({ duration: TIMEOUT, orElse: () => fail("timeout") }),
     );
+  });
+
+  const open = Effect.fn("PublicPage.open")(function* (address: URL) {
+    // Without conditions there is always a page.
+    return (yield* follow(address, {})) ?? (yield* fail("site-down"));
+  });
+
+  const openIfChanged = Effect.fn("PublicPage.openIfChanged")(function* (
+    address: URL,
+    known: PageValidators,
+  ) {
+    return yield* follow(address, conditionsFor(known));
   });
 
   const accept = Effect.fn("PublicPage.accept")(function* (page: {
@@ -278,7 +323,7 @@ const make = Effect.fnUntraced(function* (network: {
     return problem === undefined ? url : yield* fail(problem);
   });
 
-  return PublicPage.of({ open, accept });
+  return PublicPage.of({ open, openIfChanged, accept });
 });
 
 const layerWith = (

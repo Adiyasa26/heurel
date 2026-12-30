@@ -16,6 +16,7 @@ Write or run an eval when a change affects what a model sees or does: agent inst
 | [workflow-authoring](workflow-authoring/) | Whether a model writes a working workflow file from the `heurel-workflows` skill alone.                  |
 | [learn-course-gen](learn-course-gen/)     | Whether generated Learn Mode courses meet schema, DAG, formatting, pedagogy, quiz, and check quality.    |
 | [learn-conflicts](learn-conflicts/)       | Whether "Compare sources" finds real disagreements, quotes them word for word, and takes no side.        |
+| [learn-freshness](learn-freshness/)       | Whether a changed web page flags the lessons it makes wrong, and noise flags none.                       |
 | [learn-simplify](learn-simplify/)         | Whether "Simpler" in a lesson keeps the facts and the fixed parts and gives easier text.                 |
 
 ## Run an eval

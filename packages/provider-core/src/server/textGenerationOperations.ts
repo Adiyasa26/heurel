@@ -32,6 +32,11 @@ import {
   normalizeLearnSourceComparison,
 } from "./learnConflictPrompts.ts";
 import {
+  buildLearnOutdatedLessonsPrompt,
+  LearnOutdatedLessonsLenientRawOutput,
+  normalizeLearnOutdatedLessons,
+} from "./learnFreshnessPrompts.ts";
+import {
   buildLearnSourcePatchesPrompt,
   LearnSourcePatchesLenientRawOutput,
   normalizeLearnSourcePatches,
@@ -434,6 +439,24 @@ export function fromRunner(
     );
   });
 
+  const findOutdatedLearnLessons: ProviderTextGeneration["findOutdatedLearnLessons"] = Effect.fn(
+    `${name}.findOutdatedLearnLessons`,
+  )(function* (input) {
+    const { prompt, outputSchema } = buildLearnOutdatedLessonsPrompt(input);
+    const request = {
+      operation: "findOutdatedLearnLessons",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      responseTimeout: input.responseTimeout,
+      prompt,
+    } as const;
+    return normalizeLearnOutdatedLessons(
+      options?.enforcesOutputSchema
+        ? yield* run({ ...request, outputSchema })
+        : yield* run({ ...request, outputSchema: LearnOutdatedLessonsLenientRawOutput }),
+    );
+  });
+
   const proposeLearnSourcePatches: ProviderTextGeneration["proposeLearnSourcePatches"] = Effect.fn(
     `${name}.proposeLearnSourcePatches`,
   )(function* (input) {
@@ -467,5 +490,6 @@ export function fromRunner(
     simplifyLearnPassage,
     proposeLearnSourcePatches,
     compareLearnSources,
+    findOutdatedLearnLessons,
   } satisfies ProviderTextGeneration;
 }

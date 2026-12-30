@@ -32,6 +32,7 @@ const OpenCodeTextGenerationOperation = Schema.Literals([
   "simplifyLearnPassage",
   "proposeLearnSourcePatches",
   "compareLearnSources",
+  "findOutdatedLearnLessons",
 ]);
 
 const openCodeTextGenerationErrorContext = {
