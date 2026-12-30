@@ -9,6 +9,7 @@ import {
 import type {
   LearnCheckCriterion,
   LearnCheckResult,
+  LearnCourseCompletion,
   LearnEvidenceEntry,
   LearnHintStep,
   LearnNodeDocument,
@@ -185,6 +186,7 @@ export function nextLearnModuleSlug(
   options?: {
     readonly routeGoal?: string | null | undefined;
     readonly recommendedGoal?: string | null | undefined;
+    readonly courseCompletion?: LearnCourseCompletion | undefined;
   },
 ): string | null {
   const hasRouteOrGoal = Boolean(options?.routeGoal || options?.recommendedGoal);
@@ -195,9 +197,13 @@ export function nextLearnModuleSlug(
       node.role !== undefined ||
       node.isOverlaySplit === true,
   );
-  if (hasRouteOrGoal || hasDagStructure) {
+  if (hasRouteOrGoal || hasDagStructure || options?.courseCompletion !== undefined) {
     return learnContinueSlug(
-      { nodes, recommendedGoal: options?.recommendedGoal },
+      {
+        nodes,
+        recommendedGoal: options?.recommendedGoal,
+        courseCompletion: options?.courseCompletion,
+      },
       { routeGoal: options?.routeGoal, from: currentSlug },
     );
   }

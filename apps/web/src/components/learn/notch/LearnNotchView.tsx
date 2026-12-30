@@ -339,6 +339,7 @@ function RestingPill({
     node && session.tree
       ? nextLearnModuleSlug(session.tree.nodes, node.slug, {
           recommendedGoal: session.tree.recommendedGoal,
+          courseCompletion: session.tree.courseCompletion,
         })
       : null;
 

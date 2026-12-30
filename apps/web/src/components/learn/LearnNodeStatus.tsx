@@ -1,5 +1,12 @@
 import { T } from "gt-react";
-import { CheckIcon, CircleDotIcon, ClockIcon, ContrastIcon, LockIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronsRightIcon,
+  CircleDotIcon,
+  ClockIcon,
+  ContrastIcon,
+  LockIcon,
+} from "lucide-react";
 import { Badge } from "~/components/ui/badge";
 
 const statuses = {
@@ -21,6 +28,11 @@ const statuses = {
   locked: {
     Icon: LockIcon,
     label: <T>Locked</T>,
+    variant: "outline",
+  },
+  skipped: {
+    Icon: ChevronsRightIcon,
+    label: <T context="status of a module the learner went past">Skipped</T>,
     variant: "outline",
   },
   due: {

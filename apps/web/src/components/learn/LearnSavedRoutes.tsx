@@ -130,7 +130,8 @@ export function LearnSavedRoutes({
     const steps = presentLearnRouteSteps(route);
     // A finished route reopens its first step rather than doing nothing; never a planned one.
     const target =
-      learnContinueSlug(tree, { routeSlugs: steps }) ??
+      // A route the learner resumes goes on, also after an early final project.
+      learnContinueSlug({ nodes: tree.nodes }, { routeSlugs: steps }) ??
       steps.find((slug) => {
         const node = bySlug.get(slug);
         return node !== undefined && isLearnNodeOpenable(node);

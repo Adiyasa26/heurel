@@ -3,11 +3,13 @@ import {
   LEARN_RELATIONSHIP_LIMIT,
   LEARN_SLUG_PATTERN,
   LearnBuildsOnCode,
+  type LearnCapstoneChallenge,
   type LearnCheckResult,
   LearnCheckSpec,
   LearnCluster,
   LearnCognitiveType,
   type LearnCourseCompileIssue,
+  type LearnCourseCompletion,
   LearnKnowledgeRelationship,
   LearnFileCheckSpec,
   type LearnHintLevel,
@@ -106,6 +108,8 @@ export interface LearnTreeEntry {
   readonly companionOf?: string | undefined;
   /** Codes of lessons in a connected course this one builds on. */
   readonly buildsOn?: ReadonlyArray<string> | undefined;
+  /** On a capstone: the lessons its pass proves. Without it, the pass covers the whole course. */
+  readonly covers?: ReadonlyArray<string> | undefined;
 }
 
 export interface ParsedLearnTree {
@@ -242,7 +246,7 @@ export function parseLearningTreeMarkdown(markdown: string): ParsedLearnTree {
   };
 }
 
-/** `{ id?, title?, goal?, recommendedGoal?, target?, targetApp?, verifierKind?, handsOn?, clusters?, relationships?, nodes: [{ slug, id?, title?, prerequisites?, role?, kind?, landmark?, companionOf?, cluster?, icon?, tier?, targetApp?, verifierKind?, handsOn?, buildsOn?, children? }] }`; null when it is not that shape. */
+/** `{ id?, title?, goal?, recommendedGoal?, target?, targetApp?, verifierKind?, handsOn?, clusters?, relationships?, nodes: [{ slug, id?, title?, prerequisites?, role?, kind?, landmark?, companionOf?, cluster?, icon?, tier?, targetApp?, verifierKind?, handsOn?, buildsOn?, covers?, children? }] }`; null when it is not that shape. */
 export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
@@ -275,6 +279,10 @@ export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
       const companionOf = readSlug(item.companionOf);
       const buildsOn = readBuildsOn(item.buildsOn, slug);
       buildsOnIssues.push(...buildsOn.issues);
+      // An empty list says something else than no list: the capstone covers no other lesson.
+      const covers = Array.isArray(item.covers)
+        ? (readPrerequisites(item.covers, slug) ?? [])
+        : undefined;
       entries.push({
         slug,
         title,
@@ -295,6 +303,7 @@ export function parseLearnTreeJson(value: unknown): ParsedLearnTree | null {
         ...(landmark === undefined ? {} : { landmark }),
         ...(companionOf === undefined || companionOf === slug ? {} : { companionOf }),
         ...(buildsOn.codes.length === 0 ? {} : { buildsOn: buildsOn.codes }),
+        ...(covers === undefined ? {} : { covers }),
       });
       if (Array.isArray(item.children)) visit(item.children, slug);
     }
@@ -1944,6 +1953,7 @@ const READ_ONLY_KINDS: ReadonlySet<LearnAuthoredNodeKind> = new Set([
 ]);
 
 export interface LearnDoneNode {
+  readonly role?: LearnNodeRole | undefined;
   readonly status: LearnNodeStatus;
   readonly hasCheck?: boolean | undefined;
   readonly readAt?: string | undefined;
@@ -1985,15 +1995,15 @@ export interface LearnContinueNode extends LearnRouteNode, LearnDoneNode {
 }
 
 /**
- * The one next step everywhere (pager, quiz receipt, map, route): the first open node that is not
- * done, in the active route's order, else the recommended route's, then the dependents of `from`,
- * then core and side nodes in course order. A finished route has no next step. `from` (the node
- * being left) and `skip` count as done; a `planned` node is never next.
+ * The one next step everywhere: the first open node not done in the active route, else the
+ * recommended one, then dependents of `from`, core, and side nodes. `from` and `skip` count as done.
+ * After an early final project, only the checks it did not cover are next.
  */
 export function learnContinueSlug(
   tree: {
     readonly nodes: ReadonlyArray<LearnContinueNode>;
     readonly recommendedGoal?: string | null | undefined;
+    readonly courseCompletion?: LearnCourseCompletion | undefined;
   },
   options: {
     readonly routeGoal?: string | null | undefined;
@@ -2018,6 +2028,17 @@ export function learnContinueSlug(
     }
     return null;
   };
+  switch (tree.courseCompletion?.status) {
+    case "capstone-passed-needs-remaining":
+      return (
+        tree.courseCompletion.missingCheckSlugs.find(
+          (slug) =>
+            bySlug.has(slug) && slug !== options.from && options.skip?.includes(slug) !== true,
+        ) ?? null
+      );
+    case "completed-via-capstone":
+      return null;
+  }
   if (options.routeSlugs?.some((slug) => bySlug.has(slug))) return firstOpen(options.routeSlugs);
   if (options.routeGoal) {
     const route = buildLearnRouteSlugs(nodes, options.routeGoal);
@@ -2036,6 +2057,81 @@ export function learnContinueSlug(
     ...nodes.filter((node) => !isSide(node)).map((node) => node.slug),
     ...nodes.filter(isSide).map((node) => node.slug),
   ]);
+}
+
+/** Hands-on lessons that still need a pass of their own, without help, after an early `capstone`. */
+export function learnCapstoneMissingChecks(
+  nodes: ReadonlyArray<
+    LearnDoneNode & {
+      readonly slug: string;
+      readonly isOverlaySplit?: boolean | undefined;
+      readonly hasCheck: boolean;
+      readonly cognitiveType?: LearnCognitiveType | undefined;
+    }
+  >,
+  capstone: { readonly slug: string; readonly covers?: ReadonlyArray<string> | undefined },
+): ReadonlyArray<string> {
+  const { covers } = capstone;
+  if (covers === undefined) return [];
+  return nodes.flatMap((node) =>
+    node.slug !== capstone.slug &&
+    resolveLearnNodeRole(node) === "core" &&
+    (node.cognitiveType === "procedure" || node.cognitiveType === "design") &&
+    node.hasCheck &&
+    !covers.includes(node.slug) &&
+    node.status !== "owned"
+      ? [node.slug]
+      : [],
+  );
+}
+
+export function deriveLearnCourseCompletion(
+  nodes: ReadonlyArray<
+    LearnDoneNode & { readonly slug: string; readonly isOverlaySplit?: boolean | undefined }
+  >,
+  challenge: LearnCapstoneChallenge | undefined,
+  /** The checks still open after the early pass, from `learnCapstoneMissingChecks`. */
+  missingCheckSlugs: ReadonlyArray<string>,
+): LearnCourseCompletion {
+  const passedEarly = challenge?.completedAt !== undefined;
+  if (passedEarly && missingCheckSlugs.length > 0) {
+    return { status: "capstone-passed-needs-remaining", missingCheckSlugs };
+  }
+  const required = nodes.filter((node) => resolveLearnNodeRole(node) !== "side");
+  const allDone =
+    required.length > 0 &&
+    required.every((node) =>
+      node.role === "capstone" ? node.status === "owned" : isLearnNodeDone(node),
+    );
+  return {
+    status: allDone ? "completed" : passedEarly ? "completed-via-capstone" : "in-progress",
+    missingCheckSlugs: [],
+  };
+}
+
+/** The lessons an early final project pass made optional: open, and never shown as mastered. */
+export function skippedLearnSlugs(tree: {
+  readonly nodes: ReadonlyArray<
+    LearnDoneNode & { readonly slug: string; readonly isOverlaySplit?: boolean | undefined }
+  >;
+  readonly courseCompletion?: LearnCourseCompletion | undefined;
+}): ReadonlySet<string> {
+  const { nodes, courseCompletion } = tree;
+  if (
+    courseCompletion?.status !== "completed-via-capstone" &&
+    courseCompletion?.status !== "capstone-passed-needs-remaining"
+  ) {
+    return new Set();
+  }
+  return new Set(
+    nodes.flatMap((node) =>
+      resolveLearnNodeRole(node) !== "side" &&
+      !isLearnNodeDone(node) &&
+      !courseCompletion.missingCheckSlugs.includes(node.slug)
+        ? [node.slug]
+        : [],
+    ),
+  );
 }
 
 const UNLOCKING_STATUSES: ReadonlySet<LearnNodeStatus> = new Set([
@@ -2090,10 +2186,9 @@ export function unmetLearnPrerequisiteChain<T extends LearnRouteNode>(
 }
 
 /**
- * Statuses for a tree or DAG. A prerequisite (explicit, else `parentSlug`) unlocks once it passes at
- * all: Silver (`assisted`/`verified`, passed with help) unlocks as much as Gold (`owned`), so the
- * Twin Rep upgrades a medal instead of blocking momentum. Non-`side` nodes ignore `side`
- * prerequisites/parents, and split children never lock.
+ * Any pass of a prerequisite (explicit, else `parentSlug`) unlocks: Silver as much as Gold, so the
+ * Twin Rep never blocks momentum. Side nodes never lock core ones, and split children never lock.
+ * An early final project opens only itself until it is passed; then every lesson is open.
  */
 export function deriveLearnTreeStatuses(
   nodes: ReadonlyArray<{
@@ -2108,10 +2203,19 @@ export function deriveLearnTreeStatuses(
     readonly hintLevel: LearnHintLevel;
     readonly twinRep?: Pick<LearnTwinRep, "status" | "assistedPassAt"> | undefined;
   }>,
+  options: {
+    readonly capstoneChallengeSlug?: string | undefined;
+    readonly unlockAll?: boolean | undefined;
+  } = {},
 ): ReadonlyMap<string, LearnNodeStatus> {
   const bySlug = new Map(nodes.map((node) => [node.slug, node]));
   const statuses = new Map<string, LearnNodeStatus>();
   const visiting = new Set<string>();
+  const openedEarly = new Set<string>();
+  const unlocks = (slug: string) => {
+    const status = resolve(slug);
+    return UNLOCKING_STATUSES.has(status) && !openedEarly.has(slug);
+  };
 
   const resolve = (slug: string): LearnNodeStatus => {
     const cached = statuses.get(slug);
@@ -2120,8 +2224,8 @@ export function deriveLearnTreeStatuses(
     if (node === undefined) return "locked";
     visiting.add(slug);
     let locked = false;
-    if (!node.isOverlaySplit) {
-      const nodeRole = resolveLearnNodeRole(node);
+    const nodeRole = resolveLearnNodeRole(node);
+    if (!node.isOverlaySplit && options.unlockAll !== true) {
       const validPrereqs = (node.prerequisites ?? []).filter(
         (prereq) =>
           prereq !== slug &&
@@ -2129,17 +2233,21 @@ export function deriveLearnTreeStatuses(
           isAllowedPrerequisite(nodeRole, prereq, bySlug),
       );
       if (validPrereqs.length > 0) {
-        locked = validPrereqs.some((prereq) => !UNLOCKING_STATUSES.has(resolve(prereq)));
+        locked = validPrereqs.some((prereq) => !unlocks(prereq));
       } else if (
         node.parentSlug !== undefined &&
         node.parentSlug !== slug &&
         !visiting.has(node.parentSlug) &&
         isAllowedPrerequisite(nodeRole, node.parentSlug, bySlug)
       ) {
-        locked = !UNLOCKING_STATUSES.has(resolve(node.parentSlug));
+        locked = !unlocks(node.parentSlug);
       }
     }
     visiting.delete(slug);
+    if (locked && nodeRole === "capstone" && slug === options.capstoneChallengeSlug) {
+      locked = false;
+      openedEarly.add(slug);
+    }
     const status = deriveLearnNodeStatus({ ...node, locked });
     statuses.set(slug, status);
     return status;

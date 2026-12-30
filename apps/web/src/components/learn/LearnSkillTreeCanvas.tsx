@@ -10,6 +10,7 @@ import {
   isLearnNodeDone,
   resolveLearnNodeRole,
   unmetLearnPrerequisites,
+  skippedLearnSlugs,
 } from "@heurel/shared/learnTree";
 import {
   createMapCamera,
@@ -479,7 +480,15 @@ export function LearnSkillTreeCanvas({
   const layout = layoutLearnSkillTree(
     tree.nodes,
     selectedSlug,
-    graph ? { mode } : { mode, routeGoalSlug, routeSlugs, recommendedGoal: tree.recommendedGoal },
+    graph
+      ? { mode }
+      : {
+          mode,
+          routeGoalSlug,
+          routeSlugs,
+          recommendedGoal: tree.recommendedGoal,
+          courseCompletion: tree.courseCompletion,
+        },
     graph ? graphView.geometry : undefined,
   );
   const canResetGraph =
@@ -503,6 +512,7 @@ export function LearnSkillTreeCanvas({
     ? clusterFilter
     : null;
   const bySlug = new Map(tree.nodes.map((node) => [node.slug, node]));
+  const skippedSlugs = skippedLearnSlugs(tree);
   const freshCourse = !tree.nodes.some(isLearnNodeDone);
   const inset = { left: 0, right: insetRight };
   const hasAnalogies = tree.nodes.some((node) => node.analogies !== undefined);
@@ -1355,6 +1365,10 @@ export function LearnSkillTreeCanvas({
       upNext: !graph && node.slug === layout.upNextSlug,
       startHere: !graph && freshCourse && node.slug === layout.upNextSlug,
       due: isLearnNodeDue(node, dueSlugs),
+      skipped: skippedSlugs.has(node.slug),
+      passedEarly:
+        tree.capstoneChallenge?.completedAt !== undefined &&
+        tree.capstoneChallenge.capstoneSlug === node.slug,
       cluster,
       dimmed: (probe !== null && id !== probe && !neighbors.has(id)) || !matchesFilters(node),
       offRoute,
@@ -1432,6 +1446,8 @@ export function LearnSkillTreeCanvas({
         upNext: false,
         startHere: false,
         due: false,
+        skipped: false,
+        passedEarly: false,
         cluster: cnode.cluster,
         dimmed: probe !== null && id !== probe && !neighbors.has(id),
         offRoute: false,

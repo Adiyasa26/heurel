@@ -1720,6 +1720,49 @@ describe("DAG routing helpers", () => {
       const allDone = tree.nodes.map((node) => ({ ...node, status: "owned" as const }));
       expect(learnContinueSlug({ nodes: allDone })).toBeNull();
     });
+
+    it("opens nothing behind a final project that was opened early and passed with help", () => {
+      const open = {
+        isOverlaySplit: false,
+        hasCheck: true,
+        checkPassed: false,
+        hintLevel: 0 as const,
+      };
+      const nodes = [
+        { ...open, slug: "practice" },
+        {
+          ...open,
+          slug: "final",
+          role: "capstone" as const,
+          prerequisites: ["practice"],
+          checkPassed: true,
+          hintLevel: 4 as const,
+        },
+        { ...open, slug: "bonus", role: "side" as const, prerequisites: ["final"] },
+      ];
+      const statuses = deriveLearnTreeStatuses(nodes, { capstoneChallengeSlug: "final" });
+      expect(statuses.get("final")).toBe("assisted");
+      expect(statuses.get("bonus")).toBe("locked");
+    });
+
+    it("offers only the uncovered checks after an early final project, then nothing", () => {
+      const tree = course({ capstone: { status: "owned" } });
+      expect(
+        learnContinueSlug({
+          ...tree,
+          courseCompletion: {
+            status: "capstone-passed-needs-remaining",
+            missingCheckSlugs: ["practice"],
+          },
+        }),
+      ).toBe("practice");
+      expect(
+        learnContinueSlug({
+          ...tree,
+          courseCompletion: { status: "completed-via-capstone", missingCheckSlugs: [] },
+        }),
+      ).toBeNull();
+    });
   });
 
   it("lists only the prerequisites still blocking a node, never one already met", () => {

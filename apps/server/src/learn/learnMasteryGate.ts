@@ -14,7 +14,7 @@ import { deriveLearnNodeStatus } from "@heurel/shared/learnTree";
 export { LEARN_MASTERY_QUIZ_THRESHOLD };
 
 /** Verifiers that judge an artifact by fixed rules. Neither `agent` nor `quiz` is one. */
-const DETERMINISTIC_VERIFIERS: ReadonlySet<LearnCheckVerifier> = new Set([
+export const DETERMINISTIC_VERIFIERS: ReadonlySet<LearnCheckVerifier> = new Set([
   "shell",
   "file",
   "uia",

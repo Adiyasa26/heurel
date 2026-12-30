@@ -590,7 +590,9 @@ import {
   LearnGetPretestResult,
   LearnSubmitPretestInput,
   LearnSubmitPretestResult,
+  LearnCancelCapstoneChallengeInput,
   LearnDismissPretestInput,
+  LearnStartCapstoneChallengeInput,
   LearnRemoveJournalEntryInput,
   LearnRemoveMaterialInput,
   LearnRequestHintInput,
@@ -940,6 +942,8 @@ export const WS_METHODS = {
   learnGetPretest: "learn.getPretest",
   learnSubmitPretest: "learn.submitPretest",
   learnDismissPretest: "learn.dismissPretest",
+  learnStartCapstoneChallenge: "learn.startCapstoneChallenge",
+  learnCancelCapstoneChallenge: "learn.cancelCapstoneChallenge",
   learnPreflight: "learn.preflight",
   learnCompileCourse: "learn.compileCourse",
   learnRecordWager: "learn.recordWager",
@@ -2085,6 +2089,18 @@ const WsLearnSubmitPretestRpc = Rpc.make(WS_METHODS.learnSubmitPretest, {
 
 const WsLearnDismissPretestRpc = Rpc.make(WS_METHODS.learnDismissPretest, {
   payload: LearnDismissPretestInput,
+  success: LearnTreeSnapshot,
+  error: LearnRpcFailure,
+});
+
+const WsLearnStartCapstoneChallengeRpc = Rpc.make(WS_METHODS.learnStartCapstoneChallenge, {
+  payload: LearnStartCapstoneChallengeInput,
+  success: LearnTreeSnapshot,
+  error: LearnRpcFailure,
+});
+
+const WsLearnCancelCapstoneChallengeRpc = Rpc.make(WS_METHODS.learnCancelCapstoneChallenge, {
+  payload: LearnCancelCapstoneChallengeInput,
   success: LearnTreeSnapshot,
   error: LearnRpcFailure,
 });
@@ -3504,6 +3520,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnGetPretestRpc,
   WsLearnSubmitPretestRpc,
   WsLearnDismissPretestRpc,
+  WsLearnStartCapstoneChallengeRpc,
+  WsLearnCancelCapstoneChallengeRpc,
   WsLearnPreflightRpc,
   WsLearnCompileCourseRpc,
   WsLearnRecordWagerRpc,

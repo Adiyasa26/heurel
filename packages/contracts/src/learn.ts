@@ -1342,6 +1342,28 @@ export const LearnPretestState = Schema.Struct({
 });
 export type LearnPretestState = typeof LearnPretestState.Type;
 
+/** The learner went straight to the final project; SQLite stores lesson UUIDs for the slugs. */
+export const LearnCapstoneChallenge = Schema.Struct({
+  capstoneSlug: LearnSlug,
+  startedAt: IsoDateTime,
+  /** Set once by an independent pass of the final project's real check. */
+  completedAt: Schema.optional(IsoDateTime),
+  /** Set once no check is left that the final project did not cover; later lessons add none. */
+  finishedAt: Schema.optional(IsoDateTime),
+});
+export type LearnCapstoneChallenge = typeof LearnCapstoneChallenge.Type;
+
+export const LearnCourseCompletion = Schema.Struct({
+  status: Schema.Literals([
+    "in-progress",
+    "completed",
+    "completed-via-capstone",
+    "capstone-passed-needs-remaining",
+  ]),
+  missingCheckSlugs: Schema.Array(LearnSlug),
+});
+export type LearnCourseCompletion = typeof LearnCourseCompletion.Type;
+
 export const LearnTreeSnapshot = Schema.Struct({
   courseId: LearnCourseId,
   courseIdSource: Schema.optional(LearnCourseIdSource),
@@ -1396,6 +1418,10 @@ export const LearnTreeSnapshot = Schema.Struct({
   pretest: Schema.optional(LearnPretestState),
   /** True when the course has at least 2 eligible auto-gradable pretest questions. */
   pretestAvailable: Schema.optional(Schema.Boolean),
+  capstoneChallenge: Schema.optional(LearnCapstoneChallenge),
+  courseCompletion: Schema.optional(LearnCourseCompletion),
+  /** The final project that the learner can go straight to now. */
+  challengeableCapstoneSlug: Schema.optional(LearnSlug),
 });
 export type LearnTreeSnapshot = typeof LearnTreeSnapshot.Type;
 
@@ -1815,6 +1841,21 @@ export const LearnDismissPretestInput = Schema.Struct({
   ...LearnReadResultsFields,
 });
 export type LearnDismissPretestInput = typeof LearnDismissPretestInput.Type;
+
+/** Input to `learn.startCapstoneChallenge`: opens the final project before its prerequisites. */
+export const LearnStartCapstoneChallengeInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  ...LearnReadResultsFields,
+  capstoneSlug: LearnSlug,
+});
+export type LearnStartCapstoneChallengeInput = typeof LearnStartCapstoneChallengeInput.Type;
+
+/** Input to `learn.cancelCapstoneChallenge`: possible only until the final project is passed. */
+export const LearnCancelCapstoneChallengeInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  ...LearnReadResultsFields,
+});
+export type LearnCancelCapstoneChallengeInput = typeof LearnCancelCapstoneChallengeInput.Type;
 
 export const LearnPreflightStatus = Schema.Literals([
   "ready",

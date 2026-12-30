@@ -1,7 +1,7 @@
 import type { LearnCluster, LearnTreeNodeSummary } from "@heurel/contracts/learn";
 import { resolveLearnNodeKind } from "@heurel/shared/learnTree";
 import { part, plural, T, useGT, useMessages } from "gt-react";
-import { BookOpenIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
+import { BookOpenIcon, ChevronsRightIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
 
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -64,6 +64,10 @@ export interface SkillTokenNodeData extends Record<string, unknown> {
   /** Up next in a course with nothing done yet. */
   readonly startHere: boolean;
   readonly due: boolean;
+  /** Left out by an early final project: open, and never to be taken for mastered. */
+  readonly skipped: boolean;
+  /** The final project that was passed before its prerequisites. */
+  readonly passedEarly: boolean;
   readonly cluster: LearnCluster | undefined;
   readonly dimmed: boolean;
   /** Off the active route: hidden, its place kept. */
@@ -141,6 +145,8 @@ export function SkillTokenNode({
     upNext,
     startHere,
     due,
+    skipped,
+    passedEarly,
     cluster,
     dimmed,
     offRoute,
@@ -164,7 +170,7 @@ export function SkillTokenNode({
   const kindMeta = learnNodeKindMeta(node);
   const landmark = node.landmark === true;
   const capstone = role === "capstone";
-  const tone = LEARN_CLUSTER_TONES[cluster?.color ?? kindMeta.color];
+  const tone = LEARN_CLUSTER_TONES[passedEarly ? "amber" : (cluster?.color ?? kindMeta.color)];
   const retrievability = learnRetrievabilityPercent(node);
   const mistakes = node.mistakeCount ?? 0;
   const statuses = tokenStatuses(
@@ -220,6 +226,8 @@ export function SkillTokenNode({
         status = null;
         break;
     }
+  } else if (skipped) {
+    status = gt({ context: "status of a module the learner went past" })`Skipped`;
   } else {
     switch (visual) {
       case "owned":
@@ -288,6 +296,7 @@ export function SkillTokenNode({
       <TokenTooltipStatus
         entry={entry}
         visual={visual}
+        skipped={skipped}
         isConnected={isConnected}
         resultMark={isConnected ? data.resultMark : undefined}
         retrievability={retrievability}
@@ -330,6 +339,7 @@ export function SkillTokenNode({
             data-status={visual}
             data-readiness={node.readiness}
             data-done={done || undefined}
+            data-skipped={skipped || undefined}
             data-role={role}
             data-kind={kind}
             data-cluster={cluster?.id}
@@ -355,7 +365,7 @@ export function SkillTokenNode({
             className={cn(
               "group/glyph relative flex size-full cursor-pointer items-center justify-center rounded-lg outline-none",
               "transition-colors duration-400 ease-out motion-reduce:transition-none",
-              tone.rim,
+              skipped ? "text-muted-foreground/70" : tone.rim,
               !data.graph && visual === "locked" && "text-muted-foreground/60",
               canDrag && "cursor-grab active:cursor-grabbing",
               dragging && "cursor-grabbing",
@@ -368,7 +378,7 @@ export function SkillTokenNode({
               viewBox="0 0 48 48"
               data-shape={kind === "article" ? "document" : "memory"}
               strokeWidth={
-                selected || startHere
+                selected || startHere || passedEarly
                   ? 2.5
                   : !data.graph || data.spotlight || dragging || data.neighbor
                     ? 2
@@ -409,7 +419,7 @@ export function SkillTokenNode({
                   : "[clip-path:polygon(50%_2%,92%_26%,92%_74%,50%_98%,8%_74%,8%_26%)]",
               )}
             />
-            {(!data.graph || kind === "article") && (
+            {(!data.graph || kind === "article" || skipped) && (
               <Icon
                 aria-hidden="true"
                 className={cn(
@@ -459,6 +469,24 @@ export function SkillTokenNode({
             <Badge size="micro" variant={unavailable ? "secondary" : "warning"}>
               {readiness}
             </Badge>
+          </span>
+        </span>
+      ) : (skipped || passedEarly) && !offRoute ? (
+        <span
+          style={{ scale: badgeScale, transformOrigin: "bottom center" }}
+          className="pointer-events-none absolute bottom-full left-1/2 mb-1.5 inline-flex -translate-x-1/2 rounded-sm bg-background whitespace-nowrap"
+        >
+          <span className={cn("inline-flex", tokenForeground)}>
+            {skipped ? (
+              <Badge size="micro" variant="outline" data-testid="learn-node-skipped">
+                <ChevronsRightIcon />
+                <T context="status of a module the learner went past">Skipped</T>
+              </Badge>
+            ) : (
+              <Badge size="micro" variant="warning" data-testid="learn-node-passed-early">
+                <T>Passed alone</T>
+              </Badge>
+            )}
           </span>
         </span>
       ) : upNext && !offRoute ? (
@@ -578,6 +606,7 @@ function SkillTokenActionsToolbar({
 function TokenTooltipStatus({
   entry,
   visual,
+  skipped,
   isConnected,
   resultMark,
   retrievability,
@@ -587,6 +616,7 @@ function TokenTooltipStatus({
 }: {
   readonly entry: LearnSkillTreeLayoutNode;
   readonly visual: LearnNodeVisual;
+  readonly skipped: boolean;
   readonly isConnected: boolean;
   readonly resultMark?: LearnMapResultMark | undefined;
   readonly retrievability: number | null;
@@ -623,7 +653,9 @@ function TokenTooltipStatus({
       className="mt-0.5 flex flex-col items-start gap-1"
     >
       <span className="flex flex-wrap items-center gap-1.5">
-        {visual !== "reading" ? (
+        {skipped ? (
+          <LearnNodeStatus status="skipped" />
+        ) : visual !== "reading" ? (
           <LearnNodeStatus status={visual} />
         ) : (
           <Badge size="control" variant="secondary">
@@ -656,7 +688,7 @@ function TokenTooltipStatus({
           {node.hasStartedTwinRep ? <T>Solo lap running</T> : <T>Solo lap to master</T>}
         </span>
       ) : null}
-      {visual === "active" ? (
+      {visual === "active" && !skipped ? (
         <span className="text-muted-foreground">
           {node.stepCount && node.stepCount > 0
             ? gt`Step ${{ done: node.completedStepCount ?? 0 }}/${{ total: node.stepCount }}`

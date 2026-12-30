@@ -28,6 +28,7 @@ import {
   resolveLearnRecommendedGoal,
   unmetLearnPrerequisiteChain,
   unmetLearnPrerequisites,
+  skippedLearnSlugs,
 } from "@heurel/shared/learnTree";
 import { msg, type Msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
@@ -1194,7 +1195,11 @@ function ExpandedModuleContent({
           </p>
         ) : null}
         <div data-testid="learn-details-badges" className="flex flex-wrap items-center gap-1.5">
-          {visual !== "reading" ? <LearnNodeStatus status={visual} /> : null}
+          {skippedLearnSlugs(tree).has(selected.slug) ? (
+            <LearnNodeStatus status="skipped" />
+          ) : visual !== "reading" ? (
+            <LearnNodeStatus status={visual} />
+          ) : null}
           {isLearnNodeDue(selected, learnDueSlugSet(tree)) ? (
             <LearnNodeStatus status="due" />
           ) : null}
