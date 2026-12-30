@@ -3,7 +3,7 @@ import type { LearnShownPart } from "@heurel/client-runtime/learn-selection";
 import { type LearnShownLesson, toLearnShownAnchor } from "@heurel/client-runtime/learn-simplified";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
-  LearnNoteRecord,
+  LearnLessonNote,
   LearnSelectionAnchor,
   LearnSimplifiedQuote,
 } from "@heurel/contracts/learn";
@@ -31,6 +31,10 @@ import type { LearnNotes } from "./useLearnNotes";
 
 const NOTE_HIGHLIGHT_NAME = "heurel-learn-note";
 const ACTIVE_NOTE_HIGHLIGHT_NAME = "heurel-learn-note-active";
+const SHOWN_NOTE_HIGHLIGHT_NAME = "heurel-learn-note-shown";
+const SHOWN_NOTE_MS = 1_200;
+/** How long a passage can take to appear before it must be in a closed part of the lesson. */
+const PASSAGE_WAIT_MS = 1_500;
 const DRAFT_HIGHLIGHT_NAME = "heurel-learn-anchor-draft";
 
 /** A passage the learner is writing about. */
@@ -148,6 +152,13 @@ const setMinHeight = (element: HTMLElement, height: number) => {
 const scrollTo = ({ startContainer }: Range) => {
   const element = startContainer.nodeType === 1 ? startContainer : startContainer.parentElement;
   (element as Element | null)?.scrollIntoView({ block: "center" });
+};
+
+/** Scrolls to a passage and marks it strongly for a moment. */
+const pointAt = (range: Range) => {
+  scrollTo(range);
+  const dispose = setNamedHighlights(SHOWN_NOTE_HIGHLIGHT_NAME, [range]);
+  setTimeout(dispose, SHOWN_NOTE_MS);
 };
 
 const contains = (range: Range, x: number, y: number) =>
@@ -274,8 +285,61 @@ export function LearnMarginNotes({
       showAfterReveal.current === null ? undefined : ranges.get(showAfterReveal.current);
     if (range === undefined) return;
     showAfterReveal.current = null;
-    scrollTo(range);
+    pointAt(range);
   }, [ranges]);
+
+  const showPassage = (note: LearnLessonNote) => {
+    if (note.anchor === undefined) return;
+    setSheetOpen(false);
+    showAfterReveal.current = null;
+    const range = ranges.get(note.id);
+    if (range !== undefined) {
+      pointAt(range);
+      return;
+    }
+    showAfterReveal.current = note.id;
+    onReveal?.(note.anchor);
+    view.setTimeout(() => {
+      if (showAfterReveal.current !== note.id || root?.isConnected !== true) return;
+      showAfterReveal.current = null;
+      if (rail === null) setSheetOpen(true);
+    }, PASSAGE_WAIT_MS);
+  };
+
+  const { target } = notes;
+  const revealedTarget = useRef<LearnNotes["target"]>(null);
+  const showTarget = useEffectEvent(({ isLate }: { readonly isLate: boolean }) => {
+    const note = notes.notes.find(({ id }) => id === target?.noteId);
+    if (note === undefined) return;
+    if (target?.reattach === true) {
+      notes.setReattachId(note.id);
+      notes.settleTarget();
+      return;
+    }
+    const isInText = note.orphaned !== true && note.anchor !== undefined;
+    const hasPassage = isInText && ranges.has(note.id);
+    // The passage can still come, with a later beat or with the rest of the Markdown.
+    if (isInText && !hasPassage && !isLate) {
+      // Only once, or it takes back a learner who already goes on to another beat.
+      if (note.anchor !== undefined && revealedTarget.current !== target) {
+        revealedTarget.current = target;
+        onReveal?.(note.anchor);
+      }
+      return;
+    }
+    notes.setActiveId(note.id);
+    if (hasPassage) showPassage(note);
+    else if (rail === null) setSheetOpen(true);
+    notes.settleTarget();
+  });
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- a note chosen in the Notebook can be shown only once the lesson and its passages are on the page
+  useEffect(() => {
+    if (target === null) return;
+    showTarget({ isLate: false });
+    const timer = view.setTimeout(() => showTarget({ isLate: true }), PASSAGE_WAIT_MS);
+    return () => view.clearTimeout(timer);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- The notes and their passages load after the target is set.
+  }, [view, target, notes.notes, ranges]);
 
   const place = useEffectEvent(() => {
     if (rail === null) return;
@@ -320,19 +384,7 @@ export function LearnMarginNotes({
     };
   };
 
-  const showPassage = (note: LearnNoteRecord) => {
-    if (note.anchor === undefined) return;
-    setSheetOpen(false);
-    const range = ranges.get(note.id);
-    if (range !== undefined) {
-      scrollTo(range);
-      return;
-    }
-    showAfterReveal.current = note.id;
-    onReveal?.(note.anchor);
-  };
-
-  const canShow = (note: LearnNoteRecord) =>
+  const canShow = (note: LearnLessonNote) =>
     note.orphaned !== true && (ranges.has(note.id) || onReveal !== undefined);
   const orphanGroup =
     orphans.length === 0 ? null : (

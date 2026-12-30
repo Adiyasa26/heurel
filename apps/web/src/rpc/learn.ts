@@ -36,7 +36,10 @@ import type {
   LearnLibraryCourse,
   LearnLibrarySnapshot,
   LearnListMaterialsInput,
+  LearnGetNotebookInput,
+  LearnLessonNote,
   LearnListNotesInput,
+  LearnNotebook,
   LearnListResultsInput,
   LearnManualNote,
   LearnMarginQaNote,
@@ -463,6 +466,10 @@ const learnEnvironment = {
   listNotes: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:listNotes",
     tag: WS_METHODS.learnListNotes,
+  }),
+  getNotebook: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:getNotebook",
+    tag: WS_METHODS.learnGetNotebook,
   }),
   askMarginQuestion: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:askMarginQuestion",
@@ -1052,7 +1059,8 @@ export interface LearnStudioRpcClient extends LearnRpcClient {
   ) => Promise<LearnCallResult<LearnReviewPracticeSnapshotResult>>;
   readonly listNotes: (
     input: LearnListNotesInput,
-  ) => Promise<LearnCallResult<ReadonlyArray<LearnNoteRecord>>>;
+  ) => Promise<LearnCallResult<ReadonlyArray<LearnLessonNote>>>;
+  readonly getNotebook: (input: LearnGetNotebookInput) => Promise<LearnCallResult<LearnNotebook>>;
   readonly askMarginQuestion: (
     input: LearnAskMarginQuestionInput,
   ) => Promise<LearnCallResult<LearnMarginQaNote>>;
@@ -1060,10 +1068,10 @@ export interface LearnStudioRpcClient extends LearnRpcClient {
   readonly setNotePrivacy: (
     input: LearnSetNotePrivacyInput,
   ) => Promise<LearnCallResult<LearnNoteRecord>>;
-  readonly updateNote: (input: LearnUpdateNoteInput) => Promise<LearnCallResult<LearnNoteRecord>>;
+  readonly updateNote: (input: LearnUpdateNoteInput) => Promise<LearnCallResult<LearnLessonNote>>;
   readonly reanchorNote: (
     input: LearnReanchorNoteInput,
-  ) => Promise<LearnCallResult<LearnNoteRecord>>;
+  ) => Promise<LearnCallResult<LearnLessonNote>>;
   readonly deleteNote: (input: LearnDeleteNoteInput) => Promise<LearnCallResult<void>>;
   readonly listSimplifications: (
     input: LearnListSimplificationsInput,
@@ -1406,6 +1414,7 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     reportFailure: false,
   });
   const runListNotes = useAtomCommand(learnEnvironment.listNotes, { reportFailure: false });
+  const runGetNotebook = useAtomCommand(learnEnvironment.getNotebook, { reportFailure: false });
   const runAskMarginQuestion = useAtomCommand(learnEnvironment.askMarginQuestion, {
     reportFailure: false,
   });
@@ -1653,6 +1662,14 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
         m,
         await runListNotes({ environmentId, input }),
         m(msg("Failed to load your notes.")),
+      );
+    },
+    getNotebook: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runGetNotebook({ environmentId, input }),
+        m(msg("Failed to load your notebook.")),
       );
     },
     askMarginQuestion: async (input) => {

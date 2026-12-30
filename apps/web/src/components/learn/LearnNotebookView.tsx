@@ -1,0 +1,763 @@
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
+import type { LearnLessonNote, LearnNoteRecord, LearnTreeSnapshot } from "@heurel/contracts/learn";
+import {
+  countLearnNotebook,
+  formatLearnNotebookMarkdown,
+  groupLearnNotebook,
+  type LearnNotebookChapter,
+  type LearnNotebookFilter,
+  type LearnNotebookLesson,
+  searchLearnNotebook,
+} from "@heurel/shared/learnNotebook";
+import { msg, part, plural, T, useGT } from "gt-react";
+import {
+  ArrowRightIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  CopyIcon,
+  CrosshairIcon,
+  EyeOffIcon,
+  PencilIcon,
+  PlusIcon,
+  SearchIcon,
+  Trash2Icon,
+} from "lucide-react";
+import { type ReactNode, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+
+import { markdownPlainText } from "~/components/chat/timelineMinimapItems";
+import { Button } from "~/components/ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "~/components/ui/empty";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { Spinner } from "~/components/ui/spinner";
+import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
+import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { cn } from "~/lib/utils";
+
+import { LearnMarkdown } from "./LearnMarkdown";
+import { LearnNoteForm, LearnPrivacyToggle } from "./LearnNoteForm";
+import { isLearnStepUnavailable } from "./learnSkillTree.logic";
+import type { LearnNotebookModel } from "./useLearnNotebook";
+import type { LearnNoteOutcome } from "./useLearnNotes";
+
+/** What the learner left on the page, kept while they look at a lesson. */
+export interface LearnNotebookPlace {
+  readonly filter: LearnNotebookFilter;
+  readonly query: string;
+  readonly folded: ReadonlySet<string>;
+  readonly scrollTop: number;
+}
+
+export const LEARN_NOTEBOOK_START: LearnNotebookPlace = {
+  filter: "all",
+  query: "",
+  folded: new Set(),
+  scrollTop: 0,
+};
+
+const NO_LESSON = "";
+
+export interface LearnNotebookViewProps {
+  readonly tree: LearnTreeSnapshot;
+  readonly notebook: LearnNotebookModel;
+  readonly environmentId: EnvironmentId | null;
+  readonly cwd: string;
+  readonly place: LearnNotebookPlace;
+  readonly onPlaceChange: (change: Partial<LearnNotebookPlace>) => void;
+  /** Without a lesson, the one to go on with. */
+  readonly onOpenLesson: (slug?: string) => void;
+  readonly onShowNote: (note: LearnLessonNote, options: { readonly reattach: boolean }) => void;
+}
+
+/** All notes of a course on one page, in reading order. */
+export function LearnNotebookView({
+  cwd,
+  environmentId,
+  notebook,
+  onOpenLesson,
+  onPlaceChange,
+  onShowNote,
+  place,
+  tree,
+}: LearnNotebookViewProps) {
+  const gt = useGT();
+  const [adding, setAdding] = useState(false);
+  // The form takes the place of the button that opened it, so that button gets the focus back.
+  const [hasAdded, setHasAdded] = useState(false);
+  const { items } = notebook;
+  const { filter, folded, query } = place;
+
+  if (items === undefined) {
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+        {notebook.loadError === null ? <Spinner size="sm" /> : <LoadProblem notebook={notebook} />}
+      </div>
+    );
+  }
+
+  const shown = searchLearnNotebook(tree, items, { filter, query });
+  const { changed, chapters, courseNotes } = groupLearnNotebook(tree, shown);
+  // A search opens every chapter, or its results could be out of sight.
+  const searching = query.trim() !== "";
+  const filters: ReadonlyArray<readonly [LearnNotebookFilter, ReactNode]> = [
+    ["all", <T key="all">All</T>],
+    ["questions", <T key="questions">Questions</T>],
+    ["notes", <T key="notes">Notes</T>],
+    ["journal", <T key="journal">Journal</T>],
+    [
+      "private",
+      <span key="private" className="flex items-center gap-1">
+        <EyeOffIcon aria-hidden="true" className="size-3.5" />
+        <T context="notes only the learner can read">Private</T>
+      </span>,
+    ],
+  ];
+  const row = (note: LearnNoteRecord) => (
+    <NotebookNote
+      key={note.id}
+      note={note}
+      notebook={notebook}
+      cwd={cwd}
+      environmentId={environmentId}
+      onShow={onShowNote}
+      lessonTitle={
+        note.orphaned === true
+          ? tree.nodes.find(({ slug }) => slug === note.nodeSlug)?.title
+          : undefined
+      }
+    />
+  );
+  const lesson = ({ notes, slug, title }: LearnNotebookLesson) => (
+    <section key={slug} aria-label={title} className="mt-5">
+      <div className="flex items-baseline gap-2">
+        <h4 dir="auto" className="min-w-0 font-medium wrap-anywhere">
+          {title}
+        </h4>
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost-muted"
+          aria-label={gt`Open lesson ${{ lesson: title }}`}
+          onClick={() => onOpenLesson(slug)}
+        >
+          <T>Open lesson</T>
+          <ArrowRightIcon aria-hidden="true" className="rtl:rotate-180" />
+        </Button>
+      </div>
+      {notes.map(row)}
+    </section>
+  );
+
+  return (
+    <NotebookScroller
+      initialTop={place.scrollTop}
+      onLeave={(scrollTop) => onPlaceChange({ scrollTop })}
+    >
+      <div className="mx-auto w-full max-w-3xl px-6 pt-8 pb-16 text-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="me-auto text-2xl font-semibold tracking-tight">
+            <T>Notebook</T>
+          </h2>
+          {shown.length > 0 ? <CopyNotes tree={tree} notes={shown} /> : null}
+          {items.length > 0 && !adding ? (
+            <Button type="button" size="sm" autoFocus={hasAdded} onClick={() => setAdding(true)}>
+              <PlusIcon aria-hidden="true" />
+              <T>Add note</T>
+            </Button>
+          ) : null}
+        </div>
+
+        {notebook.loadError !== null ? <LoadProblem notebook={notebook} /> : null}
+        {notebook.isMoveUnfinished ? (
+          <div
+            role="alert"
+            className="mt-4 flex items-center gap-2 rounded-lg bg-muted/60 p-2.5 text-xs"
+          >
+            <span className="me-auto">
+              <T>
+                Some of your private text is still in the course folder, where your tutor can read
+                it.
+              </T>
+            </span>
+            <Button type="button" size="xs" variant="outline" onClick={notebook.reload}>
+              <T>Try again</T>
+            </Button>
+          </div>
+        ) : null}
+        {adding ? (
+          <AddNote
+            tree={tree}
+            notebook={notebook}
+            onClose={() => {
+              setHasAdded(true);
+              setAdding(false);
+            }}
+          />
+        ) : null}
+
+        {items.length === 0 ? (
+          adding ? null : (
+            <Empty size="compact">
+              <EmptyHeader>
+                <EmptyTitle>
+                  <T>No notes yet</T>
+                </EmptyTitle>
+                <EmptyDescription>
+                  <T>
+                    Select text in a lesson and choose "Ask beside the text". Your questions and
+                    notes come here, in lesson order.
+                  </T>
+                </EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button type="button" size="sm" onClick={() => onOpenLesson()}>
+                    <T>Go to your lesson</T>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    autoFocus={hasAdded}
+                    onClick={() => setAdding(true)}
+                  >
+                    <PlusIcon aria-hidden="true" />
+                    <T>Add note</T>
+                  </Button>
+                </div>
+              </EmptyContent>
+            </Empty>
+          )
+        ) : (
+          <>
+            <div className="mt-5 flex flex-wrap items-center gap-2">
+              <InputGroup className="w-56 max-sm:w-full">
+                <InputGroupAddon align="inline-start">
+                  <SearchIcon aria-hidden="true" />
+                </InputGroupAddon>
+                <InputGroupInput
+                  type="search"
+                  size="sm"
+                  value={query}
+                  placeholder={gt`Search your notes`}
+                  aria-label={gt`Search your notes`}
+                  onChange={(event) => onPlaceChange({ query: event.currentTarget.value })}
+                />
+              </InputGroup>
+              <ToggleGroup
+                variant="default"
+                size="xs"
+                aria-label={gt`Which notes to show`}
+                className="flex-wrap"
+                value={[filter]}
+                onValueChange={([next]) => {
+                  const chosen = filters.find(([value]) => value === next);
+                  if (chosen !== undefined) onPlaceChange({ filter: chosen[0] });
+                }}
+              >
+                {filters.map(([value, label]) => (
+                  <ToggleGroupItem key={value} value={value} variant="pill">
+                    {label}
+                    <span className="tabular-nums opacity-70">
+                      {countLearnNotebook(items, value)}
+                    </span>
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            </div>
+
+            {shown.length === 0 ? (
+              <p role="status" className="py-12 text-center text-muted-foreground">
+                <T>No notes match.</T>
+              </p>
+            ) : null}
+            {courseNotes.length > 0 ? (
+              <section aria-label={gt`Course notes`} className="mt-7">
+                <h3 className="font-medium">
+                  <T>Course notes</T>
+                </h3>
+                {courseNotes.map(row)}
+              </section>
+            ) : null}
+            {chapters.length === 1 && chapters[0]?.title === null
+              ? chapters[0].lessons.map(lesson)
+              : chapters.map((chapter) => (
+                  <Chapter
+                    key={chapter.id}
+                    chapter={chapter}
+                    open={searching || !folded.has(chapter.id)}
+                    canFold={!searching}
+                    onOpenChange={(open) => {
+                      const next = new Set(folded);
+                      if (open) next.delete(chapter.id);
+                      else next.add(chapter.id);
+                      onPlaceChange({ folded: next });
+                    }}
+                  >
+                    {chapter.lessons.map(lesson)}
+                  </Chapter>
+                ))}
+            {changed.length > 0 ? (
+              <section
+                aria-label={gt`Text changed`}
+                className="mt-9 rounded-xl border border-dashed border-border px-4 py-3"
+              >
+                <h3 className="font-medium">
+                  <T>Text changed</T>
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  <T>The course no longer has the text these notes are about.</T>
+                </p>
+                {changed.map(row)}
+              </section>
+            ) : null}
+          </>
+        )}
+      </div>
+    </NotebookScroller>
+  );
+}
+
+/** Starts where the learner was, and says where they are when they go to a lesson. */
+function NotebookScroller({
+  children,
+  initialTop,
+  onLeave,
+}: {
+  readonly initialTop: number;
+  readonly onLeave: (scrollTop: number) => void;
+  readonly children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [startTop] = useState(initialTop);
+  const leave = useEffectEvent(onLeave);
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- the scroll position lives in the DOM, and is gone with the element
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (element === null) return;
+    element.scrollTop = startTop;
+    return () => leave(element.scrollTop);
+  }, [startTop]);
+  return (
+    <div
+      ref={ref}
+      data-testid="learn-notebook"
+      tabIndex={-1}
+      className="min-h-0 outline-none flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+    >
+      {children}
+    </div>
+  );
+}
+
+function LoadProblem({ notebook }: { readonly notebook: LearnNotebookModel }) {
+  return (
+    <div role="alert" className="flex items-center gap-2 py-2 text-sm text-muted-foreground">
+      <span>
+        <T>Your notes did not load.</T>
+      </span>
+      <Button type="button" size="xs" variant="outline" onClick={notebook.reload}>
+        <T>Try again</T>
+      </Button>
+    </div>
+  );
+}
+
+function Chapter({
+  canFold,
+  chapter,
+  children,
+  onOpenChange,
+  open,
+}: {
+  readonly chapter: LearnNotebookChapter;
+  readonly open: boolean;
+  readonly canFold: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  const { count, title } = chapter;
+  return (
+    <Collapsible open={open} onOpenChange={onOpenChange} className="mt-8">
+      <h3 className="border-b border-border/70">
+        <CollapsibleTrigger
+          disabled={!canFold}
+          className="flex w-full items-center gap-2 rounded-md py-1.5 text-start text-base font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        >
+          <span dir="auto" className="min-w-0 wrap-anywhere">
+            {title ?? <T>Other lessons</T>}
+          </span>
+          <span className="ms-auto shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
+            {gt`${plural({ count }, { one: part`${{ count }} note`, other: part`${{ count }} notes` })}`}
+          </span>
+          <ChevronDownIcon
+            aria-hidden="true"
+            className={cn(
+              "size-4 shrink-0 text-muted-foreground",
+              !open && "-rotate-90 rtl:rotate-90",
+            )}
+          />
+        </CollapsibleTrigger>
+      </h3>
+      <CollapsiblePanel animate={false}>{children}</CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
+function AddNote({
+  notebook,
+  onClose,
+  tree,
+}: {
+  readonly tree: LearnTreeSnapshot;
+  readonly notebook: LearnNotebookModel;
+  readonly onClose: () => void;
+}) {
+  const gt = useGT();
+  const [slug, setSlug] = useState<string>(NO_LESSON);
+  const lessons = tree.nodes.filter(
+    (node) => node.status !== "locked" && !isLearnStepUnavailable(node),
+  );
+  const options = [
+    { value: NO_LESSON, label: gt`The whole course` },
+    ...lessons.map((node) => ({ value: node.slug as string, label: node.title })),
+  ];
+  return (
+    <div className="mt-5 flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
+      <Select
+        value={slug}
+        items={options}
+        onValueChange={(next) => {
+          if (next !== null) setSlug(next);
+        }}
+      >
+        <SelectTrigger size="sm" aria-label={gt`What the note is about`}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectPopup>
+          {options.map(({ label, value }) => (
+            <SelectItem key={value} value={value}>
+              {label}
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+      <LearnNoteForm
+        autoFocus
+        label={gt`Your note`}
+        placeholder={gt`Write a note`}
+        defaultPrivate={false}
+        canChoosePrivacy
+        modelLabel={undefined}
+        onCancel={onClose}
+        onSave={async (body, isPrivate) => {
+          const outcome = await notebook.create({
+            nodeSlug: lessons.find((node) => node.slug === slug)?.slug,
+            body,
+            isPrivate,
+          });
+          if (outcome === null) onClose();
+          return outcome;
+        }}
+      />
+    </div>
+  );
+}
+
+function CopyNotes({
+  notes,
+  tree,
+}: {
+  readonly tree: LearnTreeSnapshot;
+  readonly notes: ReadonlyArray<LearnNoteRecord>;
+}) {
+  const gt = useGT();
+  const [choosing, setChoosing] = useState(false);
+  const { copyToClipboard, isCopied } = useCopyToClipboard({
+    target: {
+      target: "notes",
+      unavailableMessage: msg("Your browser does not let Heurel copy your notes."),
+      failureMessage: msg("Failed to copy your notes."),
+    },
+  });
+  const shared = notes.filter(({ isPrivate }) => !isPrivate);
+  const count = notes.length - shared.length;
+  const copy = (chosen: ReadonlyArray<LearnNoteRecord>) => {
+    copyToClipboard(
+      formatLearnNotebookMarkdown(tree, chosen, {
+        courseNotes: gt`Course notes`,
+        otherLessons: gt`Other lessons`,
+        changed: gt`Text changed`,
+        question: gt`Question:`,
+      }),
+      undefined,
+    );
+    setChoosing(false);
+  };
+  if (choosing && count > 0) {
+    return (
+      <div role="group" aria-label={gt`Copy as Markdown`} className="flex flex-wrap gap-1.5">
+        <Button type="button" size="sm" variant="ghost" onClick={() => setChoosing(false)}>
+          <T>Cancel</T>
+        </Button>
+        {shared.length > 0 ? (
+          <Button type="button" size="sm" variant="outline" onClick={() => copy(shared)}>
+            <T>Copy shared only</T>
+          </Button>
+        ) : null}
+        <Button type="button" size="sm" variant="outline" onClick={() => copy(notes)}>
+          <EyeOffIcon aria-hidden="true" />
+          {gt`Copy all shown (includes ${{ count }} private)`}
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="ghost"
+      onClick={() => (count > 0 ? setChoosing(true) : copy(notes))}
+    >
+      {isCopied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
+      {isCopied ? <T>Copied</T> : <T>Copy as Markdown</T>}
+    </Button>
+  );
+}
+
+function NotebookNote({
+  cwd,
+  environmentId,
+  lessonTitle,
+  note,
+  notebook,
+  onShow,
+}: {
+  readonly note: LearnNoteRecord;
+  readonly notebook: LearnNotebookModel;
+  readonly cwd: string;
+  readonly environmentId: EnvironmentId | null;
+  /** Of a note that does not stand under its lesson. */
+  readonly lessonTitle: string | undefined;
+  readonly onShow: LearnNotebookViewProps["onShowNote"];
+}) {
+  const gt = useGT();
+  const [editing, setEditing] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // What took the place of the button that opened it, and gives the focus back to it.
+  const [returnedFrom, setReturnedFrom] = useState<"edit" | "delete" | null>(null);
+  const ref = useRef<HTMLElement>(null);
+  const stopEditing = () => {
+    setReturnedFrom("edit");
+    setEditing(false);
+  };
+  const remove = async () => {
+    const page = ref.current?.closest<HTMLElement>("[data-testid=learn-notebook]");
+    const all = [...(page?.querySelectorAll<HTMLElement>("[data-learn-notebook-note]") ?? [])];
+    const index = all.findIndex((element) => element === ref.current);
+    const outcome = await notebook.remove(note);
+    if (outcome === null) (all[index + 1] ?? all[index - 1] ?? page)?.focus();
+    return outcome;
+  };
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<LearnNoteOutcome>(null);
+  const run = async (action: () => Promise<LearnNoteOutcome>) => {
+    setBusy(true);
+    setProblem(null);
+    const outcome = await action();
+    setBusy(false);
+    setProblem(outcome);
+  };
+  const lessonNote = note.kind === "journal" ? null : note;
+  const passage = lessonNote?.anchor?.text;
+  const canShow = lessonNote !== null && passage !== undefined && note.orphaned !== true;
+  // The lesson itself can be gone, and then there is no text to choose.
+  const canReattach =
+    lessonNote !== null && passage !== undefined && note.orphaned === true && lessonTitle;
+  const [firstTurn, ...followUps] = note.kind === "margin-qa" ? note.turns : [];
+  const heading = (
+    <>
+      {passage === undefined ? null : (
+        <blockquote
+          dir="auto"
+          className={cn(
+            "line-clamp-3 border-s-2 border-primary/40 ps-2.5 text-muted-foreground",
+            note.orphaned && "border-border line-through decoration-muted-foreground/50",
+          )}
+        >
+          {markdownPlainText(passage)}
+        </blockquote>
+      )}
+      <p dir="auto" className="whitespace-pre-wrap wrap-anywhere">
+        {note.kind === "margin-qa" ? (
+          <span className="font-medium">{firstTurn?.question}</span>
+        ) : (
+          note.body
+        )}
+      </p>
+    </>
+  );
+  const answer = (text: string) => (
+    <LearnMarkdown
+      text={text}
+      cwd={cwd}
+      environmentId={environmentId ?? undefined}
+      className="text-sm text-muted-foreground"
+    />
+  );
+
+  return (
+    <article
+      ref={ref}
+      tabIndex={-1}
+      data-learn-notebook-note={note.id}
+      className="flex min-w-0 outline-none flex-col gap-1.5 border-b border-border/50 py-3 last:border-b-0"
+    >
+      {editing && note.kind === "note" ? (
+        <LearnNoteForm
+          autoFocus
+          label={gt`Your note`}
+          placeholder={gt`Write a note`}
+          defaultText={note.body}
+          defaultPrivate={note.isPrivate}
+          canChoosePrivacy={false}
+          modelLabel={undefined}
+          onCancel={stopEditing}
+          onSave={async (body) => {
+            const outcome = await notebook.update(note, body);
+            if (outcome === null) stopEditing();
+            return outcome;
+          }}
+        />
+      ) : canShow ? (
+        <SharedTooltipTrigger
+          side="top"
+          label={<T>Show in lesson</T>}
+          render={
+            <button
+              type="button"
+              className="-mx-2 flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-lg px-2 py-1 text-start outline-none hover:bg-control-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+              onClick={() => onShow(lessonNote, { reattach: false })}
+            />
+          }
+        >
+          {heading}
+        </SharedTooltipTrigger>
+      ) : (
+        heading
+      )}
+      {firstTurn === undefined ? null : answer(firstTurn.answer)}
+      {followUps.map((turn) => (
+        <div key={turn.id} className="flex min-w-0 flex-col gap-1.5">
+          <p dir="auto" className="font-medium wrap-anywhere">
+            {turn.question}
+          </p>
+          {answer(turn.answer)}
+        </div>
+      ))}
+      {problem ? (
+        <p role="alert" className="text-xs text-destructive-foreground">
+          {problem.likelySecret ? (
+            <T>This looks like it holds a password or a key, so the card stays private.</T>
+          ) : (
+            problem.message
+          )}
+        </p>
+      ) : null}
+      {editing ? null : confirmingDelete ? (
+        <div role="alert" className="flex flex-wrap items-center justify-end gap-1.5 text-xs">
+          <span className="me-auto">
+            <T>Delete this note?</T>
+          </span>
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            autoFocus
+            onClick={() => {
+              setReturnedFrom("delete");
+              setConfirmingDelete(false);
+            }}
+          >
+            <T>Cancel</T>
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            variant="destructive"
+            disabled={busy}
+            onClick={() => void run(remove)}
+          >
+            <T>Delete</T>
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+          <span className="me-auto">
+            {note.kind === "margin-qa" ? (
+              <T>Question</T>
+            ) : note.kind === "note" ? (
+              <T>Note</T>
+            ) : (
+              <T>Journal</T>
+            )}
+            {lessonTitle === undefined ? null : ` · ${lessonTitle}`}
+          </span>
+          {canReattach ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={() => onShow(lessonNote, { reattach: true })}
+            >
+              <CrosshairIcon aria-hidden="true" />
+              <T>Re-attach</T>
+            </Button>
+          ) : null}
+          <LearnPrivacyToggle
+            isPrivate={note.isPrivate}
+            disabled={busy}
+            onChange={(isPrivate) => void run(() => notebook.setPrivate(note, isPrivate))}
+          />
+          {note.kind === "note" ? (
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost-muted"
+              aria-label={gt`Edit note`}
+              autoFocus={returnedFrom === "edit"}
+              onClick={() => setEditing(true)}
+            >
+              <PencilIcon aria-hidden="true" />
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost-destructive"
+            aria-label={gt`Delete note`}
+            autoFocus={returnedFrom === "delete"}
+            onClick={() => setConfirmingDelete(true)}
+          >
+            <Trash2Icon aria-hidden="true" />
+          </Button>
+        </div>
+      )}
+    </article>
+  );
+}

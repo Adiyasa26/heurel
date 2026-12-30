@@ -71,6 +71,7 @@ import {
   LibraryIcon,
   LightbulbIcon,
   NetworkIcon,
+  NotebookTextIcon,
   PanelBottomIcon,
   PanelRightIcon,
   PlusIcon,
@@ -217,7 +218,9 @@ import { LearnHandsOnPreview } from "./notch/LearnHandsOnPreview";
 import { captureLearnWindowSnapForCheck } from "./learnWindowSnap";
 import { useLearnTerminal } from "./useLearnTerminal";
 import { useLearnProfilePrompt } from "./useLearnProfilePrompt";
-import { useLearnNotes } from "./useLearnNotes";
+import { LEARN_NOTEBOOK_START, LearnNotebookView } from "./LearnNotebookView";
+import { useLearnNotebook } from "./useLearnNotebook";
+import { type LearnNoteTarget, useLearnNotes } from "./useLearnNotes";
 import { useLearnSimplifications } from "./useLearnSimplifications";
 import { readTutorExplicitModelSelection, useLearnTutor } from "./useLearnTutor";
 import { useLearnVersionDriftDeltaPack } from "./useLearnVersionDriftDeltaPack";
@@ -367,6 +370,11 @@ export function LearnWorkspaceView({
   if (detailsKeptBy !== null && shownFile === null) setDetailsKeptBy(null);
   const storedLessonOpen = useLearnStudioStore((state) => state.lessonOpen);
   const lessonOpen = view === undefined ? storedLessonOpen : view === "lesson";
+  const [notebookPlace, setNotebookPlace] = useState(LEARN_NOTEBOOK_START);
+  // In memory only, so that loading the page again does not jump again.
+  const [noteTarget, setNoteTarget] = useState<
+    (LearnNoteTarget & { readonly slug: string }) | null
+  >(null);
   const mode = useLearnStudioStore((state) => state.studioMode);
   const [editorSlug, setEditorSlug] = useState<string | null>(null);
   const [practiceTab, setPracticeTab] = useState<{
@@ -1527,6 +1535,7 @@ export function LearnWorkspaceView({
   };
 
   const backToMap = () => {
+    setNoteTarget(null);
     const fresh =
       lastUnlock !== null &&
       !lastUnlock.shownOnMap &&
@@ -1546,6 +1555,7 @@ export function LearnWorkspaceView({
   const pendingPractice = useRef<string | null>(null);
   const openLesson = (slug: string, entry?: "practice") => {
     pendingPractice.current = entry === "practice" ? slug : null;
+    setNoteTarget(null);
     setMapArrival(null);
     setConnectedStatusNotice(null);
     const node = tree?.nodes.find((entry) => entry.slug === slug);
@@ -1613,7 +1623,7 @@ export function LearnWorkspaceView({
     rememberRouteGoal(slug);
   };
 
-  const changeMapMode = (next: "path" | "graph") => {
+  const changeMapMode = (next: "path" | "graph", nextView?: LearnView) => {
     setMapMode(next);
     setConnectedSelection(null);
     setConnectedStatusNotice(null);
@@ -1627,6 +1637,7 @@ export function LearnWorkspaceView({
       if (!activeSlug || !mapSteps.includes(activeSlug)) {
         selectNode(
           learnContinueSlug({ nodes: tree.nodes }, { routeSlugs: mapSteps }) ?? mapSteps[0]!,
+          nextView,
         );
       }
     }
@@ -1943,6 +1954,8 @@ export function LearnWorkspaceView({
     environmentId,
     workspaceRoot,
     node: nodeDoc,
+    target: lessonOpen && noteTarget?.slug === nodeDoc?.slug ? noteTarget : null,
+    onTargetSettled: () => setNoteTarget(null),
     modelSelection: practiceTutorModelSelection,
     modelLabel: practiceTutorModelLabel,
     continueInTutor:
@@ -1954,6 +1967,34 @@ export function LearnWorkspaceView({
             })
         : undefined,
   });
+
+  const notebook = useLearnNotebook({
+    environmentId,
+    workspaceRoot,
+    courseId: tree?.courseId,
+    reading: !lessonOpen,
+    revision: [
+      ...(tree?.journal ?? []).map(({ id }) => id),
+      ...(tree?.nodes ?? []).map(({ slug }) => slug),
+    ].join(),
+    onChanged: (note) => {
+      notes?.reload();
+      if (note?.kind === "journal" && tree) void refreshTree(tree.courseId);
+    },
+  });
+  const notebookShown = view === "notebook" && notebook !== null && tree !== null;
+  const openNotebook = () => {
+    setConnectedStatusNotice(null);
+    useLearnStudioStore.getState().setLessonOpen(false);
+    onViewChange?.("notebook");
+  };
+  const changeCourseView = (next: "path" | "graph") => {
+    if (notebookShown) {
+      setMapArrival(selectedSlug === null ? null : { slug: selectedSlug, unlocked: [] });
+      onViewChange?.("map");
+    }
+    if (next !== mapMode) changeMapMode(next, "map");
+  };
 
   const learnShortcuts = useLearnShortcutOverrides();
   const requestHint = async () => {
@@ -2029,6 +2070,7 @@ export function LearnWorkspaceView({
   const handleRouteKey = (event: KeyboardEvent) => {
     if (
       event.defaultPrevented ||
+      notebookShown ||
       mapMode === "graph" ||
       !tree ||
       (lessonOpen && workspaceRoot !== null)
@@ -2282,7 +2324,8 @@ export function LearnWorkspaceView({
   if (threadsAvailable && !tutorOpen && activityTarget !== null) {
     setActivityTarget(null);
   }
-  const detailsShown = effectiveDetailsOpen && tree !== null && workspaceRoot !== null;
+  const detailsShown =
+    effectiveDetailsOpen && tree !== null && workspaceRoot !== null && !notebookShown;
   const detailsInset = detailsShown && !isNarrowViewport ? DETAILS_INSET : 0;
   const blockedNode =
     nodeDoc && ungradedCheck(nodeDoc) === "environment_blocked" ? nodeDoc.slug : undefined;
@@ -2416,6 +2459,7 @@ export function LearnWorkspaceView({
 
   const pathLabel = <T context="a learning path through the course map">Path</T>;
   const graphLabel = <T>Graph</T>;
+  const notebookLabel = <T>Notebook</T>;
   // Opening or closing the panel moves the toggle, which would drop its focus to the body.
   const toggleHadFocus = useRef(false);
   const keepToggleFocus = (toggle: HTMLButtonElement | null) => {
@@ -2555,9 +2599,10 @@ export function LearnWorkspaceView({
                   <ToggleGroup
                     aria-label={gt`Course view`}
                     className="grid w-fit shrink-0 auto-cols-fr grid-flow-col"
-                    value={[mapMode]}
+                    value={[notebookShown ? "notebook" : mapMode]}
                     onValueChange={([next]) => {
-                      if (next === "path" || next === "graph") changeMapMode(next);
+                      if (next === "path" || next === "graph") changeCourseView(next);
+                      else if (next === "notebook") openNotebook();
                     }}
                   >
                     <SharedTooltipTrigger
@@ -2576,13 +2621,26 @@ export function LearnWorkspaceView({
                       <NetworkIcon aria-hidden="true" className="size-3.5" />
                       <span className="@max-[38rem]/learn-topbar:sr-only">{graphLabel}</span>
                     </SharedTooltipTrigger>
+                    {notebook !== null && onViewChange !== undefined ? (
+                      <SharedTooltipTrigger
+                        side="bottom"
+                        label={notebookLabel}
+                        render={<ToggleGroupItem value="notebook" />}
+                      >
+                        <NotebookTextIcon aria-hidden="true" className="size-3.5" />
+                        <span className="@max-[38rem]/learn-topbar:sr-only">{notebookLabel}</span>
+                        {notebook.items !== undefined && notebook.items.length > 0 ? (
+                          <span className="tabular-nums opacity-70">{notebook.items.length}</span>
+                        ) : null}
+                      </SharedTooltipTrigger>
+                    ) : null}
                   </ToggleGroup>
                 </>
               ) : null}
               {tree && !lessonShown ? (
                 <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border/65" />
               ) : null}
-              {tree ? (
+              {tree && !notebookShown ? (
                 <SharedTooltipTrigger
                   render={<span className="flex shrink-0" />}
                   label={
@@ -2687,7 +2745,7 @@ export function LearnWorkspaceView({
               {error}
             </div>
           ) : null}
-          {!lessonShown && tree && !tree.resultsIssue ? (
+          {!lessonShown && !notebookShown && tree && !tree.resultsIssue ? (
             <LearnFinalProjectBanner
               tree={tree}
               canStart={permissions.canStartCapstoneChallenge}
@@ -2700,7 +2758,7 @@ export function LearnWorkspaceView({
               onOpenLesson={openLesson}
             />
           ) : null}
-          {!lessonShown && showPretestBanner ? (
+          {!lessonShown && !notebookShown && showPretestBanner ? (
             <div
               data-testid="learn-pretest-banner"
               className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/60 bg-card/85 px-5 py-2.5 text-xs"
@@ -3169,6 +3227,34 @@ export function LearnWorkspaceView({
                   </div>
                 ) : null}
               </div>
+            ) : notebookShown && workspaceRoot !== null ? (
+              <>
+                <h1 className="sr-only">{tree.title}</h1>
+                <LearnNotebookView
+                  key={tree.courseId}
+                  tree={tree}
+                  notebook={notebook}
+                  environmentId={environmentId}
+                  cwd={workspaceRoot}
+                  place={notebookPlace}
+                  onPlaceChange={(change) =>
+                    setNotebookPlace((current) => ({ ...current, ...change }))
+                  }
+                  onOpenLesson={(slug) => {
+                    const target =
+                      slug ??
+                      learnContinueSlug({ nodes: tree.nodes }, { routeSlugs: mapSteps }) ??
+                      selectedSlug ??
+                      tree.nodes[0]?.slug;
+                    if (target !== undefined) openLesson(target);
+                  }}
+                  onShowNote={(note, { reattach }) => {
+                    if (note.nodeSlug === undefined) return;
+                    openLesson(note.nodeSlug);
+                    setNoteTarget({ noteId: note.id, reattach, slug: note.nodeSlug });
+                  }}
+                />
+              </>
             ) : tree ? (
               <>
                 <h1 className="sr-only">{tree.title}</h1>

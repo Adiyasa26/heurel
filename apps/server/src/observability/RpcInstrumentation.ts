@@ -272,6 +272,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.learnGetProfile]: "learn",
   [WS_METHODS.learnUpdateProfile]: "learn",
   [WS_METHODS.learnListNotes]: "learn",
+  [WS_METHODS.learnGetNotebook]: "learn",
   [WS_METHODS.learnAskMarginQuestion]: "learn",
   [WS_METHODS.learnCreateNote]: "learn",
   [WS_METHODS.learnUpdateNote]: "learn",
