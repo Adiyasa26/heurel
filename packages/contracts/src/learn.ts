@@ -3504,6 +3504,8 @@ export const LearnFreshnessFile = Schema.Struct({
       askedAt: Schema.optional(IsoDateTime),
       /** Hashes of the changed parts that a model has seen. */
       askedParts: Schema.optional(Schema.Array(Schema.String)),
+      /** Hashes of the parts that did not fit, to send before anything newer. */
+      waitingParts: Schema.optional(Schema.Array(Schema.String)),
     }),
   ),
   flaggedLessons: Schema.Array(LearnOutdatedLesson),

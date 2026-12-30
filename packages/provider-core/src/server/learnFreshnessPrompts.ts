@@ -7,9 +7,9 @@ import { sliceText } from "./textGenerationUtils.ts";
 /** For the whole prompt: this check runs by itself, so it must stay cheap. */
 export const LEARN_FRESHNESS_PROMPT_MAX_CHARS = 6_000;
 /** What is left of it for the changes, however long the course is. */
-const CHANGES_MAX_CHARS = 2_000;
-/** Longer parts must be split, so that at least one part of each change fits. */
-export const LEARN_CHANGE_PART_MAX_CHARS = 320;
+const CHANGES_MAX_CHARS = 2_250;
+/** Longer sentences must be split, so that an old and a new one fit for each of three changes. */
+export const LEARN_CHANGE_PART_MAX_CHARS = 180;
 const LESSONS_MAX_CHARS = 2_000;
 const LESSON_MAX_CHARS = 300;
 const FLAGGED_LESSON_LIMIT = 10;
@@ -47,15 +47,24 @@ export const normalizeLearnOutdatedLessons = (
 const escapeTags = (value: string) => value.replace(/<(\/?(?:change|lessons)\b)/gi, "&lt;$1");
 const oneLine = (value: string) => escapeTags(value.replace(/\s+/g, " ").trim());
 
+/** An old and a new sentence stay together: alone, a new one looks like another topic. */
+export interface LearnChangePart {
+  readonly removed?: string | undefined;
+  readonly added?: string | undefined;
+}
+
 /** The first parts of each change that fit in one prompt uncut. The caller keeps the rest. */
-export function fitLearnChanges<Part extends { readonly text: string }>(
+export function fitLearnChanges<Part extends LearnChangePart>(
   changes: ReadonlyArray<ReadonlyArray<Part>>,
 ): ReadonlyArray<ReadonlyArray<Part>> {
   let room = CHANGES_MAX_CHARS;
   return changes.map((parts, index) => {
     let share = Math.floor(room / (changes.length - index));
-    const firstTooMany = parts.findIndex(({ text }) => {
-      const size = escapeTags(text).length + 1;
+    const firstTooMany = parts.findIndex(({ added, removed }) => {
+      const size = [removed, added].reduce(
+        (sum, text) => (text === undefined ? sum : sum + escapeTags(text).length + 1),
+        0,
+      );
       if (size > share) return true;
       share -= size;
       room -= size;

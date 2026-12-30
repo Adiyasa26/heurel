@@ -66,8 +66,9 @@ export function useLearnFreshness(bridge: LearnFreshnessBridge | undefined) {
   const update = (key: string, next: Partial<Omit<CourseFreshness, "courseKey">>) =>
     setState((known) => ({ ...(known?.courseKey === key ? known : {}), ...next, courseKey: key }));
   /** Another course can be open by now, and this one is read again when the learner returns. */
-  const settle = (key: string, next: Partial<Omit<CourseFreshness, "courseKey">>) =>
-    setState((known) => (known?.courseKey === key ? { ...known, ...next } : known));
+  const settle = (key: string, next: Partial<Omit<CourseFreshness, "courseKey">>) => {
+    if (openKey.current === key) update(key, next);
+  };
 
   const read = useEffectEvent(async (key: string) => {
     if (bridge === undefined) return;

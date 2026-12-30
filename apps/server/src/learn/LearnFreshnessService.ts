@@ -10,6 +10,7 @@ import type {
 import {
   fitLearnChanges,
   LEARN_CHANGE_PART_MAX_CHARS,
+  type LearnChangePart,
 } from "@heurel/provider-core/server/learnFreshnessPrompts";
 import type { LearnOutdatedLessonsInput } from "@heurel/provider-core/server/textGeneration";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
@@ -50,6 +51,8 @@ const RESPONSE_TIMEOUT = "90 seconds" as const;
 const CHANGED_SOURCE_LIMIT = 3;
 const SOURCE_TITLE_MAX_CHARS = 200;
 const APP_TEXT_MAX_CHARS = 80;
+/** Of what a page does not say now, and of what waits: a long page must not make the file long. */
+const KEPT_HASHES_LIMIT = 200;
 
 /**
  * Whether what a course was written from has changed since. Looking at the pages is free; a model
@@ -72,10 +75,9 @@ type SourceState = LearnFreshnessFile["sourceState"][string];
 type Apps = NonNullable<LearnCheckFreshnessInput["discoveredApps"]>;
 type Counts = Omit<LearnCheckFreshnessResult, "freshness">;
 
-interface Part {
-  readonly isNew: boolean;
-  readonly text: string;
-  readonly hash: string;
+interface Part extends LearnChangePart {
+  /** One for each of its sentences. */
+  readonly hashes: ReadonlyArray<string>;
 }
 
 type Look =
@@ -99,20 +101,34 @@ const partsOf = (text: string) =>
       .flatMap((part) => part.replace(/\s+/g, " ").trim().match(LONG_PART) ?? []),
   );
 
-/** The parts that only one of the two texts has, an old one next to a new one. */
-const compareTexts = (before: string, after: string) => {
-  const old = partsOf(before);
-  const current = partsOf(after);
-  const removed = [...old].filter((part) => !current.has(part));
-  const added = [...current].filter((part) => !old.has(part));
-  return Array.from({ length: Math.max(removed.length, added.length) }, (_, index) => [
-    ...removed.slice(index, index + 1).map((text) => ({ isNew: false, text })),
-    ...added.slice(index, index + 1).map((text) => ({ isNew: true, text })),
-  ]).flat();
+/** The sentences that `other` does not have, by the shared one before them. */
+const groupChanges = (parts: ReadonlySet<string>, other: ReadonlySet<string>) => {
+  const groups = new Map<string, string[]>();
+  let anchor = "";
+  for (const part of parts) {
+    if (other.has(part)) anchor = part;
+    else groups.set(anchor, [...(groups.get(anchor) ?? []), part]);
+  }
+  return groups;
 };
 
-const textOf = (parts: ReadonlyArray<Part>, isNew: boolean) =>
-  parts.flatMap((part) => (part.isNew === isNew ? [part.text] : [])).join("\n");
+/** What only one of the two texts says, each old sentence with the new one in its place. */
+const compareTexts = (before: string, after: string): ReadonlyArray<LearnChangePart> => {
+  const old = partsOf(before);
+  const current = partsOf(after);
+  const removed = groupChanges(old, current);
+  const added = groupChanges(current, old);
+  return [...new Set([...added.keys(), ...removed.keys()])].flatMap((anchor) => {
+    const [gone = [], arrived = []] = [removed.get(anchor), added.get(anchor)];
+    return Array.from({ length: Math.max(gone.length, arrived.length) }, (_, index) => ({
+      removed: gone[index],
+      added: arrived[index],
+    }));
+  });
+};
+
+const textOf = (parts: ReadonlyArray<Part>, side: "added" | "removed") =>
+  parts.flatMap((part) => part[side] ?? []).join("\n");
 
 const headingsOf = (material: string) =>
   Array.from(
@@ -182,10 +198,16 @@ const make = Effect.gen(function* () {
       Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
     );
 
-  const withHashes = (parts: ReadonlyArray<Omit<Part, "hash">>) =>
+  const withHashes = (parts: ReadonlyArray<LearnChangePart>) =>
     Effect.forEach(parts, (part) =>
-      hashOf(`${part.isNew ? "+" : "-"}${part.text}`).pipe(
-        Effect.map((hash): Part => ({ ...part, hash: hash.slice(0, 16) })),
+      Effect.forEach(
+        [
+          ...(part.removed === undefined ? [] : [`-${part.removed}`]),
+          ...(part.added === undefined ? [] : [`+${part.added}`]),
+        ],
+        hashOf,
+      ).pipe(
+        Effect.map((hashes): Part => ({ ...part, hashes: hashes.map((it) => it.slice(0, 16)) })),
       ),
     );
 
@@ -221,12 +243,21 @@ const make = Effect.gen(function* () {
     if (saved === undefined) return { kind: "unreadable" } satisfies Look;
     const difference = yield* withHashes(compareTexts(saved, page.text));
     const asked = new Set(known?.askedParts);
+    const present = new Set(difference.flatMap(({ hashes }) => hashes));
+    const isAsked = (hash: string) => asked.has(hash);
     const state = {
       ...seen,
-      // One that the page took back counts as new when it returns.
-      askedParts: difference.flatMap(({ hash }) => (asked.has(hash) ? [hash] : [])),
+      // Also some that the page took back: it can say them again tomorrow.
+      askedParts: [
+        ...[...asked].filter((hash) => !present.has(hash)).slice(-KEPT_HASHES_LIMIT),
+        ...[...present].filter(isAsked),
+      ],
     };
-    const parts = difference.filter(({ hash }) => !asked.has(hash));
+    const waiting = new Set(known?.waitingParts);
+    const isWaiting = ({ hashes }: Part) => hashes.some((hash) => waiting.has(hash));
+    const unseen = difference.filter(({ hashes }) => !hashes.every(isAsked));
+    // Or new text at the top of a page would keep out what is below it.
+    const parts = [...unseen.filter(isWaiting), ...unseen.filter((part) => !isWaiting(part))];
     if (parts.length === 0) return { kind: "same", state } satisfies Look;
     return {
       kind: "changed",
@@ -250,10 +281,13 @@ const make = Effect.gen(function* () {
     });
     if (isMatch === undefined) return undefined;
     const key = `app:${target.appId}`;
+    if (isMatch) return { key, look: { kind: "same", state: {} } satisfies Look };
+    // Only the main version: an app that updates itself every week is not news every week.
+    const mainVersion = /\d+/.exec(app.version)?.[0] ?? app.version;
     const state: SourceState = {
-      textHash: yield* hashOf(`${target.versionRange}\n${app.version}`),
+      textHash: yield* hashOf(`${target.versionRange}\n${mainVersion}`),
     };
-    if (isMatch || known[key]?.textHash === state.textHash) {
+    if (known[key]?.textHash === state.textHash) {
       return { key, look: { kind: "same", state } satisfies Look };
     }
     const [name, range, version] = [
@@ -269,8 +303,10 @@ const make = Effect.gen(function* () {
         title: `${name} ${version}`,
         ref: "App",
         parts: yield* withHashes([
-          { isNew: false, text: `The lessons were written for ${name} ${range}.` },
-          { isNew: true, text: `The learner now uses ${name} ${version}.` },
+          {
+            removed: `The lessons were written for ${name} ${range}.`,
+            added: `The learner now uses ${name} ${version}.`,
+          },
         ]),
       } satisfies Look,
     };
@@ -350,8 +386,8 @@ const make = Effect.gen(function* () {
       const answer = yield* askModel({
         changes: asked.map(({ look, sent }) => ({
           ref: look.ref,
-          removed: textOf(sent, false),
-          added: textOf(sent, true),
+          removed: textOf(sent, "removed"),
+          added: textOf(sent, "added"),
         })),
         lessons: tree.nodes.map(({ slug, title }) => ({
           slug,
@@ -379,9 +415,15 @@ const make = Effect.gen(function* () {
     const seen = Object.fromEntries<SourceState>([
       ...all.flatMap(([key, look]) => (look.kind === "same" ? [[key, look.state] as const] : [])),
       ...asked.map(({ key, look, sent }) => {
-        const askedParts = [...(look.state.askedParts ?? []), ...sent.map(({ hash }) => hash)];
+        const askedParts = [
+          ...new Set([...(look.state.askedParts ?? []), ...sent.flatMap(({ hashes }) => hashes)]),
+        ];
+        const waitingParts = look.parts
+          .slice(sent.length)
+          .flatMap(({ hashes }) => hashes.filter((hash) => !askedParts.includes(hash)))
+          .slice(0, KEPT_HASHES_LIMIT);
         // Without a hash or validators, the page is read again for the parts that did not fit.
-        const state = sent.length === look.parts.length ? look.state : {};
+        const state = sent.length === look.parts.length ? look.state : { waitingParts };
         return [key, { ...state, askedParts, askedAt: checkedAt }] as const;
       }),
     ]);

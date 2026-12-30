@@ -197,11 +197,24 @@ describe("LearnFreshnessService", () => {
         expect(course.requests[1]?.changes).toEqual([
           { ref: "File 1", removed: "", added: "12 comments" },
         ]);
+        // One day of the old text, from a cache for example.
+        for (const text of [SAVED, CHANGED]) {
+          course.now.set("page-1", text);
+          yield* TestClock.adjust("11 minutes");
+          yield* service.checkNow(input);
+        }
+        expect(course.requests).toHaveLength(2);
         course.answer.flaggedLessons = answer;
-        course.now.set("page-1", `${CHANGED}Frames have grids.\n`);
+        course.now.set("page-1", SAVED.replace("F to", "B to"));
         yield* TestClock.adjust("11 minutes");
         expect((yield* service.checkNow(input)).freshness.isDismissed).toBe(false);
-        expect(course.requests).toHaveLength(3);
+        expect(course.requests[2]?.changes).toEqual([
+          {
+            ref: "File 1",
+            removed: "Press F to draw a frame.",
+            added: "Press B to draw a frame.",
+          },
+        ]);
       }).pipe(Effect.provide(course.layer));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
@@ -223,6 +236,11 @@ describe("LearnFreshnessService", () => {
         expect(yield* service.checkNow(input)).toMatchObject({ comparedSources: 1 });
         yield* TestClock.adjust("11 minutes");
         yield* service.checkNow(input);
+        yield* TestClock.adjust("11 minutes");
+        yield* service.checkNow({
+          ...input,
+          discoveredApps: [{ appId: "figma", displayName: "Figma", version: "2.5" }],
+        });
         expect(course.requests.map(({ changes }) => changes)).toEqual([
           [
             {
@@ -278,13 +296,17 @@ describe("LearnFreshnessService", () => {
   it.effect("sends a change that is too long for one prompt over several checks", () =>
     Effect.gen(function* () {
       const course = yield* makeCourse();
-      const facts = Array.from({ length: 60 }, (_, index) => `Fact ${index} ${"x".repeat(60)}.`);
-      course.now.set("page-1", `${SAVED}${facts.join(" ")}\n`);
+      const facts = Array.from({ length: 80 }, (_, index) => `Fact ${index} ${"x".repeat(60)}.`);
       const input = { workspaceRoot: course.workspaceRoot };
       yield* Effect.gen(function* () {
         const service = yield* course.open();
         const waiting: number[] = [];
         for (let round = 0; round < 4; round += 1) {
+          // Something new at the top does not keep out what waits.
+          course.now.set(
+            "page-1",
+            `${"News. ".repeat(Math.min(round, 1))}${SAVED}${facts.join(" ")}\n`,
+          );
           waiting.push((yield* service.checkNow(input)).postponedPages);
           yield* TestClock.adjust("11 minutes");
         }
@@ -294,7 +316,7 @@ describe("LearnFreshnessService", () => {
         );
         const sent = course.requests.flatMap(({ changes }) => changes.map(({ added }) => added));
         expect(sent).toHaveLength(3);
-        expect(sent.join("\n")).toBe(facts.join("\n"));
+        expect(sent.join("\n")).toBe([...facts, "News."].join("\n"));
       }).pipe(Effect.provide(course.layer));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
@@ -351,12 +373,12 @@ describe("LearnFreshnessService", () => {
 
   it("keeps the whole prompt small, with the lessons that a change is about", () => {
     const parts = fitLearnChanges(
-      [1, 2, 3].map(() => Array.from({ length: 400 }, () => ({ text: "<change> Constraints." }))),
+      [1, 2, 3].map(() => Array.from({ length: 400 }, () => ({ added: "<change> Constraints." }))),
     );
     const changes = parts.map((list, index) => ({
       ref: `File ${index + 1}`,
       removed: "",
-      added: list.map(({ text }) => text).join("\n"),
+      added: list.map(({ added }) => added).join("\n"),
     }));
     const { prompt } = buildLearnOutdatedLessonsPrompt({
       changes,
