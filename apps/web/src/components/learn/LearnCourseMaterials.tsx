@@ -37,6 +37,7 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import {
   Dialog,
   DialogDescription,
@@ -55,6 +56,11 @@ import {
   MenuSubTrigger,
 } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import {
+  canCompareMaterial,
+  COMPARED_SOURCE_LIMIT,
+  LearnCompareSources,
+} from "./LearnCompareSources";
 import { LearnFileDialog } from "./LearnFileView";
 import { LearnMaterialMenu } from "./LearnMaterialMenu";
 import { learnMaterialProblem } from "./learnMaterialProblem";
@@ -109,7 +115,9 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [address, setAddress] = useState<string>();
   const [reviewing, setReviewing] = useState<string>();
-  const { sourceReview } = state;
+  /** The sources whose suggestions should come with a comparison. */
+  const [alsoCompare, setAlsoCompare] = useState<ReadonlySet<string>>(new Set());
+  const { sourceConflicts, sourceReview } = state;
   const writingState = useLearnWritingState(sourceReview ? state.environmentId : null);
   const replacement = useRef<HTMLInputElement>(null);
   const section = useRef<HTMLElement>(null);
@@ -197,9 +205,22 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
       return { kind: "checked", result: response.data };
     });
   };
+  /** The other sources that this one can be compared with, newest first. */
+  const comparableWith = (item: LearnMaterial) =>
+    sourceConflicts?.canCompare && sourceConflicts.comparison?.kind !== "comparing"
+      ? items
+          .filter((other) => other.sourceId !== item.sourceId && canCompareMaterial(other))
+          .slice(1 - COMPARED_SOURCE_LIMIT)
+      : [];
   const suggestChanges = (item: LearnMaterial) => {
     if (!sourceReview) return;
     const { sourceId } = item;
+    const others = comparableWith(item);
+    if (alsoCompare.has(sourceId) && others.length > 0) {
+      void sourceConflicts?.compare({
+        sourceIds: [sourceId, ...others.map((other) => other.sourceId)],
+      });
+    }
     const stop = new AbortController();
     void change(sourceId, { kind: "suggesting", stop }, async () => {
       const response = await sourceReview.suggest(sourceId, stop.signal);
@@ -410,6 +431,20 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
             <p className="text-muted-foreground">
               <T>From a long source, only the first part is read.</T>
             </p>
+            {comparableWith(item).length > 0 && (
+              <label className="flex items-start gap-1.5">
+                <Checkbox
+                  checked={alsoCompare.has(item.sourceId)}
+                  onCheckedChange={(checked) => {
+                    const next = new Set(alsoCompare);
+                    if (checked) next.add(item.sourceId);
+                    else next.delete(item.sourceId);
+                    setAlsoCompare(next);
+                  }}
+                />
+                <T>Also check for disagreements with other sources</T>
+              </label>
+            )}
             <div className="flex flex-wrap gap-1">
               <Button size="xs" variant="ghost-muted" onClick={dismiss}>
                 <T>Cancel</T>
@@ -821,6 +856,9 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
               {notice(id, task)}
             </div>
           ),
+        )}
+        {sourceConflicts && !state.failed && (
+          <LearnCompareSources conflicts={sourceConflicts} materials={items} />
         )}
         {state.failed ? (
           <div className="flex flex-wrap items-center justify-between gap-1">

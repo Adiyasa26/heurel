@@ -35,6 +35,8 @@ export type {
   LearnSimplifyResult,
   LearnPracticeSnapshotReviewInput,
   LearnPracticeSnapshotReviewResult,
+  LearnSourceComparisonInput,
+  LearnSourceComparisonResult,
   LearnSourceLesson,
   LearnSourcePatchesGenerationInput,
   LearnSourcePatchesGenerationResult,
@@ -71,7 +73,8 @@ type TextGenerationOp =
   | "reviewLearnPracticeSnapshot"
   | "answerLearnMarginQuestion"
   | "simplifyLearnPassage"
-  | "proposeLearnSourcePatches";
+  | "proposeLearnSourcePatches"
+  | "compareLearnSources";
 
 const resolveInstance = (
   registry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
@@ -363,6 +366,16 @@ export const make = Effect.gen(function* () {
         input.modelSelection,
         null,
         (service, modelSelection) => service.simplifyLearnPassage({ ...input, modelSelection }),
+      );
+    }),
+    compareLearnSources: Effect.fn("TextGeneration.compareLearnSources")(function (input) {
+      return generate(
+        "compareLearnSources",
+        input.modelSelection,
+        null,
+        (service, modelSelection) => service.compareLearnSources({ ...input, modelSelection }),
+        // The learner agreed to send their files to the model they were shown.
+        false,
       );
     }),
     proposeLearnSourcePatches: Effect.fn("TextGeneration.proposeLearnSourcePatches")(

@@ -27,6 +27,11 @@ import {
   validateLearnWarmupHtml,
 } from "./learnGenerationPrompts.ts";
 import {
+  buildLearnSourceComparisonPrompt,
+  LearnSourceComparisonLenientRawOutput,
+  normalizeLearnSourceComparison,
+} from "./learnConflictPrompts.ts";
+import {
   buildLearnSourcePatchesPrompt,
   LearnSourcePatchesLenientRawOutput,
   normalizeLearnSourcePatches,
@@ -410,6 +415,25 @@ export function fromRunner(
     });
     return yield* validateLearnSimplified(generated);
   });
+
+  const compareLearnSources: ProviderTextGeneration["compareLearnSources"] = Effect.fn(
+    `${name}.compareLearnSources`,
+  )(function* (input) {
+    const { prompt, outputSchema } = buildLearnSourceComparisonPrompt(input);
+    const request = {
+      operation: "compareLearnSources",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      responseTimeout: input.responseTimeout,
+      prompt,
+    } as const;
+    return normalizeLearnSourceComparison(
+      options?.enforcesOutputSchema
+        ? yield* run({ ...request, outputSchema })
+        : yield* run({ ...request, outputSchema: LearnSourceComparisonLenientRawOutput }),
+    );
+  });
+
   const proposeLearnSourcePatches: ProviderTextGeneration["proposeLearnSourcePatches"] = Effect.fn(
     `${name}.proposeLearnSourcePatches`,
   )(function* (input) {
@@ -442,5 +466,6 @@ export function fromRunner(
     answerLearnMarginQuestion,
     simplifyLearnPassage,
     proposeLearnSourcePatches,
+    compareLearnSources,
   } satisfies ProviderTextGeneration;
 }

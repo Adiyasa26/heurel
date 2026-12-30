@@ -109,6 +109,12 @@ import type {
   LearnWriteNextChapterResult,
   LearnSuggestChangesFromSourceInput,
   LearnSuggestChangesFromSourceResult,
+  LearnCompareCourseSourcesInput,
+  LearnCompareCourseSourcesResult,
+  LearnListSourceConflictsInput,
+  LearnListSourceConflictsResult,
+  LearnResolveSourceConflictInput,
+  LearnSourceConflict,
 } from "@heurel/contracts/learn";
 import type {
   LearnObservationRequestEvent,
@@ -508,6 +514,18 @@ const learnEnvironment = {
     label: "environment-data:learn:suggestChangesFromSource",
     tag: WS_METHODS.learnSuggestChangesFromSource,
   }),
+  listSourceConflicts: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:listSourceConflicts",
+    tag: WS_METHODS.learnListSourceConflicts,
+  }),
+  compareCourseSources: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:compareCourseSources",
+    tag: WS_METHODS.learnCompareCourseSources,
+  }),
+  resolveSourceConflict: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:resolveSourceConflict",
+    tag: WS_METHODS.learnResolveSourceConflict,
+  }),
 };
 
 /** Library Home's snapshot query atom, keyed `{ environmentId, input: {} }`. */
@@ -686,6 +704,9 @@ export interface LearnStudioPermissions extends LearnPermissions {
   readonly canSimplify: boolean;
   readonly canSwitchSimplification: boolean;
   readonly canSuggestSourceChanges: boolean;
+  readonly canReadSourceConflicts: boolean;
+  readonly canCompareSources: boolean;
+  readonly canResolveSourceConflict: boolean;
 }
 
 export function useLearnPermissions(environmentId: EnvironmentId | null): LearnStudioPermissions {
@@ -767,6 +788,15 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
   const canSuggestSourceChanges = useAtomValue(
     learnEnvironment.suggestChangesFromSource.permissionAtom(environmentId),
   );
+  const canReadSourceConflicts = useAtomValue(
+    learnEnvironment.listSourceConflicts.permissionAtom(environmentId),
+  );
+  const canCompareSources = useAtomValue(
+    learnEnvironment.compareCourseSources.permissionAtom(environmentId),
+  );
+  const canResolveSourceConflict = useAtomValue(
+    learnEnvironment.resolveSourceConflict.permissionAtom(environmentId),
+  );
   return {
     canProposePatch,
     canResolvePatch,
@@ -804,6 +834,9 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
     canSimplify,
     canSwitchSimplification,
     canSuggestSourceChanges,
+    canReadSourceConflicts,
+    canCompareSources,
+    canResolveSourceConflict,
   };
 }
 
@@ -1082,6 +1115,17 @@ export interface LearnStudioRpcClient extends LearnRpcClient {
     input: LearnSuggestChangesFromSourceInput,
     signal?: AbortSignal,
   ) => Promise<LearnCallResult<LearnSuggestChangesFromSourceResult>>;
+  readonly listSourceConflicts: (
+    input: LearnListSourceConflictsInput,
+  ) => Promise<LearnCallResult<LearnListSourceConflictsResult>>;
+  /** Resolves once a model has read the texts. Stopping it also stops the server. */
+  readonly compareCourseSources: (
+    input: LearnCompareCourseSourcesInput,
+    signal: AbortSignal,
+  ) => Promise<LearnCallResult<LearnCompareCourseSourcesResult>>;
+  readonly resolveSourceConflict: (
+    input: LearnResolveSourceConflictInput,
+  ) => Promise<LearnCallResult<LearnSourceConflict>>;
 }
 
 export interface LearnLibraryRpcClient {
@@ -1431,6 +1475,15 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
   const runSuggestChangesFromSource = useAtomCommand(learnEnvironment.suggestChangesFromSource, {
     reportFailure: false,
   });
+  const runListSourceConflicts = useAtomCommand(learnEnvironment.listSourceConflicts, {
+    reportFailure: false,
+  });
+  const runCompareCourseSources = useAtomCommand(learnEnvironment.compareCourseSources, {
+    reportFailure: false,
+  });
+  const runResolveSourceConflict = useAtomCommand(learnEnvironment.resolveSourceConflict, {
+    reportFailure: false,
+  });
 
   const requireEnvironment = <A>(): LearnCallResult<A> => ({
     ok: false,
@@ -1744,6 +1797,30 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
           signal === undefined ? undefined : { signal },
         ),
         m(msg("Failed to get suggestions from this source.")),
+      );
+    },
+    listSourceConflicts: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runListSourceConflicts({ environmentId, input }),
+        m(msg("Failed to load the disagreements between your sources.")),
+      );
+    },
+    compareCourseSources: async (input, signal) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runCompareCourseSources({ environmentId, input }, { signal }),
+        m(msg("Failed to compare your sources.")),
+      );
+    },
+    resolveSourceConflict: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runResolveSourceConflict({ environmentId, input }),
+        m(msg("Failed to save your choice.")),
       );
     },
     getUnlockCheck: async (input) => {

@@ -71,6 +71,7 @@ const unsupportedTextGeneration: ProviderTextGeneration = (() => {
     answerLearnMarginQuestion: () => unsupported("answerLearnMarginQuestion"),
     simplifyLearnPassage: () => unsupported("simplifyLearnPassage"),
     proposeLearnSourcePatches: () => unsupported("proposeLearnSourcePatches"),
+    compareLearnSources: () => unsupported("compareLearnSources"),
   };
 })();
 

@@ -7,6 +7,9 @@ import {
   useLearnCourseMaterials,
 } from "./useLearnCourseMaterials";
 import { LearnMaterialDialogs } from "./LearnCourseMaterials";
+import { LearnSourceConflictsDialog } from "./LearnSourceConflictsDialog";
+import { buildConflictTutorPrompt, isConflictInLesson } from "./learnSourceConflict.logic";
+import { useLearnSourceConflicts } from "./useLearnSourceConflicts";
 import { LearnConnectedCoursesControl } from "./LearnConnectedCoursesControl";
 import { type LearnLessonRef, learnLessonRef } from "@heurel/client-runtime/state/learn";
 import {
@@ -1488,6 +1491,57 @@ export function LearnWorkspaceView({
     openThreadChat();
     void tutor.sendToTutor({ ...request, learnContext: readLearnContext?.() ?? null });
   };
+  const sourceConflicts = useLearnSourceConflicts(
+    workspaceRoot !== null &&
+      tree !== null &&
+      environmentCapabilities?.learnSourceConflicts === true &&
+      permissions.canReadSourceConflicts
+      ? {
+          courseKey: courseLocationKey,
+          modelLabel: practiceTutorModelLabel,
+          canCompare: permissions.canCompareSources,
+          canResolve: permissions.canResolveSourceConflict,
+          hasLessons: tree.nodes.some((node) => node.readiness !== "planned"),
+          list: () => client.listSourceConflicts({ workspaceRoot, courseId: tree.courseId }),
+          compare: (input, signal) =>
+            client.compareCourseSources(
+              {
+                workspaceRoot,
+                courseId: tree.courseId,
+                ...input,
+                ...(practiceTutorModelSelection
+                  ? { modelSelection: practiceTutorModelSelection }
+                  : {}),
+              },
+              signal,
+            ),
+          resolve: (conflictId, resolution) =>
+            client.resolveSourceConflict({
+              workspaceRoot,
+              courseId: tree.courseId,
+              conflictId,
+              resolution,
+            }),
+          openLesson: (slug) => selectNode(slug, "lesson"),
+          askTutor: tutorEnabled
+            ? (conflict, items) =>
+                askTutor({
+                  prompt: buildConflictTutorPrompt(conflict, items),
+                  titleSeed: conflict.topic,
+                })
+            : undefined,
+        }
+      : undefined,
+    JSON.stringify([
+      materials.list?.materials.map(({ sourceId }) => sourceId),
+      tree?.nodes.map(({ slug, title }) => [slug, title]),
+    ]),
+  );
+  const lessonConflicts =
+    nodeDoc === null
+      ? []
+      : (sourceConflicts?.open.filter((conflict) => isConflictInLesson(conflict, nodeDoc.slug)) ??
+        []);
 
   const snapWindowForCheck = async () => {
     if (!workspaceRoot || !nodeDoc || !canRunSelectedCheck || environmentId === null) return;
@@ -1855,9 +1909,10 @@ export function LearnWorkspaceView({
     }));
   };
 
+  const courseMaterials: CourseMaterials = { ...materials, sourceConflicts };
   const materialsWithConnected: CourseMaterials = connected.enabled
     ? {
-        ...materials,
+        ...courseMaterials,
         connectedCourses: {
           enabled: true,
           coursesBySourceId: connectedCoursesById,
@@ -1869,7 +1924,7 @@ export function LearnWorkspaceView({
           },
         },
       }
-    : materials;
+    : courseMaterials;
 
   const selectedBuildsOnLinks =
     selected && buildsOnByOwnSlug ? buildsOnByOwnSlug.get(selected.slug) : undefined;
@@ -2816,6 +2871,11 @@ export function LearnWorkspaceView({
                       ) : undefined
                     }
                     needsRepair={selected !== null && learnStepNeedsRepair(selected)}
+                    disagreement={
+                      sourceConflicts && lessonConflicts.length > 0
+                        ? { count: lessonConflicts.length, review: sourceConflicts.review }
+                        : undefined
+                    }
                     insetRight={detailsInset}
                     clearInsetAtLg={
                       editorOpen ||
@@ -3517,6 +3577,13 @@ export function LearnWorkspaceView({
         ) : null}
 
         <LearnMaterialDialogs state={materialsWithConnected} />
+        {sourceConflicts?.isReviewing ? (
+          <LearnSourceConflictsDialog
+            conflicts={sourceConflicts}
+            materials={materials.list?.materials ?? []}
+            openSource={materials.openFile}
+          />
+        ) : null}
         {tree && workspaceRoot ? (
           <LearnPretestDialog
             open={pretestOpen}

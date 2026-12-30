@@ -302,6 +302,7 @@ it.effect(
             answerLearnMarginQuestion: () => unsupported("answerLearnMarginQuestion"),
             simplifyLearnPassage: () => unsupported("simplifyLearnPassage"),
             proposeLearnSourcePatches: () => unsupported("proposeLearnSourcePatches"),
+            compareLearnSources: () => unsupported("compareLearnSources"),
           } satisfies ProviderTextGeneration;
         }),
       }).pipe(

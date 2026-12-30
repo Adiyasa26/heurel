@@ -265,6 +265,37 @@ export interface LearnSimplifyResult {
   readonly hardTerms: ReadonlyArray<LearnHardTerm>;
 }
 
+export interface LearnSourceComparisonInput {
+  readonly cwd: string;
+  readonly texts: ReadonlyArray<{
+    /** "File 2" or "Lesson frames": never the learner's own file name. */
+    readonly ref: string;
+    readonly text: string;
+  }>;
+  readonly lessonSlugs: ReadonlyArray<string>;
+  readonly modelSelection: ModelSelection;
+  readonly responseTimeout?: `${number} ${Duration.Unit}` | undefined;
+}
+
+export interface LearnSourceDisagreementSide {
+  readonly text: string;
+  readonly quote: string;
+  readonly claim: string;
+}
+
+/** What a model claims. Its quotes are not checked yet, so never show it to the learner. */
+export interface LearnSourceDisagreement {
+  readonly topic: string;
+  readonly summary: string;
+  readonly a: LearnSourceDisagreementSide;
+  readonly b: LearnSourceDisagreementSide;
+  readonly lessons: ReadonlyArray<string>;
+}
+
+export interface LearnSourceComparisonResult {
+  readonly conflicts: ReadonlyArray<LearnSourceDisagreement>;
+}
+
 /** Prose only: no shape here can hold a command or a check. */
 export type LearnSourceSuggestion = { readonly lesson: string; readonly summary: string } & (
   | {
@@ -341,6 +372,9 @@ export interface ProviderTextGeneration {
   readonly simplifyLearnPassage: (
     input: LearnSimplifyInput,
   ) => Effect.Effect<LearnSimplifyResult, TextGenerationError>;
+  readonly compareLearnSources: (
+    input: LearnSourceComparisonInput,
+  ) => Effect.Effect<LearnSourceComparisonResult, TextGenerationError>;
   readonly proposeLearnSourcePatches: (
     input: LearnSourcePatchesGenerationInput,
   ) => Effect.Effect<LearnSourcePatchesGenerationResult, TextGenerationError>;

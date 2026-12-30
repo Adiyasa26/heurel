@@ -25,6 +25,7 @@ import {
   LearnSavedRoute,
   LearnSessionHandoff,
   LearnSlug,
+  LearnSourceConflict,
   LearnTwinRep,
 } from "@heurel/contracts/learn";
 import { writeFileStringAtomically } from "@heurel/shared/atomicWrite";
@@ -108,6 +109,11 @@ const LearnPatchesFile = Schema.Struct({
 const LearnSimplificationsFile = Schema.Struct({
   version: Schema.Literal(1),
   simplifications: Schema.Array(LearnSimplification),
+});
+
+const LearnSourceConflictsFile = Schema.Struct({
+  version: Schema.Literal(1),
+  conflicts: Schema.Array(LearnSourceConflict),
 });
 
 const LearnJournalProposalsFile = Schema.Struct({
@@ -195,6 +201,10 @@ const decodeSimplifications = Schema.decodeUnknownEffect(
   Schema.fromJsonString(LearnSimplificationsFile),
 );
 const encodeSimplifications = Schema.encodeEffect(Schema.fromJsonString(LearnSimplificationsFile));
+const decodeSourceConflicts = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(LearnSourceConflictsFile),
+);
+const encodeSourceConflicts = Schema.encodeEffect(Schema.fromJsonString(LearnSourceConflictsFile));
 const decodeJournalProposals = Schema.decodeUnknownEffect(
   Schema.fromJsonString(LearnJournalProposalsFile),
 );
@@ -314,6 +324,18 @@ export class LearnOverlayService extends Context.Service<
       workspace: LearnWorkspace,
       courseId: string,
       simplifications: ReadonlyArray<LearnSimplification>,
+    ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
+    readonly readSourceConflicts: (
+      workspace: LearnWorkspace,
+      courseId: string,
+    ) => Effect.Effect<
+      ReadonlyArray<LearnSourceConflict>,
+      LearnStorageError | LearnPathEscapeError
+    >;
+    readonly writeSourceConflicts: (
+      workspace: LearnWorkspace,
+      courseId: string,
+      conflicts: ReadonlyArray<LearnSourceConflict>,
     ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
   }
 >()("heurel/learn/LearnOverlayService") {}
@@ -471,6 +493,7 @@ const make = Effect.gen(function* () {
   ];
   const marginNotesPath = (courseId: string) => ["overlay", courseId, "margin-notes.json"];
   const simplificationsPath = (courseId: string) => ["overlay", courseId, "simplifications.json"];
+  const sourceConflictsPath = (courseId: string) => ["overlay", courseId, "source-conflicts.json"];
   const journalPath = () => ["journal.md"];
   const oldProgressPath = (courseId: string) => ["progress", `${courseId}.json`];
   const oldRoutesPath = (courseId: string) => ["routes", `${courseId}.json`];
@@ -571,6 +594,16 @@ const make = Effect.gen(function* () {
               ...record,
               courseId: toCourseId,
             })),
+          }),
+        ),
+      ),
+    );
+    yield* copy(sourceConflictsPath(fromCourseId), sourceConflictsPath(toCourseId), (text) =>
+      decodeSourceConflicts(text).pipe(
+        Effect.flatMap((file) =>
+          encodeSourceConflicts({
+            ...file,
+            conflicts: file.conflicts.map((conflict) => ({ ...conflict, courseId: toCourseId })),
           }),
         ),
       ),
@@ -745,6 +778,28 @@ const make = Effect.gen(function* () {
     yield* writeData(workspace, target, text);
   });
 
+  const readSourceConflicts: LearnOverlayService["Service"]["readSourceConflicts"] = Effect.fn(
+    "LearnOverlayService.readSourceConflicts",
+  )(function* (workspace, courseId) {
+    const text = yield* readData(workspace, sourceConflictsPath(courseId));
+    if (text === undefined) return [];
+    const file = yield* decodeSourceConflicts(text).pipe(
+      Effect.mapError(corrupt(workspace, sourceConflictsPath(courseId))),
+    );
+    return file.conflicts;
+  });
+
+  const writeSourceConflicts: LearnOverlayService["Service"]["writeSourceConflicts"] = Effect.fn(
+    "LearnOverlayService.writeSourceConflicts",
+  )(function* (workspace, courseId, conflicts) {
+    const target = sourceConflictsPath(courseId);
+    const text = yield* encodeSourceConflicts({ version: 1, conflicts }).pipe(
+      Effect.mapError(toWriteError(path.join(workspace.dataDir, ...target))),
+    );
+    yield* pinCourseId(workspace, courseId);
+    yield* writeData(workspace, target, text);
+  });
+
   return LearnOverlayService.of({
     resolveWorkspace,
     progressFile,
@@ -764,6 +819,8 @@ const make = Effect.gen(function* () {
     writeMarginNotes,
     readSimplifications,
     writeSimplifications,
+    readSourceConflicts,
+    writeSourceConflicts,
   });
 });
 

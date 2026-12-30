@@ -136,6 +136,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.learnSetSimplificationActive]: AuthFilesystemWriteScope,
   [WS_METHODS.learnDeleteSimplification]: AuthFilesystemWriteScope,
   [WS_METHODS.learnSuggestChangesFromSource]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnListSourceConflicts]: AuthFilesystemReadScope,
+  [WS_METHODS.learnCompareCourseSources]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnResolveSourceConflict]: AuthFilesystemWriteScope,
   // A check runs the course's command in the workspace, as a terminal does.
   [WS_METHODS.learnRunCheck]: AuthTerminalOperateScope,
   // Preflight probes the toolchain and compiling may dry-run checks, both as a terminal does.

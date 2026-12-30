@@ -6,8 +6,8 @@ export function learnDraftMaterials(
   draft: Pick<LearnDraft, "sources" | "linkedCourses">,
 ): ReadonlyArray<LearnMaterial> {
   const files = draft.sources.flatMap((source): LearnMaterial[] => {
-    const { kind, label, number, sourceId, sizeBytes, pages, textPages, cut, needsConsent, page } =
-      source;
+    const { kind, label, number, sourceId, sizeBytes, pages, textPages, cut } = source;
+    const { addedAt, needsConsent, page } = source;
     if (kind !== "file" || number === undefined) return [];
     return [
       {
@@ -21,6 +21,7 @@ export function learnDraftMaterials(
         ...(cut === undefined ? {} : { cut }),
         ...(needsConsent === undefined ? {} : { needsConsent }),
         ...(page === undefined ? {} : { page }),
+        ...(addedAt === undefined ? {} : { addedAt }),
       },
     ];
   });

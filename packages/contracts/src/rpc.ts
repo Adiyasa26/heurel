@@ -646,6 +646,12 @@ import {
   LearnDeleteSimplificationInput,
   LearnSuggestChangesFromSourceInput,
   LearnSuggestChangesFromSourceResult,
+  LearnCompareCourseSourcesInput,
+  LearnCompareCourseSourcesResult,
+  LearnListSourceConflictsInput,
+  LearnListSourceConflictsResult,
+  LearnResolveSourceConflictInput,
+  LearnSourceConflict,
   LearnRegenerateTitleInput,
   LearnRegenerateTitleResult,
   LearnRenameCourseInput,
@@ -1005,6 +1011,9 @@ export const WS_METHODS = {
   learnSetSimplificationActive: "learn.setSimplificationActive",
   learnDeleteSimplification: "learn.deleteSimplification",
   learnSuggestChangesFromSource: "learn.suggestChangesFromSource",
+  learnListSourceConflicts: "learn.listSourceConflicts",
+  learnCompareCourseSources: "learn.compareCourseSources",
+  learnResolveSourceConflict: "learn.resolveSourceConflict",
 
   sourceControlLookupRepository: "sourceControl.lookupRepository",
   sourceControlCloneRepository: "sourceControl.cloneRepository",
@@ -2437,6 +2446,24 @@ const WsLearnDeleteSimplificationRpc = Rpc.make(WS_METHODS.learnDeleteSimplifica
   error: LearnRpcFailure,
 });
 
+const WsLearnListSourceConflictsRpc = Rpc.make(WS_METHODS.learnListSourceConflicts, {
+  payload: LearnListSourceConflictsInput,
+  success: LearnListSourceConflictsResult,
+  error: LearnRpcFailure,
+});
+
+const WsLearnCompareCourseSourcesRpc = Rpc.make(WS_METHODS.learnCompareCourseSources, {
+  payload: LearnCompareCourseSourcesInput,
+  success: LearnCompareCourseSourcesResult,
+  error: LearnRpcFailure,
+});
+
+const WsLearnResolveSourceConflictRpc = Rpc.make(WS_METHODS.learnResolveSourceConflict, {
+  payload: LearnResolveSourceConflictInput,
+  success: LearnSourceConflict,
+  error: LearnRpcFailure,
+});
+
 const WsLearnSuggestChangesFromSourceRpc = Rpc.make(WS_METHODS.learnSuggestChangesFromSource, {
   payload: LearnSuggestChangesFromSourceInput,
   success: LearnSuggestChangesFromSourceResult,
@@ -3625,6 +3652,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnSetSimplificationActiveRpc,
   WsLearnDeleteSimplificationRpc,
   WsLearnSuggestChangesFromSourceRpc,
+  WsLearnListSourceConflictsRpc,
+  WsLearnCompareCourseSourcesRpc,
+  WsLearnResolveSourceConflictRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,
