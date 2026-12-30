@@ -53,6 +53,7 @@ Only the text of a file goes to the AI provider you chose, never the original fi
 Open the course details and find **Your material** to add, replace, or remove items.
 
 - New material is used in chapters that are not written yet, and when you ask your tutor a question. Finished lessons do not change.
+- After you add a file or web page, choose **Keep as reference** to leave it at that, or **Suggest changes** to ask your AI provider what the source could add to your finished lessons. You can ask later too: open the menu on the item and choose **Suggest course changes…**.
 - Open the menu on a web page and choose **Read again** to check whether the website has changed. If it has, Heurel saves the new text beside the old one so finished lessons keep opening the text they were written from. If your list is full, you can choose to replace the old text.
 - Open the menu on a file or web page and choose **Replace** to swap it for another file or web page.
 - Lessons name your file or web page as a source. Click the name to open it beside the lesson. A PDF opens on that page.
@@ -60,4 +61,12 @@ Open the course details and find **Your material** to add, replace, or remove it
 - Removing a file deletes it from Heurel. What your provider already received cannot be taken back.
 - Deleting a course deletes its material too.
 
-You can add material on web and desktop.
+### Review suggested changes
+
+Heurel sends the source and parts of your lessons to your AI provider, and shows up to 8 suggestions. From a long source, only the first part is read, and lessons that are still locked are left out. Nothing changes until you accept it, and suggestions never add a command or touch your progress.
+
+Accept or discard each change, or all of them at once. Suggestions you leave open wait in their lessons. An accepted change names its source in the lesson, and **Revert** there takes it out again. If you remove the source later, the changes you accepted stay.
+
+You can't ask for changes while your tutor is writing the course.
+
+You can add material and review suggested changes on web and desktop.

@@ -66,6 +66,7 @@ const unsupportedTextGeneration: ProviderTextGeneration = (() => {
       Effect.fail(visionUnsupported("reviewLearnPracticeSnapshot")),
     answerLearnMarginQuestion: () => unsupported("answerLearnMarginQuestion"),
     simplifyLearnPassage: () => unsupported("simplifyLearnPassage"),
+    proposeLearnSourcePatches: () => unsupported("proposeLearnSourcePatches"),
   };
 })();
 

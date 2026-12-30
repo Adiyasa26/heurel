@@ -277,6 +277,11 @@ function selectOpenCodeRuntimeTextGeneration(
         v1: v1.simplifyLearnPassage(input),
         v2: v2.simplifyLearnPassage(input),
       }),
+    proposeLearnSourcePatches: (input) =>
+      byOpenCodeRuntime(resolve, {
+        v1: v1.proposeLearnSourcePatches(input),
+        v2: v2.proposeLearnSourcePatches(input),
+      }),
   };
 }
 

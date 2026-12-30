@@ -548,6 +548,13 @@ export const LearnPatchStatus = Schema.Literals([
 ]);
 export type LearnPatchStatus = typeof LearnPatchStatus.Type;
 
+/** Names a file on the server, so only the characters of the UUID that Heurel gives it. */
+export const LearnMaterialId = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(64),
+  Schema.isPattern(/^[a-z0-9-]+$/),
+);
+export type LearnMaterialId = typeof LearnMaterialId.Type;
+
 export const LearnPatchRecord = Schema.Struct({
   id: TrimmedNonEmptyString,
   courseId: LearnCourseId,
@@ -556,6 +563,8 @@ export const LearnPatchRecord = Schema.Struct({
   anchor: Schema.optional(LearnSelectionAnchor),
   status: LearnPatchStatus,
   summary: Schema.String.check(Schema.isMaxLength(500)),
+  /** The learner's file or page that this was proposed from. Only the server sets it. */
+  sourceId: Schema.optional(LearnMaterialId),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
@@ -2323,13 +2332,6 @@ export const LEARN_MATERIAL_MAX_FILES = 10;
 export const LEARN_MATERIAL_MAX_TOTAL_BYTES = 100 * 1024 * 1024;
 export const LEARN_MATERIAL_MAX_COURSES = 3;
 
-/** Names a file on the server, so only the characters of the UUID that Heurel gives it. */
-export const LearnMaterialId = TrimmedNonEmptyString.check(
-  Schema.isMaxLength(64),
-  Schema.isPattern(/^[a-z0-9-]+$/),
-);
-export type LearnMaterialId = typeof LearnMaterialId.Type;
-
 const LearnMaterialName = TrimmedNonEmptyString.check(Schema.isMaxLength(200));
 
 const LearnMaterialFactFields = {
@@ -3325,6 +3327,21 @@ export type LearnSetSimplificationActiveInput = typeof LearnSetSimplificationAct
 export const LearnDeleteSimplificationInput = Schema.Struct(LearnSimplificationRefFields);
 export type LearnDeleteSimplificationInput = typeof LearnDeleteSimplificationInput.Type;
 
+/** Asks a model what one of the course's files or pages could change in its written lessons. */
+export const LearnSuggestChangesFromSourceInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  sourceId: LearnMaterialId,
+  modelSelection: Schema.optional(ModelSelection),
+});
+export type LearnSuggestChangesFromSourceInput = typeof LearnSuggestChangesFromSourceInput.Type;
+
+/** `proposedPatches` are saved and pending; none when the source adds nothing new. */
+export const LearnSuggestChangesFromSourceResult = Schema.Struct({
+  proposedPatches: Schema.Array(LearnPatchRecord),
+  summary: Schema.String,
+});
+export type LearnSuggestChangesFromSourceResult = typeof LearnSuggestChangesFromSourceResult.Type;
+
 export const LearnRpcErrorCode = Schema.Literals([
   "invalid_request",
   "not_found",
@@ -3398,7 +3415,7 @@ export const LearnChapterProblem = Schema.Literals([
 ]);
 export type LearnChapterProblem = typeof LearnChapterProblem.Type;
 
-/** Why a request about a passage or note was refused, when the client has a sentence for it. */
+/** Why a request about a note or the course's own material was refused, when the client has a sentence for it. */
 export const LearnRequestProblem = Schema.Literals([
   "likely-secret",
   "node-locked",
@@ -3408,6 +3425,9 @@ export const LearnRequestProblem = Schema.Literals([
   "simplify-scope-too-large",
   "simplify-nothing-to-rewrite",
   "simplify-overlap",
+  "course-writing",
+  "material-needs-consent",
+  "material-missing",
 ]);
 export type LearnRequestProblem = typeof LearnRequestProblem.Type;
 

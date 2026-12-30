@@ -27,6 +27,11 @@ import {
   validateLearnWarmupHtml,
 } from "./learnGenerationPrompts.ts";
 import {
+  buildLearnSourcePatchesPrompt,
+  LearnSourcePatchesLenientRawOutput,
+  normalizeLearnSourcePatches,
+} from "./learnSourcePrompts.ts";
+import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
@@ -405,6 +410,23 @@ export function fromRunner(
     });
     return yield* validateLearnSimplified(generated);
   });
+  const proposeLearnSourcePatches: ProviderTextGeneration["proposeLearnSourcePatches"] = Effect.fn(
+    `${name}.proposeLearnSourcePatches`,
+  )(function* (input) {
+    const { prompt, outputSchema } = buildLearnSourcePatchesPrompt(input);
+    const request = {
+      operation: "proposeLearnSourcePatches",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      responseTimeout: input.responseTimeout,
+      prompt,
+    } as const;
+    return normalizeLearnSourcePatches(
+      options?.enforcesOutputSchema
+        ? yield* run({ ...request, outputSchema })
+        : yield* run({ ...request, outputSchema: LearnSourcePatchesLenientRawOutput }),
+    );
+  });
 
   return {
     generateCommitMessage,
@@ -419,5 +441,6 @@ export function fromRunner(
     reviewLearnPracticeSnapshot,
     answerLearnMarginQuestion,
     simplifyLearnPassage,
+    proposeLearnSourcePatches,
   } satisfies ProviderTextGeneration;
 }

@@ -245,6 +245,7 @@ export const make = Effect.gen(function* () {
       learnPracticeSnapshot: true,
       learnMarginNotes: true,
       learnSimplify: true,
+      learnSourceReview: true,
       webPageReader: true,
       fileAttachments: { maxUploadBytes: PROVIDER_SEND_TURN_MAX_FILE_BYTES },
       pullRequests: true,

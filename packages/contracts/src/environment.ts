@@ -124,6 +124,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   learnMarginNotes: Schema.optionalKey(Schema.Boolean),
   /** `learn.simplifyPassage` and the other simplification methods. */
   learnSimplify: Schema.optionalKey(Schema.Boolean),
+  /** Serves `learn.suggestChangesFromSource`. */
+  learnSourceReview: Schema.optionalKey(Schema.Boolean),
   /** `webPageReader.*`, and the `webPageReader` setting. */
   webPageReader: Schema.optionalKey(Schema.Boolean),
   fileAttachments: Schema.optionalKey(

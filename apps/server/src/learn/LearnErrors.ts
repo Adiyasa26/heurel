@@ -582,6 +582,7 @@ export class LearnGenerationError extends Schema.TaggedError<LearnGenerationErro
       "reviewPracticeSnapshot",
       "answerMarginQuestion",
       "simplifyPassage",
+      "proposeSourcePatches",
     ]),
     reason: Schema.Literals([
       "provider_unavailable",
@@ -608,6 +609,21 @@ export class LearnGenerationError extends Schema.TaggedError<LearnGenerationErro
           return isAnswer
             ? "The question could not be answered. Try again."
             : "This part could not be made simpler. Try again.";
+      }
+    }
+    if (this.operation === "proposeSourcePatches") {
+      switch (this.reason) {
+        case "provider_unavailable":
+          return "No AI provider is available to read this source. Enable a provider in Settings.";
+        case "timeout":
+          return "Reading this source took too long. Try again.";
+        case "invalid_output":
+          return "The model returned unusable suggestions. Try again.";
+        case "vision_unsupported":
+        case "failed":
+          return "Failed to get suggestions from this source. Try again.";
+        case "rate_limited":
+          return "The selected model is currently rate-limited. Wait or choose another one.";
       }
     }
     switch (this.reason) {
@@ -734,6 +750,9 @@ const saveProblemOf = (error: LearnError): LearnSaveProblem | undefined => {
 };
 
 const requestProblemOf = (error: LearnError): LearnRequestProblem | undefined => {
+  if (error._tag === "LearnMaterialError" && error.reason === "course-writing") {
+    return error.reason;
+  }
   if (error._tag !== "LearnInvalidRequestError") return undefined;
   switch (error.reason) {
     case "note-secret":
@@ -745,6 +764,8 @@ const requestProblemOf = (error: LearnError): LearnRequestProblem | undefined =>
     case "simplify-scope-too-large":
     case "simplify-nothing-to-rewrite":
     case "simplify-overlap":
+    case "material-needs-consent":
+    case "material-missing":
       return error.reason;
     default:
       return undefined;
@@ -764,6 +785,7 @@ export const toLearnRpcError = (error: LearnError) => {
     code,
     message: error.message,
     ...(saveProblem === undefined ? {} : { saveProblem }),
+    ...(requestProblem === undefined ? {} : { requestProblem }),
     ...(error._tag === "LearnMaterialError" ? { materialProblem: error.reason } : {}),
     ...(error._tag === "LearnDraftConflictError" &&
     (error.reason === "tutor-stopping" || error.reason === "no-tutor")
@@ -773,6 +795,5 @@ export const toLearnRpcError = (error: LearnError) => {
     ...(error._tag === "LearnInvalidRequestError" && error.reason === "likely-secret"
       ? { profileProblem: "likely-secret" as const }
       : {}),
-    ...(requestProblem === undefined ? {} : { requestProblem }),
   });
 };

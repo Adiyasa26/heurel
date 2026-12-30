@@ -20,6 +20,7 @@
     "./server/instanceIdentity": "./src/server/instanceIdentity.ts",
     "./server/lazyAdapter": "./src/server/lazyAdapter.ts",
     "./server/learnGenerationPrompts": "./src/server/learnGenerationPrompts.ts",
+    "./server/learnSourcePrompts": "./src/server/learnSourcePrompts.ts",
     "./server/maintenance": "./src/server/maintenance.ts",
     "./server/maintenanceResolver": "./src/server/maintenanceResolver.ts",
     "./server/managedProvider": "./src/server/managedProvider.ts",

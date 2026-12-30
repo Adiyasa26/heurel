@@ -1420,12 +1420,12 @@ export function resolveLearnSelectionAnchor(
   return null;
 }
 
-const paragraphStart = (material: string, index: number) => {
+export const paragraphStart = (material: string, index: number) => {
   const at = material.lastIndexOf("\n\n", Math.max(0, index - 1));
   return at === -1 ? 0 : at + 2;
 };
 
-const paragraphEnd = (material: string, index: number) => {
+export const paragraphEnd = (material: string, index: number) => {
   const at = material.indexOf("\n\n", index);
   return at === -1 ? material.trimEnd().length : at;
 };
