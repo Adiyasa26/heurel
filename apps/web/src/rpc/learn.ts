@@ -22,6 +22,8 @@ import type {
   LearnDraftProblem,
   LearnDraftWriteResult,
   LearnEnsureDraftInput,
+  LearnCancelCapstoneChallengeInput,
+  LearnStartCapstoneChallengeInput,
   LearnGenerateDraftInput,
   LearnGetDraftInput,
   LearnGetPretestInput,
@@ -258,6 +260,14 @@ const learnEnvironment = {
   dismissPretest: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:dismissPretest",
     tag: WS_METHODS.learnDismissPretest,
+  }),
+  startCapstoneChallenge: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:startCapstoneChallenge",
+    tag: WS_METHODS.learnStartCapstoneChallenge,
+  }),
+  cancelCapstoneChallenge: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:cancelCapstoneChallenge",
+    tag: WS_METHODS.learnCancelCapstoneChallenge,
   }),
   listResults: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:listResults",
@@ -634,6 +644,8 @@ export interface LearnStudioPermissions extends LearnPermissions {
   readonly canGetPretest: boolean;
   readonly canSubmitPretest: boolean;
   readonly canDismissPretest: boolean;
+  readonly canStartCapstoneChallenge: boolean;
+  readonly canCancelCapstoneChallenge: boolean;
   readonly canChooseResults: boolean;
   readonly canReviewPracticeSnapshot: boolean;
   readonly canUseNotes: boolean;
@@ -690,6 +702,12 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
   const canDismissPretest = useAtomValue(
     learnEnvironment.dismissPretest.permissionAtom(environmentId),
   );
+  const canStartCapstoneChallenge = useAtomValue(
+    learnEnvironment.startCapstoneChallenge.permissionAtom(environmentId),
+  );
+  const canCancelCapstoneChallenge = useAtomValue(
+    learnEnvironment.cancelCapstoneChallenge.permissionAtom(environmentId),
+  );
   const canChooseResults = useAtomValue(
     learnEnvironment.chooseResults.permissionAtom(environmentId),
   );
@@ -725,6 +743,8 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
     canGetPretest,
     canSubmitPretest,
     canDismissPretest,
+    canStartCapstoneChallenge,
+    canCancelCapstoneChallenge,
     canChooseResults,
     canReviewPracticeSnapshot,
     canUseNotes,
@@ -954,6 +974,12 @@ export interface LearnStudioRpcClient extends LearnRpcClient {
   ) => Promise<LearnCallResult<LearnSubmitPretestResult>>;
   readonly dismissPretest: (
     input: LearnDismissPretestInput,
+  ) => Promise<LearnCallResult<LearnTreeSnapshot>>;
+  readonly startCapstoneChallenge: (
+    input: LearnStartCapstoneChallengeInput,
+  ) => Promise<LearnCallResult<LearnTreeSnapshot>>;
+  readonly cancelCapstoneChallenge: (
+    input: LearnCancelCapstoneChallengeInput,
   ) => Promise<LearnCallResult<LearnTreeSnapshot>>;
   /** The sets of results this course can use, for the question and for the course menu. */
   readonly listResults: (
@@ -1287,6 +1313,12 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
   const runDismissPretest = useAtomCommand(learnEnvironment.dismissPretest, {
     reportFailure: false,
   });
+  const runStartCapstoneChallenge = useAtomCommand(learnEnvironment.startCapstoneChallenge, {
+    reportFailure: false,
+  });
+  const runCancelCapstoneChallenge = useAtomCommand(learnEnvironment.cancelCapstoneChallenge, {
+    reportFailure: false,
+  });
   const runListResults = useAtomCommand(learnEnvironment.listResults, { reportFailure: false });
   const runChooseResults = useAtomCommand(learnEnvironment.chooseResults, {
     reportFailure: false,
@@ -1615,6 +1647,22 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
         m,
         await runDismissPretest({ environmentId, input }),
         m(msg("Failed to skip pretest.")),
+      );
+    },
+    startCapstoneChallenge: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runStartCapstoneChallenge({ environmentId, input }),
+        m(msg("Failed to open the final project.")),
+      );
+    },
+    cancelCapstoneChallenge: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runCancelCapstoneChallenge({ environmentId, input }),
+        m(msg("Failed to go back to the lessons.")),
       );
     },
   };

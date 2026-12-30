@@ -16,7 +16,9 @@ import {
   type LearnCourseCompileIssue,
   type LearnCourseCompileReport,
   type LearnCourseIdSource,
+  type LearnCancelCapstoneChallengeInput,
   type LearnDismissPretestInput,
+  type LearnStartCapstoneChallengeInput,
   type LearnDisputeEntry,
   type LearnDisputeEvidenceInput,
   type LearnEvidenceAssessor,
@@ -108,6 +110,8 @@ import {
   learnHintCreatesTwinRep,
   type LearnNodeSource,
   type LearnProjection,
+  deriveLearnCourseCompletion,
+  learnCapstoneMissingChecks,
   learnContinueSlug,
   isLearnCheckTimedOut,
   isLearnNodeDone,
@@ -170,6 +174,7 @@ import {
   evaluateClusterTestOut,
   evaluateLearnMasteryGate,
   evidenceSatisfiesCognitiveType,
+  DETERMINISTIC_VERIFIERS,
   isLearnReadinessCertifiable,
   LEARN_MASTERY_QUIZ_THRESHOLD,
 } from "./learnMasteryGate.ts";
@@ -325,6 +330,14 @@ export class LearnService extends Context.Service<
     readonly dismissPretest: (
       input: LearnDismissPretestInput,
     ) => Effect.Effect<LearnTreeSnapshot, LearnError>;
+    /** Opens the final project before its prerequisites, which stay as they are. */
+    readonly startCapstoneChallenge: (
+      input: LearnStartCapstoneChallengeInput,
+    ) => Effect.Effect<LearnTreeSnapshot, LearnError>;
+    /** Puts the final project back behind its prerequisites, unless it is passed already. */
+    readonly cancelCapstoneChallenge: (
+      input: LearnCancelCapstoneChallengeInput,
+    ) => Effect.Effect<LearnTreeSnapshot, LearnError>;
     /** Whether this machine can run the course's checks; runs no course code. */
     readonly preflight: (
       input: LearnPreflightInput,
@@ -442,6 +455,7 @@ interface CourseNode {
   readonly landmark?: boolean | undefined;
   readonly companionOf?: string | undefined;
   readonly buildsOn?: ReadonlyArray<string> | undefined;
+  readonly covers?: ReadonlyArray<string> | undefined;
   readonly isOverlaySplit: boolean;
   /** Whether `course/nodes/<slug>/material.md` exists on disk with non-whitespace content. */
   readonly hasMaterialFile: boolean;
@@ -1053,23 +1067,125 @@ const withStatuses = (
         twinRep: state.twinRep,
       };
     }),
+    progress.capstoneChallenge?.completedAt === undefined
+      ? { capstoneChallengeSlug: progress.capstoneChallenge?.capstoneSlug }
+      : { unlockAll: true },
   );
   return nodes.map((node) => ({ ...node, status: statuses.get(node.slug) ?? "active" }));
+};
+
+/** The course's last project; an earlier one never stands in for it. */
+const finalCapstoneSlug = ({ course, nodes }: Pick<DescribedCourse, "course" | "nodes">) => {
+  const goal = resolveLearnRecommendedGoal(nodes, course.recommendedGoal);
+  const isCapstone = (node: DescribedCourse["nodes"][number]) => node.role === "capstone";
+  return (
+    nodes.find((node) => node.slug === goal && isCapstone(node)) ?? nodes.findLast(isCapstone)
+  )?.slug;
+};
+
+/** Ends an unpassed try at a project that is no longer the last one, so its pass finishes nothing. */
+const withCurrentChallenge = (
+  described: DescribedCourse,
+  progress: LearnOverlayService.LearnProgress,
+): LearnOverlayService.LearnProgress => {
+  const { capstoneChallenge, ...rest } = progress;
+  return capstoneChallenge === undefined ||
+    capstoneChallenge.completedAt !== undefined ||
+    capstoneChallenge.capstoneSlug === finalCapstoneSlug(described)
+    ? progress
+    : rest;
 };
 
 const assemble = (
   described: DescribedCourse,
   results: LearnCourseResults.LearnCourseState,
 ): Assembled => {
-  const nodes = withStatuses(described.nodes, results.progress);
+  const progress = withCurrentChallenge(described, results.progress);
+  const nodes = withStatuses(described.nodes, progress);
   return {
     ...described,
     courseId: results.found.courseId,
     results,
-    progress: results.progress,
+    progress,
     nodes,
     bySlug: new Map(nodes.map((node) => [node.slug, node])),
   };
+};
+
+/** What an early pass left open. Read from today's map, so a replaced lesson still counts. */
+const openCapstoneChecks = (
+  nodes: ReadonlyArray<AssembledNode>,
+  challenge: LearnOverlayService.LearnProgress["capstoneChallenge"],
+  // Only a check that can give mastery is asked for, so a broken one never holds the learner up.
+  isOpen: (node: AssembledNode) => boolean = canCertifyMastery,
+) => {
+  const capstone = nodes.find((node) => node.slug === challenge?.capstoneSlug);
+  return capstone === undefined ||
+    challenge?.completedAt === undefined ||
+    challenge.finishedAt !== undefined
+    ? []
+    : learnCapstoneMissingChecks(
+        nodes.map((node) => ({ ...node, hasCheck: isOpen(node) })),
+        capstone,
+      );
+};
+
+const courseCompletionOf = (
+  nodes: ReadonlyArray<AssembledNode>,
+  progress: LearnOverlayService.LearnProgress,
+) =>
+  deriveLearnCourseCompletion(
+    nodes.map((node) => {
+      const { readAt, testedOut } = nodeProgress(progress, node.slug);
+      return { ...node, readAt, testedOut };
+    }),
+    progress.capstoneChallenge,
+    openCapstoneChecks(nodes, progress.capstoneChallenge),
+  );
+
+/** A check that Heurel ran itself, and the challenge that was open when it began. */
+interface CapstoneRun {
+  readonly challengeStartedAt: string | undefined;
+  readonly ranAt: string;
+}
+
+/** Only Heurel's own run of the final project's check, passed without help, finishes a challenge. */
+const settleCapstoneChallenge = (
+  nodes: DescribedCourse["nodes"],
+  progress: LearnOverlayService.LearnProgress,
+  run: CapstoneRun | undefined,
+): LearnOverlayService.LearnProgress => {
+  let challenge = progress.capstoneChallenge;
+  if (challenge === undefined || challenge.finishedAt !== undefined) return progress;
+  if (challenge.completedAt === undefined) {
+    const { capstoneSlug } = challenge;
+    const { lastCheck } = nodeProgress(progress, capstoneSlug);
+    if (
+      run === undefined ||
+      run.challengeStartedAt !== challenge.startedAt ||
+      lastCheck?.ranAt !== run.ranAt ||
+      lastCheck.verifier === undefined ||
+      !DETERMINISTIC_VERIFIERS.has(lastCheck.verifier)
+    ) {
+      return progress;
+    }
+    const capstone = withStatuses(nodes, progress).find((node) => node.slug === capstoneSlug);
+    if (capstone?.status !== "owned" || capstone.role !== "capstone") return progress;
+    challenge = { ...challenge, completedAt: run.ranAt };
+  }
+  const passed = { ...progress, capstoneChallenge: challenge };
+  // A broken lesson is asked for again once it is repaired, so it keeps the finish open.
+  const isOwed = (node: AssembledNode) =>
+    canCertifyMastery(node) || node.masteryReadiness === "needs-repair";
+  return openCapstoneChecks(withStatuses(nodes, passed), challenge, isOwed).length > 0
+    ? passed
+    : {
+        ...progress,
+        capstoneChallenge: {
+          ...challenge,
+          finishedAt: run?.ranAt ?? progress.lastActiveAt ?? challenge.completedAt,
+        },
+      };
 };
 
 const withFiles = (state: Assembled, changed: Partial<CourseFiles>) =>
@@ -1083,6 +1199,7 @@ const continueSlug = (
   learnContinueSlug({
     nodes: nodes.map((node) => ({ ...node, readAt: nodeProgress(progress, node.slug).readAt })),
     recommendedGoal: course.recommendedGoal,
+    courseCompletion: courseCompletionOf(nodes, progress),
   });
 
 const toCourseMap = (described: DescribedCourse): LearnCourseResults.LearnCourseMap => ({
@@ -1492,6 +1609,28 @@ const hasExecutableCheck = (node: AssembledNode) =>
   node.fileCheck !== undefined ||
   (node.visualCheck !== undefined && node.visualCheck.predicates.length > 0);
 
+/** Whether the lesson's own check can master it; beside a quiz, clients offer only the quiz. */
+const canCertifyMastery = (node: AssembledNode) =>
+  hasExecutableCheck(node) &&
+  node.kind !== "quiz" &&
+  node.source.quiz === undefined &&
+  evidenceSatisfiesCognitiveType({
+    cognitiveType: node.cognitiveType,
+    verifier: "shell",
+    readiness: node.masteryReadiness,
+  });
+
+/** The course's final project, when it can be started early. */
+const earlyCapstoneOf = (state: Assembled) => {
+  const capstone = state.bySlug.get(finalCapstoneSlug(state) ?? "");
+  return capstone !== undefined && capstone.status !== "owned" && canCertifyMastery(capstone)
+    ? capstone
+    : undefined;
+};
+
+const needsWindowCheck = (node: AssembledNode) =>
+  hasExecutableCheck(node) && node.checkSpec === undefined && node.fileCheck === undefined;
+
 const assessmentCapability = (
   state: Assembled,
   node: AssembledNode,
@@ -1502,6 +1641,7 @@ const assessmentCapability = (
     node.source.twinRep?.checkSpec !== undefined || node.source.twinRep?.visualCheck !== undefined,
   hasFileCheck: node.fileCheck !== undefined,
   hasVisualCheck: node.visualCheck !== undefined,
+  ...(needsWindowCheck(node) ? { needsWindowCheck: true } : {}),
   verificationTier: nodeVerificationTier(state, node),
   ...(assessmentRevision === undefined ? {} : { assessmentRevision }),
   ...(node.source.wager === undefined ? {} : { wager: node.source.wager }),
@@ -2066,6 +2206,7 @@ const make = Effect.gen(function* () {
           ...(landmark === undefined ? {} : { landmark }),
           ...(companionOf === undefined || companionOf === entry.slug ? {} : { companionOf }),
           ...(entry.buildsOn === undefined ? {} : { buildsOn: entry.buildsOn }),
+          ...(entry.covers === undefined ? {} : { covers: entry.covers }),
           isOverlaySplit: false,
           hasMaterialFile,
           ...(workspaceIssues.length === 0 ? {} : { workspaceIssues }),
@@ -2278,6 +2419,12 @@ const make = Effect.gen(function* () {
     );
     const pretestSample = samplePretestForState(state);
     const pretest = currentPretestOf(state);
+    const { capstoneChallenge } = state.progress;
+    const courseCompletion = courseCompletionOf(state.nodes, state.progress);
+    const challengeable =
+      courseCompletion.status === "in-progress" && capstoneChallenge === undefined
+        ? earlyCapstoneOf(state)
+        : undefined;
     return {
       courseId: state.courseId,
       courseIdSource: state.results.found.idSource,
@@ -2294,6 +2441,7 @@ const make = Effect.gen(function* () {
         status: node.status,
         ...(node.role === undefined ? {} : { role: node.role }),
         hasCheck: doc.hasCheck,
+        ...(needsWindowCheck(node) ? { needsWindowCheck: true } : {}),
         isOverlaySplit: node.isOverlaySplit,
         pendingProposalCount: doc.pendingProposals.length,
         orphanedPatchCount: doc.orphanedPatches.length,
@@ -2377,6 +2525,9 @@ const make = Effect.gen(function* () {
       resultsKey: LearnCourseResults.learnResultsKeyOf(state.results.found),
       ...(pretest === undefined ? {} : { pretest }),
       ...(pretestSample.available ? { pretestAvailable: true } : {}),
+      ...(capstoneChallenge === undefined ? {} : { capstoneChallenge }),
+      courseCompletion,
+      ...(challengeable === undefined ? {} : { challengeableCapstoneSlug: challengeable.slug }),
     } satisfies LearnTreeSnapshot;
   });
 
@@ -2614,6 +2765,7 @@ const make = Effect.gen(function* () {
     change: (latest: Assembled) => Result.Result<ProgressChange<A>, LearnError>,
     options?: {
       readonly trackAutoWriteRevision?: boolean | ((value: A) => boolean) | undefined;
+      readonly capstoneRun?: CapstoneRun | undefined;
     },
   ) {
     const saved = yield* results.save(
@@ -2621,7 +2773,10 @@ const make = Effect.gen(function* () {
       toCourseMap(state),
       (latest) =>
         Result.map(change(assemble(state, latest)), ({ progress, routes, value }) => ({
-          records: { progress, routes: routes ?? latest.routes },
+          records: {
+            progress: settleCapstoneChallenge(state.nodes, progress, options?.capstoneRun),
+            routes: routes ?? latest.routes,
+          },
           value,
         })),
       options,
@@ -2653,7 +2808,10 @@ const make = Effect.gen(function* () {
       readonly current: LearnOverlayService.LearnNodeProgress;
       readonly progress: LearnOverlayService.LearnProgress;
     }) => Result.Result<NodeChange, LearnError>,
-    options?: { readonly trackAutoWriteRevision?: boolean | undefined },
+    options?: {
+      readonly trackAutoWriteRevision?: boolean | undefined;
+      readonly capstoneRun?: CapstoneRun | undefined;
+    },
   ) {
     const saved = yield* save(
       state,
@@ -2686,7 +2844,10 @@ const make = Effect.gen(function* () {
             value: { slug: node.slug, attempt: next.attempt },
           };
         }),
-      { trackAutoWriteRevision: options?.trackAutoWriteRevision ?? true },
+      {
+        trackAutoWriteRevision: options?.trackAutoWriteRevision ?? true,
+        capstoneRun: options?.capstoneRun,
+      },
     );
     return {
       document: yield* buildDocument(
@@ -3110,6 +3271,18 @@ const make = Effect.gen(function* () {
           lesson,
           result.ranAt,
           ({ current, node: latest, progress }) => {
+            const challenge = before.progress.capstoneChallenge;
+            const latestStart = progress.capstoneChallenge?.startedAt;
+            // The learner went back to the lessons while the check ran, and maybe started again.
+            if (
+              challenge?.capstoneSlug === slug &&
+              (latest.status === "locked" ||
+                (latestStart !== undefined && latestStart !== challenge.startedAt))
+            ) {
+              return Result.fail(
+                new LearnInvalidRequestError({ reason: "node-locked", nodeSlug: latest.slug }),
+              );
+            }
             const blockedByReadiness = !isLearnReadinessCertifiable(latest.masteryReadiness);
             const recordedResult: LearnCheckResult =
               blockedByReadiness && result.passed
@@ -3285,6 +3458,12 @@ const make = Effect.gen(function* () {
                 updatedAt: recordedResult.ranAt,
               },
             });
+          },
+          {
+            capstoneRun: {
+              challengeStartedAt: before.progress.capstoneChallenge?.startedAt,
+              ranAt: result.ranAt,
+            },
           },
         );
       }),
@@ -3871,6 +4050,12 @@ const make = Effect.gen(function* () {
                 updatedAt: ranAt,
               },
             });
+          },
+          {
+            capstoneRun: {
+              challengeStartedAt: state.progress.capstoneChallenge?.startedAt,
+              ranAt,
+            },
           },
         );
         return {
@@ -4462,6 +4647,65 @@ const make = Effect.gen(function* () {
     return yield* snapshot(outcome.state);
   });
 
+  const startCapstoneChallenge: LearnService["Service"]["startCapstoneChallenge"] = Effect.fn(
+    "LearnService.startCapstoneChallenge",
+  )(function* (input) {
+    const saved = yield* locked(
+      Effect.gen(function* () {
+        const state = yield* loadForChange(input);
+        const startedAt = yield* now;
+        return yield* saveProgress(state, (latest) =>
+          Result.flatMap(findNode(latest, { nodeSlug: input.capstoneSlug }), (node) => {
+            const { progress } = latest;
+            const current = progress.capstoneChallenge;
+            if (current?.completedAt !== undefined) {
+              return Result.fail(
+                new LearnInvalidRequestError({ reason: "capstone-challenge-finished" }),
+              );
+            }
+            if (earlyCapstoneOf(latest)?.slug !== node.slug) {
+              return Result.fail(
+                new LearnInvalidRequestError({
+                  reason: "capstone-challenge-unavailable",
+                  nodeSlug: node.slug,
+                }),
+              );
+            }
+            return Result.succeed({
+              progress: {
+                ...progress,
+                activeNodeSlug: node.slug,
+                lastActiveAt: startedAt,
+                capstoneChallenge:
+                  current?.capstoneSlug === node.slug
+                    ? current
+                    : { capstoneSlug: node.slug, startedAt },
+              },
+            });
+          }),
+        );
+      }),
+    );
+    return yield* snapshot(saved);
+  });
+
+  const cancelCapstoneChallenge: LearnService["Service"]["cancelCapstoneChallenge"] = Effect.fn(
+    "LearnService.cancelCapstoneChallenge",
+  )(function* (input) {
+    const saved = yield* locked(
+      Effect.gen(function* () {
+        const state = yield* loadForChange(input);
+        return yield* saveProgress(state, ({ progress }) => {
+          const { capstoneChallenge, ...rest } = progress;
+          return capstoneChallenge?.completedAt === undefined
+            ? Result.succeed({ progress: rest })
+            : Result.fail(new LearnInvalidRequestError({ reason: "capstone-challenge-finished" }));
+        });
+      }),
+    );
+    return yield* snapshot(saved);
+  });
+
   const preflight: LearnService["Service"]["preflight"] = Effect.fn("LearnService.preflight")(
     function* (input) {
       const workspace = yield* overlay.resolveWorkspace(input.workspaceRoot);
@@ -4928,6 +5172,8 @@ const make = Effect.gen(function* () {
     getPretest,
     submitPretest,
     dismissPretest,
+    startCapstoneChallenge,
+    cancelCapstoneChallenge,
     preflight,
     compileCourse,
     recordWager,

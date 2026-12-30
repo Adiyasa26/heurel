@@ -18,6 +18,7 @@ import {
   LearnMistakeEntry,
   type LearnNoteRecord,
   LearnPatchRecord,
+  LearnCapstoneChallenge,
   LearnPretestState,
   LearnQuizAttempt,
   LearnSavedRoute,
@@ -92,6 +93,7 @@ export const LearnProgressFile = Schema.Struct({
   introSeenAt: Schema.optional(IsoDateTime),
   /** Persisted optional pretest ("Check what I know") status for this course. */
   pretest: Schema.optional(LearnPretestState),
+  capstoneChallenge: Schema.optional(LearnCapstoneChallenge),
 });
 export type LearnProgress = typeof LearnProgressFile.Type;
 

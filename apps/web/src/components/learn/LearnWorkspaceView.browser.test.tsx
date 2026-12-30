@@ -181,6 +181,8 @@ vi.mock(import("../../rpc/learn"), async (original) => {
       canGetPretest: true,
       canSubmitPretest: true,
       canDismissPretest: true,
+      canStartCapstoneChallenge: true,
+      canCancelCapstoneChallenge: true,
       canChooseResults: true,
       canReviewPracticeSnapshot: true,
     }),
@@ -606,6 +608,7 @@ function createClient(tree: LearnTreeSnapshot, node: LearnNodeDocument = NODE) {
         },
       }),
     ),
+    startCapstoneChallenge: vi.fn(async () => ok(tree)),
     updateRoutes: vi.fn(async () => ok(tree)),
     reviewPracticeSnapshot: vi.fn(async () => ok({ hint: "Check your frame width." })),
   } as unknown as LearnStudioRpcClient & {
@@ -629,6 +632,7 @@ function createClient(tree: LearnTreeSnapshot, node: LearnNodeDocument = NODE) {
     readonly getPretest: ReturnType<typeof vi.fn>;
     readonly submitPretest: ReturnType<typeof vi.fn>;
     readonly dismissPretest: ReturnType<typeof vi.fn>;
+    readonly startCapstoneChallenge: ReturnType<typeof vi.fn>;
     readonly updateRoutes: ReturnType<typeof vi.fn>;
   };
 }
@@ -6577,6 +6581,137 @@ describe("LearnWorkspaceView Hands-On session", () => {
       await expect.element(page.getByTestId("learn-pretest-banner")).not.toBeInTheDocument();
       await userEvent.click(page.getByTestId("learn-details-project-toggle"));
       await expect.element(page.getByTestId("learn-details-open-pretest")).not.toBeInTheDocument();
+    }
+  });
+
+  it("offers the final project, then its open checks, and never shows a skipped lesson as mastered", async () => {
+    await using _viewport = await widenViewport();
+    const base = makeRouteTree();
+    const course: LearnTreeSnapshot = {
+      ...base,
+      courseId: "final-project",
+      recommendedGoal: "final",
+      clusters: [{ id: "craft", title: "Craft", color: "blue" }],
+      nodes: [
+        ...base.nodes,
+        {
+          ...base.nodes[2]!,
+          slug: "final",
+          title: "Sci-fi Crate",
+          role: "capstone" as const,
+          kind: "hands-on" as const,
+          prerequisites: ["boolean"],
+        },
+      ].map((node) => ({ ...node, cluster: "craft" })),
+    };
+    const fresh = {
+      ...course,
+      challengeableCapstoneSlug: "final",
+      courseCompletion: { status: "in-progress" as const, missingCheckSlugs: [] },
+    };
+    const client = createClient(fresh, {
+      ...NODE,
+      slug: "final",
+      title: "Sci-fi Crate",
+      role: "capstone",
+      hasCheck: true,
+    });
+    client.startCapstoneChallenge.mockResolvedValue({
+      ok: true,
+      data: {
+        ...fresh,
+        challengeableCapstoneSlug: undefined,
+        capstoneChallenge: { capstoneSlug: "final", startedAt: "2026-12-30T00:00:00.000Z" },
+        nodes: fresh.nodes.map((node) =>
+          node.slug === "final" ? { ...node, status: "active" as const } : node,
+        ),
+      },
+    });
+    rpc.client = client;
+    {
+      await using _screen = await render(
+        <Workspace workspaceRoot="/workspace/final-project" followSelection />,
+        {
+          router: "/learn",
+        },
+      );
+      await expect.element(page.getByTestId("learn-final-project-card")).toBeVisible();
+      await userEvent.click(page.getByRole("button", { name: "Not now" }));
+      await expect.element(page.getByTestId("learn-final-project-card")).not.toBeInTheDocument();
+      await userEvent.click(page.getByRole("button", { name: "Try the final project" }));
+      expect(client.startCapstoneChallenge).toHaveBeenCalledWith(
+        expect.objectContaining({ capstoneSlug: "final" }),
+      );
+      await expect.poll(() => useLearnStudioStore.getState().lessonOpen).toBe(true);
+      await expect
+        .poll(() => client.readNode)
+        .toHaveBeenLastCalledWith(expect.objectContaining({ nodeSlug: "final" }));
+      await expect.element(page.getByTestId("learn-final-project-card")).not.toBeInTheDocument();
+    }
+    useLearnStudioStore.getState().setLessonOpen(false);
+
+    const passed = (missingCheckSlugs: ReadonlyArray<string>): LearnTreeSnapshot => ({
+      ...course,
+      nodes: course.nodes.map((node) => ({
+        ...node,
+        status: node.slug === "final" || node.slug === "basics" ? "owned" : "active",
+      })),
+      capstoneChallenge: {
+        capstoneSlug: "final",
+        startedAt: "2026-12-30T00:00:00.000Z",
+        completedAt: "2026-12-30T01:00:00.000Z",
+      },
+      courseCompletion: {
+        status:
+          missingCheckSlugs.length > 0
+            ? "capstone-passed-needs-remaining"
+            : "completed-via-capstone",
+        missingCheckSlugs,
+      },
+    });
+    const token = (name: string) => page.getByRole("button", { name, exact: true });
+    const remaining = passed(["boolean"]);
+    rpc.client = createClient(
+      {
+        ...remaining,
+        nodes: remaining.nodes.map((node) =>
+          node.slug === "boolean" ? { ...node, needsWindowCheck: true } : node,
+        ),
+      },
+      NODE,
+    );
+    {
+      await using _screen = await render(<Workspace workspaceRoot="/workspace/final-checks" />, {
+        router: "/learn",
+      });
+      await expect
+        .element(
+          page.getByRole("heading", { name: "Final project passed! Finish 1 remaining check" }),
+        )
+        .toBeVisible();
+      await expect
+        .element(page.getByText("Checking this needs the Heurel desktop app."))
+        .toBeVisible();
+      await expect.element(token("Bevel & Weighted Normals, Skipped")).toBeVisible();
+      await expect.element(token("Clean Boolean Cutouts, Active · not started")).toBeVisible();
+      await userEvent.click(
+        page.getByRole("button", { name: "Open the check of Clean Boolean Cutouts" }),
+      );
+      await expect
+        .element(page.getByTestId("learn-final-project-remaining"))
+        .not.toBeInTheDocument();
+    }
+
+    useLearnStudioStore.getState().setLessonOpen(false);
+    rpc.client = createClient(passed([]), NODE);
+    {
+      await using _screen = await render(<Workspace workspaceRoot="/workspace/final-done" />, {
+        router: "/learn",
+      });
+      await expect.element(page.getByText("2 mastered · 2 skipped (open anytime)")).toBeVisible();
+      await expect.element(token("Bevel & Weighted Normals, Skipped")).toBeVisible();
+      await userEvent.click(page.getByRole("button", { name: "Graph", exact: true }));
+      await expect.element(token("Clean Boolean Cutouts, Skipped")).toBeVisible();
     }
   });
 });

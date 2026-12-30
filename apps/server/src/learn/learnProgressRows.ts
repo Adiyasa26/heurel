@@ -209,6 +209,7 @@ const StateData = Schema.Struct({
   lastActiveAt: LearnProgressFile.fields.lastActiveAt,
   introSeenAt: LearnProgressFile.fields.introSeenAt,
   pretest: LearnProgressFile.fields.pretest,
+  capstoneChallenge: LearnProgressFile.fields.capstoneChallenge,
   activeRoute: Schema.optional(LearnActiveRoute),
 });
 
@@ -311,6 +312,7 @@ export const createTables = (
 const buildLessonLookup = (lessons: ReadonlyArray<LearnLesson>) => {
   const slugById = new Map<string, string>();
   const idBySlug = new Map<string, string>();
+  const removedIds = new Set(lessons.flatMap((lesson) => (lesson.removed ? [lesson.id] : [])));
   for (const lesson of lessons.toSorted((a, b) => Number(a.removed) - Number(b.removed))) {
     if (idBySlug.has(lesson.slug)) continue;
     idBySlug.set(lesson.slug, lesson.id);
@@ -318,6 +320,8 @@ const buildLessonLookup = (lessons: ReadonlyArray<LearnLesson>) => {
   }
   return {
     slugOf: (id: string) => slugById.get(id),
+    isRemoved: (id: string) => removedIds.has(id),
+    lastSlugOf: (id: string) => lessons.find((lesson) => lesson.id === id)?.slug,
     idOf: (slug: string) => {
       const id = idBySlug.get(slug);
       if (id === undefined) throw new Error("Progress names a lesson that the map does not have.");
@@ -556,8 +560,37 @@ const encodePretest = (
   };
 };
 
+/** An unfinished challenge needs its final project on the map; a finished course stays finished. */
+const decodeCapstoneChallenge = (lookup: LessonLookup, raw: unknown): JsonObject | undefined => {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const { capstoneLessonId, ...rest } = raw as JsonObject;
+  if (typeof capstoneLessonId !== "string") return undefined;
+  if (rest.finishedAt === undefined && lookup.isRemoved(capstoneLessonId)) return undefined;
+  // Another lesson may have taken the slug since; that must not reopen a finished course.
+  const capstoneSlug =
+    rest.finishedAt === undefined
+      ? lookup.slugOf(capstoneLessonId)
+      : lookup.lastSlugOf(capstoneLessonId);
+  return capstoneSlug === undefined ? undefined : { ...rest, capstoneSlug };
+};
+
+/** Keeps the challenge while its final project is not on the map. */
+const encodeCapstoneChallenge = (
+  lookup: LessonLookup,
+  challenge: LearnProgress["capstoneChallenge"],
+  stored: unknown,
+): unknown => {
+  if (challenge === undefined) {
+    return decodeCapstoneChallenge(lookup, stored) === undefined ? stored : undefined;
+  }
+  // A finished challenge never changes, and its slug may name another lesson by now.
+  if ((stored as JsonObject | undefined)?.finishedAt !== undefined) return stored;
+  const { capstoneSlug, ...rest } = challenge;
+  return { ...rest, capstoneLessonId: lookup.idOf(capstoneSlug) };
+};
+
 const decodeStateRow = (lookup: LessonLookup, stored: JsonObject): JsonObject => {
-  const { activeRoute, lastSessionHandoff, pretest, ...rest } = renameField(
+  const { activeRoute, lastSessionHandoff, pretest, capstoneChallenge, ...rest } = renameField(
     stored,
     "activeLessonId",
     "activeNodeSlug",
@@ -571,10 +604,12 @@ const decodeStateRow = (lookup: LessonLookup, stored: JsonObject): JsonObject =>
   );
   const route = renameField((activeRoute ?? {}) as JsonObject, "goalId", "goalSlug", lookup.slugOf);
   const decodedPretest = decodePretest(lookup, pretest);
+  const challenge = decodeCapstoneChallenge(lookup, capstoneChallenge);
   return {
     ...rest,
     ...(handoff.nodeSlug === undefined ? {} : { lastSessionHandoff: handoff }),
     ...(decodedPretest === undefined ? {} : { pretest: decodedPretest }),
+    ...(challenge === undefined ? {} : { capstoneChallenge: challenge }),
     ...(route.goalSlug === undefined && route.routeId === undefined ? {} : { activeRoute: route }),
   };
 };
@@ -877,12 +912,18 @@ const encodeStateRow = (
     "activeRoute",
     (route) => renameField(route, "goalSlug", "goalId", lookup.idOf),
   );
+  const capstoneChallenge = encodeCapstoneChallenge(
+    lookup,
+    progress.capstoneChallenge,
+    stored.capstoneChallenge,
+  );
   const shown = decodeStateRow(lookup, stored);
   const keepHidden = (field: string, shownAs = field) =>
     encoded[field] ?? (shown[shownAs] === undefined ? stored[field] : undefined);
   return {
     ...encoded,
     ...(encodedPretest === undefined ? {} : { pretest: encodedPretest }),
+    ...(capstoneChallenge === undefined ? {} : { capstoneChallenge }),
     activeLessonId: keepHidden("activeLessonId", "activeNodeSlug"),
     lastSessionHandoff: keepHidden("lastSessionHandoff"),
     activeRoute: keepHidden("activeRoute"),
@@ -1177,6 +1218,7 @@ const collectReferencedSlugs = ({ progress, routes }: LearnProgressRecords) => [
   ...Object.values(progress.nodes).flatMap((node) => node.twinRep?.nodeSlug ?? []),
   ...[progress.activeNodeSlug, progress.lastSessionHandoff?.nodeSlug].flatMap((slug) => slug ?? []),
   ...(progress.pretest?.testedOutSlugs ?? []),
+  ...(progress.capstoneChallenge === undefined ? [] : [progress.capstoneChallenge.capstoneSlug]),
   ...[progress.mistakes, progress.evidence, progress.disputes].flatMap((entries) =>
     (entries ?? []).map((entry) => entry.nodeSlug),
   ),

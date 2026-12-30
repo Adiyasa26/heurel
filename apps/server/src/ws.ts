@@ -3852,6 +3852,10 @@ const layerWsRpc = (
             learn.submitPretest(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnDismissPretest]: (input) =>
             learn.dismissPretest(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnStartCapstoneChallenge]: (input) =>
+            learn.startCapstoneChallenge(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnCancelCapstoneChallenge]: (input) =>
+            learn.cancelCapstoneChallenge(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnPreflight]: (input) =>
             learn.preflight(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnCompileCourse]: (input) =>

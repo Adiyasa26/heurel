@@ -1,3 +1,5 @@
+import * as Schema from "effect/Schema";
+
 import { LearnSources } from "./LearnSourceLink";
 import { type CourseMaterials, useLearnCourseMaterials } from "./useLearnCourseMaterials";
 import { LearnMaterialDialogs } from "./LearnCourseMaterials";
@@ -54,6 +56,7 @@ import {
   resolveLearnNodeKind,
   resolveLearnNodeRole,
   unmetLearnPrerequisites,
+  skippedLearnSlugs,
 } from "@heurel/shared/learnTree";
 import { buildLearnContextRecord } from "@heurel/shared/learnContext";
 import { useNavigate } from "@tanstack/react-router";
@@ -103,6 +106,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { Toggle } from "~/components/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import { isElectron } from "~/env";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 
 import { usePreviewPanelInlineSize } from "~/hooks/usePreviewPanelInlineSize";
@@ -176,6 +180,7 @@ import {
 } from "./learnQuickHelpStore";
 import { matchLearnShortcut, useLearnShortcutOverrides } from "./learnShortcuts";
 import { LearnEnrichCourse, useLearnEnrichRun } from "./LearnEnrichCourse";
+import { LearnFinalProjectBanner } from "./LearnFinalProjectBanner";
 import { LearnSkillTreeCanvas } from "./LearnSkillTreeCanvas";
 import {
   diffLearnUnlocks,
@@ -490,6 +495,13 @@ export function LearnWorkspaceView({
   const [suppressedPlannedKey, setSuppressedPlannedKey] = useState<string | null>(null);
   const [pretestOpen, setPretestOpen] = useState(false);
   const [dismissingPretestKey, setDismissingPretestKey] = useState<string | null>(null);
+  const [finalProjectBusyKey, setFinalProjectBusyKey] = useState<string | null>(null);
+  const finalProjectBusy = finalProjectBusyKey === (tree?.resultsKey ?? "");
+  const [finalProjectNotNow, setFinalProjectNotNow] = useLocalStorage(
+    `learn.final-project.${tree?.courseUid ?? tree?.courseId ?? ""}.not-now`,
+    false,
+    Schema.Boolean,
+  );
   const dismissingPretest = dismissingPretestKey === (tree?.resultsKey ?? "");
   const [prevFolderLocationKey, setPrevFolderLocationKey] = useState(folderLocationKey);
   const [prevLoadedCourseId, setPrevLoadedCourseId] = useState<string | null>(
@@ -515,6 +527,7 @@ export function LearnWorkspaceView({
     setConnectingCourse(false);
     setPretestOpen(false);
     setDismissingPretestKey(null);
+    setFinalProjectBusyKey(null);
   } else if (prevLoadedCourseId === null && loadedCourseKey !== null) {
     setPrevLoadedCourseId(loadedCourseKey);
   }
@@ -539,6 +552,12 @@ export function LearnWorkspaceView({
     tree === null
       ? []
       : learnFollowedRouteSlugs(followedSavedRoute ? tree : { nodes: tree.nodes }, routeGoalSlug);
+  // A route the learner chose goes on after an early final project; the recommended one ends with it.
+  const routeChosen =
+    followedSavedRoute !== null ||
+    (tree !== null &&
+      routeGoalSlug !== null &&
+      routeGoalSlug !== resolveLearnRecommendedGoal(tree.nodes, tree.recommendedGoal));
   const [loadingTree, setLoadingTree] = useState(false);
   const [nodeDocs, setNodeDocs] = useState<Readonly<Record<string, LearnNodeDocument>>>({});
   const [error, setError] = useState<string | null>(null);
@@ -627,7 +646,7 @@ export function LearnWorkspaceView({
           tree &&
           mapSteps.length &&
           (!initialSlug || !mapSteps.includes(initialSlug))
-        ? (learnContinueSlug(tree, { routeSlugs: mapSteps }) ?? mapSteps[0]!)
+        ? (learnContinueSlug({ nodes: tree.nodes }, { routeSlugs: mapSteps }) ?? mapSteps[0]!)
         : initialSlug;
   const selected = tree?.nodes.find((node) => node.slug === activeSlug) ?? null;
   const selectedSlug = selected?.slug ?? null;
@@ -741,7 +760,8 @@ export function LearnWorkspaceView({
   /** `unlockFrom` names the node whose check just ran, so what it opened can be shown. */
   const applyTree = (next: LearnTreeSnapshot, unlockFrom?: string) => {
     if (unlockFrom !== undefined && tree !== null && tree.courseId === next.courseId) {
-      const slugs = diffLearnUnlocks(tree.nodes, next.nodes);
+      const skipped = skippedLearnSlugs(next);
+      const slugs = diffLearnUnlocks(tree.nodes, next.nodes).filter((slug) => !skipped.has(slug));
       if (slugs.length > 0) {
         setLastUnlock({ courseId: next.courseId, fromSlug: unlockFrom, slugs, shownOnMap: false });
       }
@@ -1169,7 +1189,49 @@ export function LearnWorkspaceView({
     !tree.resultsIssue &&
     permissions.canGetPretest &&
     permissions.canSubmitPretest;
-  const showPretestBanner = canOpenPretest && tree.pretest === undefined && !hasPassedAnyLesson;
+  const showFinalProjectCard =
+    tree?.challengeableCapstoneSlug !== undefined &&
+    permissions.canStartCapstoneChallenge &&
+    !finalProjectNotNow;
+  // One offer at a time: the pretest waits until the final project's card is a strip.
+  const showPretestBanner =
+    canOpenPretest &&
+    tree.pretest === undefined &&
+    !hasPassedAnyLesson &&
+    !showFinalProjectCard &&
+    tree.capstoneChallenge === undefined;
+
+  const changeFinalProject = async (
+    call: (input: {
+      readonly workspaceRoot: string;
+      readonly courseId: string;
+      readonly resultsKey: LearnTreeSnapshot["resultsKey"];
+    }) => ReturnType<typeof client.cancelCapstoneChallenge>,
+  ) => {
+    if (!workspaceRoot || !tree || finalProjectBusy) return false;
+    const busyKey = tree.resultsKey ?? "";
+    setFinalProjectBusyKey(busyKey);
+    const result = await call({
+      workspaceRoot,
+      courseId: tree.courseId,
+      resultsKey: tree.resultsKey,
+    });
+    setFinalProjectBusyKey((current) => (current === busyKey ? null : current));
+    if (!isCurrentCourse()) return false;
+    if (!result.ok) {
+      setError(result.message);
+      return false;
+    }
+    setError(null);
+    applyTree(result.data);
+    return true;
+  };
+  const startFinalProject = async (capstoneSlug: string) => {
+    const started = await changeFinalProject((input) =>
+      client.startCapstoneChallenge({ ...input, capstoneSlug }),
+    );
+    if (started) openLesson(capstoneSlug);
+  };
 
   const canStartTwinRep = permissions.canStartTwinRep && isLearnTwinRepReady(nodeDoc);
   const startTwinRep = async () => {
@@ -1494,7 +1556,7 @@ export function LearnWorkspaceView({
     const studio = useLearnStudioStore.getState();
     studio.setActiveRouteGoalSlug(slug);
     studio.setLessonOpen(false);
-    selectNode(learnContinueSlug(tree, { routeGoal: slug }) ?? slug, "map");
+    selectNode(learnContinueSlug({ nodes: tree.nodes }, { routeGoal: slug }) ?? slug, "map");
     rememberRouteGoal(slug);
   };
 
@@ -1510,7 +1572,9 @@ export function LearnWorkspaceView({
         useLearnStudioStore.getState().setActiveRouteGoalSlug(recommendedGoal);
       }
       if (!activeSlug || !mapSteps.includes(activeSlug)) {
-        selectNode(learnContinueSlug(tree, { routeSlugs: mapSteps }) ?? mapSteps[0]!);
+        selectNode(
+          learnContinueSlug({ nodes: tree.nodes }, { routeSlugs: mapSteps }) ?? mapSteps[0]!,
+        );
       }
     }
   };
@@ -2176,7 +2240,7 @@ export function LearnWorkspaceView({
       : undefined;
   const lessonNextSlug =
     tree && lessonShown && selected
-      ? learnContinueSlug(tree, {
+      ? learnContinueSlug(routeChosen && routeSlugs.length > 0 ? { nodes: tree.nodes } : tree, {
           routeSlugs,
           from: selected.slug,
           // The practice and Reread cards already offer these.
@@ -2531,6 +2595,19 @@ export function LearnWorkspaceView({
             <div role="alert" className="shrink-0 px-5 py-1.5 text-xs text-destructive">
               {error}
             </div>
+          ) : null}
+          {!lessonShown && tree && !tree.resultsIssue ? (
+            <LearnFinalProjectBanner
+              tree={tree}
+              canStart={permissions.canStartCapstoneChallenge}
+              canCancel={permissions.canCancelCapstoneChallenge}
+              busy={finalProjectBusy}
+              notNow={finalProjectNotNow}
+              onNotNow={() => setFinalProjectNotNow(true)}
+              onStart={(slug) => void startFinalProject(slug)}
+              onCancel={() => void changeFinalProject(client.cancelCapstoneChallenge)}
+              onOpenLesson={openLesson}
+            />
           ) : null}
           {!lessonShown && showPretestBanner ? (
             <div
@@ -3064,6 +3141,7 @@ export function LearnWorkspaceView({
                   onOpenNode={openLesson}
                   routeGoalSlug={routeGoalSlug}
                   routeSlugs={mapMode === "path" ? mapSteps : []}
+                  routeChosen={routeChosen}
                   onRouteGoalChange={changeRouteGoal}
                   arrival={mapArrival}
                   onOpenDetails={openDetails}
@@ -3253,6 +3331,7 @@ export function LearnWorkspaceView({
                 }}
                 previewingRecommendation={mapMode === "path" && recommendedGoal !== null}
                 routeSlugs={mapMode === "path" ? mapSteps : followedRouteSlugs}
+                routeChosen={routeChosen}
                 courseWriting={courseWriting}
                 announceWriting={false}
                 onShowDueReviews={() => {

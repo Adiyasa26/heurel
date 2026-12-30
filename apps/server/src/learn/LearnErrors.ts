@@ -170,6 +170,8 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
       "unlock-check-failed",
       "pretest-unavailable",
       "pretest-changed",
+      "capstone-challenge-unavailable",
+      "capstone-challenge-finished",
     ]),
     nodeSlug: Schema.optional(Schema.String),
     cause: Schema.optional(Schema.Defect()),
@@ -263,6 +265,10 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
         return "This course does not have enough eligible concept questions for a pretest.";
       case "pretest-changed":
         return "The pretest changed. Close and reopen it to answer the current questions.";
+      case "capstone-challenge-unavailable":
+        return "This lesson is not a final project that you can start early.";
+      case "capstone-challenge-finished":
+        return "You already passed the final project, so it stays open.";
     }
   }
 }

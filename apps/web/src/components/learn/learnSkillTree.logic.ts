@@ -382,6 +382,7 @@ export interface LearnSkillTreeGeometryOptions {
   readonly pinnedSlugs?: ReadonlySet<string> | undefined;
   readonly routeGoalSlug?: string | null | undefined;
   readonly recommendedGoal?: string | null | undefined;
+  readonly courseCompletion?: LearnTreeSnapshot["courseCompletion"];
   /** A followed saved route's steps, in the learner's order; it wins over `routeGoalSlug`. */
   readonly routeSlugs?: ReadonlyArray<string> | undefined;
 }
@@ -2222,7 +2223,11 @@ export function layoutLearnSkillTree(
   }
   // The same Continue as the reader's pager: never a planned step, and nothing past a finished route.
   const upNextSlug = learnContinueSlug(
-    { nodes, recommendedGoal: options?.recommendedGoal },
+    {
+      nodes,
+      recommendedGoal: options?.recommendedGoal,
+      courseCompletion: options?.courseCompletion,
+    },
     inRouteMode ? { routeSlugs } : {},
   );
   const placedBySlug = new Map<string, LearnSkillTreeLayoutNode>();
