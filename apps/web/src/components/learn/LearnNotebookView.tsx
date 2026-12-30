@@ -210,7 +210,7 @@ export function LearnNotebookView({
           <h2 className="me-auto text-2xl font-semibold tracking-tight">
             <T>Notebook</T>
           </h2>
-          {items.length > 0 && chosen === null && notebook.createDraft !== undefined ? (
+          {items.length > 0 && !adding && chosen === null && notebook.createDraft !== undefined ? (
             <Button
               type="button"
               size="sm"
@@ -452,7 +452,11 @@ function NewCourseBar({
     if (ref.current === null) return;
     setBusy(false);
     if (result.ok) onOpenDraft(result.data.id);
-    else setProblem(result.message);
+    else {
+      setProblem(result.message);
+      // The button that began this was disabled meanwhile, which drops the focus.
+      if (document.activeElement === document.body) ref.current.focus();
+    }
   };
   return (
     <div
@@ -790,9 +794,10 @@ function NotebookNote({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   // What took the place of the button that opened it, and gives the focus back to it.
   const [returnedFrom, setReturnedFrom] = useState<"edit" | "delete" | null>(null);
+  if (choice !== null && confirmingDelete) setConfirmingDelete(false);
   const ref = useRef<HTMLElement>(null);
   const stopEditing = () => {
-    setReturnedFrom("edit");
+    if (choice === null) setReturnedFrom("edit");
     setEditing(false);
   };
   const remove = async () => {
