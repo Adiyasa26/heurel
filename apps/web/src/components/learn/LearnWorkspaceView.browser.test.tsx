@@ -167,6 +167,7 @@ vi.mock(import("../../rpc/learn"), async (original) => {
       canSetDepth: true,
       canMarkRead: true,
       canUpdateRoutes: rpc.canUpdateRoutes,
+      canUseNotes: true,
       canRecordReview: true,
       canRecordMistake: true,
       canResolveMistake: true,

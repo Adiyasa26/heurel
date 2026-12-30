@@ -87,6 +87,7 @@ import * as LearnLibraryService from "./learn/LearnLibraryService.ts";
 import * as LearnRegistryRepository from "./learn/LearnRegistryRepository.ts";
 import * as LearnMapIds from "./learn/LearnMapIds.ts";
 import * as LearnMaterialService from "./learn/LearnMaterialService.ts";
+import * as LearnNoteService from "./learn/LearnNoteService.ts";
 import * as LearnProfileService from "./learn/LearnProfileService.ts";
 import * as LearnSourceReader from "./learn/LearnSourceReader.ts";
 import * as LearnService from "./learn/LearnService.ts";
@@ -1150,6 +1151,8 @@ const layerMakeRoutes = Layer.mergeAll(
       LearnConnectedCourses.layer,
       LearnHistoryReactor.layer,
       LearnSourceReader.layer,
+      // Its write lock has to cover every connected client too.
+      LearnNoteService.layer,
     ).pipe(
       Layer.provideMerge(LearnChapterWriter.layer),
       Layer.provideMerge(LearnGitHistory.layer),

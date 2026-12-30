@@ -243,6 +243,7 @@ export const make = Effect.gen(function* () {
       learnPageRefresh: true,
       learnPracticeTab: true,
       learnPracticeSnapshot: true,
+      learnMarginNotes: true,
       webPageReader: true,
       fileAttachments: { maxUploadBytes: PROVIDER_SEND_TURN_MAX_FILE_BYTES },
       pullRequests: true,

@@ -1,0 +1,266 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { describe, expect, it } from "@effect/vitest";
+import { type LearnSelectionAnchor, LearnSlug } from "@heurel/contracts/learn";
+import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
+import * as TextGenerationOperations from "@heurel/provider-core/server/textGenerationOperations";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+
+import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import { toLearnRpcError } from "./LearnErrors.ts";
+import * as LearnNoteService from "./LearnNoteService.ts";
+import * as LearnProfileService from "./LearnProfileService.ts";
+import * as LearnService from "./LearnService.ts";
+
+const MODEL_SELECTION = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6-luna" };
+const PASSAGE = "Lead is the time before you need it.";
+const MATERIAL = `# Lead\n\nBuy early.\n\n${PASSAGE}\n\nCount backwards.\n`;
+const FAKE_KEY = `sk-ant-api03-${"a1B2c3D4e5".repeat(9)}`;
+const ANSWER = "It is the wait between the order and the delivery.";
+const OPEN = LearnSlug.make("lead");
+const LOCKED = LearnSlug.make("stock");
+
+const anchorFor = (text: string, material = MATERIAL): LearnSelectionAnchor => {
+  const start = material.indexOf(text);
+  const end = start + text.length;
+  return {
+    text,
+    start,
+    end,
+    prefix: material.slice(Math.max(0, start - 32), start),
+    suffix: material.slice(end, end + 32),
+  };
+};
+
+const setup = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-notes-course-" });
+  const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "heurel-notes-state-" });
+  const write = Effect.fnUntraced(function* (file: string, contents: string) {
+    const target = path.join(workspaceRoot, file);
+    yield* fs.makeDirectory(path.dirname(target), { recursive: true });
+    yield* fs.writeFileString(target, contents);
+  });
+  yield* write(
+    "course/tree.json",
+    JSON.stringify({
+      version: 1,
+      id: "stock-basics",
+      title: "Stock basics",
+      nodes: [
+        { slug: OPEN, title: "Lead", kind: "practice", cognitiveType: "procedure", hasCheck: true },
+        {
+          slug: LOCKED,
+          title: "Stock",
+          kind: "practice",
+          cognitiveType: "procedure",
+          hasCheck: true,
+          prerequisites: [OPEN],
+        },
+      ],
+    }),
+  );
+  yield* write(`course/nodes/${OPEN}/material.md`, MATERIAL);
+  yield* write(`course/nodes/${LOCKED}/material.md`, MATERIAL);
+
+  const asked: Array<TextGeneration.LearnMarginAnswerInput & { readonly files: number }> = [];
+  const answers = TextGenerationOperations.fromRunner("Test", (request) =>
+    TextGenerationOperations.decodeJsonReply(request, "Test", JSON.stringify({ answer: ANSWER })),
+  );
+  const layer = LearnNoteService.layer.pipe(
+    Layer.provideMerge(Layer.mergeAll(LearnService.layer, LearnProfileService.layer)),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        ServerConfig.layerTest(process.cwd(), stateDir),
+        ServerSettings.layerTest({ defaultModelSelection: MODEL_SELECTION }),
+        Layer.succeed(TextGeneration.TextGeneration, {
+          ...answers,
+          answerLearnMarginQuestion: (input) =>
+            Effect.gen(function* () {
+              const files = yield* fs.readDirectory(input.cwd).pipe(Effect.orDie);
+              asked.push({ ...input, files: files.length });
+              return yield* answers.answerLearnMarginQuestion(input);
+            }),
+        }),
+      ),
+    ),
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  );
+  /** Every text below a folder, so a test can say that something is nowhere in it. */
+  const textIn = Effect.fnUntraced(function* (folder: string) {
+    const files = yield* fs.readDirectory(folder, { recursive: true });
+    const texts = yield* Effect.forEach(files, (file) =>
+      fs.readFileString(path.join(folder, file)).pipe(Effect.orElseSucceed(() => "")),
+    );
+    return texts.join("\n");
+  });
+  return { asked, layer, stateDir, textIn, workspaceRoot, write };
+});
+
+const problemOf = <A, R>(effect: Effect.Effect<A, Parameters<typeof toLearnRpcError>[0], R>) =>
+  Effect.map(Effect.flip(effect), (error) => toLearnRpcError(error).requestProblem);
+
+describe("LearnNoteService", () => {
+  it.effect("keeps a private note out of the course folder, through moves and a crash", () =>
+    Effect.gen(function* () {
+      const { layer, stateDir, textIn, workspaceRoot, write } = yield* setup;
+      yield* Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const notes = yield* LearnNoteService.LearnNoteService;
+        const body = "I mix this up with safety stock";
+        const note = yield* notes.createNote({
+          workspaceRoot,
+          nodeSlug: OPEN,
+          anchor: anchorFor(PASSAGE),
+          body,
+          isPrivate: true,
+        });
+        expect(yield* textIn(workspaceRoot)).not.toContain(body);
+        expect(yield* textIn(stateDir)).toContain(body);
+
+        yield* notes.setNotePrivacy({ workspaceRoot, noteId: note.id, isPrivate: false });
+        const sharedFile = path.join(
+          workspaceRoot,
+          ".heurel-learn/overlay/stock-basics/margin-notes.json",
+        );
+        const shared = yield* fs.readFileString(sharedFile);
+        expect(shared).toContain(body);
+        expect(yield* textIn(stateDir)).not.toContain(body);
+
+        yield* notes.setNotePrivacy({ workspaceRoot, noteId: note.id, isPrivate: true });
+        expect(yield* textIn(workspaceRoot)).not.toContain(body);
+
+        // As after a crash between the two writes of the last move.
+        yield* write(".heurel-learn/overlay/stock-basics/margin-notes.json", shared);
+        const listed = yield* notes.listNotes({ workspaceRoot });
+        expect(listed.map(({ id, isPrivate }) => ({ id, isPrivate }))).toEqual([
+          { id: note.id, isPrivate: true },
+        ]);
+        expect(yield* textIn(workspaceRoot)).not.toContain(body);
+
+        yield* notes.deleteNote({ workspaceRoot, noteId: note.id });
+        expect(yield* notes.listNotes({ workspaceRoot })).toEqual([]);
+        expect(yield* textIn(stateDir)).not.toContain(body);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("refuses a secret in a shared card and a locked lesson before any model is asked", () =>
+    Effect.gen(function* () {
+      const { asked, layer, textIn, workspaceRoot } = yield* setup;
+      yield* Effect.gen(function* () {
+        const notes = yield* LearnNoteService.LearnNoteService;
+        const secret = {
+          workspaceRoot,
+          nodeSlug: OPEN,
+          anchor: anchorFor(PASSAGE),
+          question: `Why does ${FAKE_KEY} fail?`,
+          modelSelection: MODEL_SELECTION,
+        };
+        expect(yield* problemOf(notes.askMarginQuestion(secret))).toBe("likely-secret");
+        expect(
+          yield* problemOf(
+            notes.askMarginQuestion({ ...secret, nodeSlug: LOCKED, question: "Why?" }),
+          ),
+        ).toBe("node-locked");
+        expect(asked).toEqual([]);
+
+        const kept = yield* notes.createNote({
+          workspaceRoot,
+          nodeSlug: OPEN,
+          body: FAKE_KEY,
+          isPrivate: true,
+        });
+        expect(
+          yield* problemOf(
+            notes.setNotePrivacy({ workspaceRoot, noteId: kept.id, isPrivate: false }),
+          ),
+        ).toBe("likely-secret");
+        expect(yield* textIn(workspaceRoot)).not.toContain(FAKE_KEY);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "asks from an empty folder, keeps private text with one provider, and stops at five",
+    () =>
+      Effect.gen(function* () {
+        const { asked, layer, workspaceRoot } = yield* setup;
+        yield* Effect.gen(function* () {
+          const notes = yield* LearnNoteService.LearnNoteService;
+          const input = {
+            workspaceRoot,
+            nodeSlug: OPEN,
+            anchor: anchorFor(PASSAGE),
+            modelSelection: MODEL_SELECTION,
+          };
+          const shared = yield* notes.askMarginQuestion({ ...input, question: "What is lead?" });
+          expect(shared.turns.map(({ answer }) => answer)).toEqual([ANSWER]);
+          expect(asked[0]).toMatchObject({
+            passage: PASSAGE,
+            priorTurns: [],
+            allowCrossProviderFallback: true,
+            files: 0,
+          });
+          expect(asked[0]!.cwd).not.toContain(workspaceRoot);
+
+          let thread = yield* notes.askMarginQuestion({
+            ...input,
+            question: "First",
+            isPrivate: true,
+          });
+          for (const question of ["Second", "Third", "Fourth", "Fifth"]) {
+            // A follow-up cannot make the card public by leaving the flag out.
+            thread = yield* notes.askMarginQuestion({ ...input, question, noteId: thread.id });
+          }
+          expect(thread.isPrivate).toBe(true);
+          expect(asked.slice(1).every((call) => call.allowCrossProviderFallback === false)).toBe(
+            true,
+          );
+          expect(asked.at(-1)!.priorTurns).toHaveLength(4);
+          expect(
+            yield* problemOf(
+              notes.askMarginQuestion({ ...input, question: "Sixth", noteId: thread.id }),
+            ),
+          ).toBe("note-full");
+          expect(asked).toHaveLength(6);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("keeps a note whose text is gone, and attaches it to a new passage", () =>
+    Effect.gen(function* () {
+      const { layer, workspaceRoot, write } = yield* setup;
+      yield* Effect.gen(function* () {
+        const notes = yield* LearnNoteService.LearnNoteService;
+        const { id } = yield* notes.createNote({
+          workspaceRoot,
+          nodeSlug: OPEN,
+          anchor: anchorFor(PASSAGE),
+          body: "Ask the supplier",
+          isPrivate: false,
+        });
+        const changed = MATERIAL.replace(PASSAGE, "Lead time is how long a delivery takes.");
+        yield* write(`course/nodes/${OPEN}/material.md`, changed);
+        expect(yield* notes.listNotes({ workspaceRoot, nodeSlug: OPEN })).toMatchObject([
+          { id, orphaned: true, body: "Ask the supplier" },
+        ]);
+        yield* notes.reanchorNote({
+          workspaceRoot,
+          noteId: id,
+          anchor: anchorFor("how long a delivery takes", changed),
+        });
+        const [attached] = yield* notes.listNotes({ workspaceRoot, nodeSlug: OPEN });
+        expect(attached).toMatchObject({ id, anchor: { text: "how long a delivery takes" } });
+        expect(attached?.orphaned).toBeUndefined();
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});

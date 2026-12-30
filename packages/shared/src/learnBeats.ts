@@ -51,6 +51,9 @@ export type LearnBeatToken =
 export interface LearnBeat {
   readonly index: number;
   readonly sectionIndex: number;
+  /** Where the beat is in the lesson body it was parsed from, with its stage fence. */
+  readonly start: number;
+  readonly end: number;
   /** The beat's prose markdown, without its stage fence; `[[term]]` references stay in place. */
   readonly markdown: string;
   readonly tokens: ReadonlyArray<LearnBeatToken>;
@@ -292,14 +295,23 @@ export function tokenizeLearnBeatProse(markdown: string): ReadonlyArray<LearnBea
 
 /** Splits a beat lesson body at `+++` lines outside code fences and resolves each beat's stage. */
 export function parseLearnBeats(body: string): LearnBeatLesson {
-  const chunks: string[][] = [[]];
+  const chunks: Array<{ readonly lines: string[]; readonly start: number; end: number }> = [
+    { lines: [], start: 0, end: 0 },
+  ];
   let fence: string | undefined;
-  for (const line of body.replace(/\r\n?/g, "\n").split("\n")) {
+  for (const match of body.matchAll(/([^\r\n]*)(\r\n?|\n|$)/g)) {
+    const line = match[1]!;
+    const lineEnd = match.index + line.length;
+    // The empty match after a last line without a line break is no line of its own.
+    if (match[0] === "" && match.index > 0 && !/[\r\n]/.test(body[match.index - 1]!)) continue;
     if (fence === undefined && BEAT_SEPARATOR.test(line)) {
-      chunks.push([]);
+      const start = match.index + match[0].length;
+      chunks.push({ lines: [], start, end: start });
       continue;
     }
-    chunks.at(-1)?.push(line);
+    const chunk = chunks.at(-1)!;
+    chunk.lines.push(line);
+    chunk.end = lineEnd;
     if (fence !== undefined) {
       if (closesFence(line, fence)) fence = undefined;
     } else {
@@ -312,7 +324,7 @@ export function parseLearnBeats(body: string): LearnBeatLesson {
   let stage: LearnBeatStage | null = null;
   let declaredStages = 0;
   for (const chunk of chunks) {
-    const { prose, stage: fence } = splitBeatChunk(chunk);
+    const { prose, stage: fence } = splitBeatChunk(chunk.lines);
     if (fence !== undefined) {
       if (fence.kind !== undefined && fence.body.trim() !== "") {
         stage = {
@@ -347,6 +359,8 @@ export function parseLearnBeats(body: string): LearnBeatLesson {
     beats.push({
       index,
       sectionIndex: sections.length - 1,
+      start: chunk.start,
+      end: chunk.end,
       markdown: prose,
       tokens: tokenizeLearnBeatProse(prose),
       stage,

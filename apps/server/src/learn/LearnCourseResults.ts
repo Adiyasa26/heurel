@@ -177,6 +177,14 @@ export class LearnCourseResults extends Context.Service<
       course: { readonly courseUid: string; readonly courseId: string },
       original: { readonly courseUid: string; readonly workspaceRoot: string },
     ) => Effect.Effect<void, LearnError>;
+    /**
+     * The course's uid, made now for one that has none yet. Fails for a course whose results are in
+     * question, because its uid may be too.
+     */
+    readonly ensureCourseUid: (
+      found: LearnFoundCourse,
+      course: LearnCourseMap,
+    ) => Effect.Effect<string, LearnError>;
     /** The last safety copy before the course folder is deleted. */
     readonly keepBeforeDelete: (
       found: LearnFoundCourse,
@@ -1003,6 +1011,34 @@ const make = Effect.gen(function* () {
     Effect.mapError(toLearnError("save")),
   );
 
+  const ensureCourseUid: LearnCourseResults["Service"]["ensureCourseUid"] = Effect.fn(
+    "LearnCourseResults.ensureCourseUid",
+  )(
+    function* (before, course) {
+      // Another request can have made one while this one waited for the lock.
+      const found = yield* find(
+        before.workspace,
+        before.idSource === "authored" ? before.courseId : undefined,
+      );
+      const { issue } = yield* judge(found, course);
+      if (issue !== undefined) return yield* refuse(issue);
+      if (found.courseUid !== undefined) return found.courseUid;
+      yield* activated;
+      const courseUid = yield* newCourseUid(found);
+      const identity = learnIdentityOf(found.identity);
+      // Not version 3, which says that there is a progress file and makes a missing one an issue.
+      yield* overlay.writeIdentity(found.workspace, {
+        ...(identity?.version === 2 ? identity : {}),
+        version: 2,
+        courseId: found.courseId,
+        courseUid,
+      });
+      return courseUid;
+    },
+    (effect, found) => locks.withLock(found.file, effect),
+    Effect.mapError(toLearnError("save")),
+  );
+
   const keepBeforeDelete: LearnCourseResults["Service"]["keepBeforeDelete"] = Effect.fn(
     "LearnCourseResults.keepBeforeDelete",
   )(
@@ -1045,6 +1081,7 @@ const make = Effect.gen(function* () {
     list,
     choose,
     separate,
+    ensureCourseUid,
     keepBeforeDelete,
     currentRevision,
   });

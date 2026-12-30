@@ -1,3 +1,4 @@
+import { scopeThreadRef } from "@heurel/client-runtime/environment";
 import { LearnLockedPreview } from "./LearnLockedPreview";
 import { LearnUnlockCheck } from "./LearnPretestDialog";
 import { unmetLearnPrerequisiteChain } from "@heurel/shared/learnTree";
@@ -90,6 +91,7 @@ import {
   type LearnStudioPermissions,
   type LearnStudioRpcClient,
 } from "~/rpc/learn";
+import { useQuietThreadShell } from "~/state/entities";
 
 import { LearnChallengeBar } from "./LearnChallengeBar";
 import { LearnFileCheckControl } from "./LearnFileCheckControl";
@@ -142,6 +144,7 @@ import type { LearnActivityTarget } from "./LearnCourseGeneration";
 import { LearnStagedBuildBar } from "./LearnStagedBuildBar";
 import {
   buildAskTutorSelectionPrompt,
+  buildContinueMarginNotePrompt,
   buildRewriteSelectionPrompt,
   buildExplainCheckFailurePrompt,
   buildExplainNodePrompt,
@@ -149,7 +152,8 @@ import {
   LEARN_SNAP_PROMPTS,
 } from "./learnTutor.logic";
 import { useLearnProfilePrompt } from "./useLearnProfilePrompt";
-import { useLearnTutor } from "./useLearnTutor";
+import { useLearnNotes } from "./useLearnNotes";
+import { readTutorExplicitModelSelection, useLearnTutor } from "./useLearnTutor";
 import { useLearnVersionDriftDeltaPack } from "./useLearnVersionDriftDeltaPack";
 import { captureLearnWindowSnapForCheck } from "./learnWindowSnap";
 
@@ -1037,6 +1041,30 @@ export function LearnPaneView({
         nodeTitle: nodeDoc.title,
       }
     : null;
+  const activeTutorModelSelection = useQuietThreadShell(
+    environmentId !== null && tutor.activeTutorThreadId !== null
+      ? scopeThreadRef(environmentId, tutor.activeTutorThreadId)
+      : null,
+  )?.modelSelection;
+  const notes = useLearnNotes({
+    environmentId,
+    workspaceRoot,
+    node: nodeDoc,
+    modelSelection:
+      activeTutorModelSelection ??
+      (environmentId !== null && projectId !== null
+        ? readTutorExplicitModelSelection(environmentId, projectId)
+        : undefined),
+    modelLabel: undefined,
+    continueInTutor:
+      tutorEnabled && tutorNodeContext
+        ? (note) =>
+            askTutor({
+              prompt: buildContinueMarginNotePrompt({ ...tutorNodeContext, note }),
+              titleSeed: `Question: ${note.turns[0]!.question.slice(0, 80)}`,
+            })
+        : undefined,
+  });
   const mainCheck = nodeDoc && latestMainCheck(nodeDoc);
   const failedCheck =
     nodeDoc && !ungradedCheck(nodeDoc) && mainCheck?.passed === false ? mainCheck : null;
@@ -1670,10 +1698,12 @@ export function LearnPaneView({
                                           lesson={beatLesson}
                                           cwd={workspaceRoot}
                                           environmentId={environmentId}
+                                          notes={notes}
                                         />
                                       ) : (
                                         <LearnMaterialCanvas
                                           node={nodeDoc}
+                                          notes={notes}
                                           zoomLevel={zoomLevel}
                                           cwd={workspaceRoot}
                                           environmentId={environmentId}

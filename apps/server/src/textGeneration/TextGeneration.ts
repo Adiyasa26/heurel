@@ -29,6 +29,8 @@ export type {
   CommitMessageGenerationResult,
   LearnIntakeGenerationInput,
   LearnIntakeGenerationResult,
+  LearnMarginAnswerInput,
+  LearnMarginAnswerResult,
   LearnPracticeSnapshotReviewInput,
   LearnPracticeSnapshotReviewResult,
   LearnWarmupGenerationInput,
@@ -60,7 +62,8 @@ type TextGenerationOp =
   | "generateLearnIntake"
   | "generateLearnWarmup"
   | "generateLearnWizard"
-  | "reviewLearnPracticeSnapshot";
+  | "reviewLearnPracticeSnapshot"
+  | "answerLearnMarginQuestion";
 
 const resolveInstance = (
   registry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
@@ -95,6 +98,7 @@ export const make = Effect.gen(function* () {
       service: ProviderTextGeneration,
       modelSelection: ModelSelection,
     ) => Effect.Effect<A, TextGenerationError>,
+    allowCrossProviderFallback = true,
   ) {
     const textGenerator = yield* textGenerators.runner(selection.instanceId);
     const rejectedId = selection.instanceId;
@@ -173,7 +177,17 @@ export const make = Effect.gen(function* () {
           selectedModel?.supportsTextGeneration === false ||
           (selected.status === "error" &&
             (!selected.installed || selected.auth.status === "unauthenticated"))));
-    if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
+    const exhausted = exhaustedUsageWindow(selected, now, selection.model);
+    if (!allowCrossProviderFallback && (unusable || exhausted)) {
+      return yield* new TextGenerationError({
+        operation,
+        ...(unusable ? {} : { reason: "rate_limited" as const }),
+        detail: unusable
+          ? "The selected provider is not ready, and this text goes to no other one."
+          : "The selected model is currently rate-limited, and this text goes to no other one.",
+      });
+    }
+    if (unusable || exhausted) {
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(
           (cause) =>
@@ -320,6 +334,18 @@ export const make = Effect.gen(function* () {
           null,
           (service, modelSelection) =>
             service.reviewLearnPracticeSnapshot({ ...input, modelSelection }),
+        );
+      },
+    ),
+    answerLearnMarginQuestion: Effect.fn("TextGeneration.answerLearnMarginQuestion")(
+      function (input) {
+        return generate(
+          "answerLearnMarginQuestion",
+          input.modelSelection,
+          null,
+          (service, modelSelection) =>
+            service.answerLearnMarginQuestion({ ...input, modelSelection }),
+          input.allowCrossProviderFallback,
         );
       },
     ),

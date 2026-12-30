@@ -145,6 +145,7 @@ const makeTestLayer = (
     generateTranscriptionPostProcessing: () => unsupported("generateTranscriptionPostProcessing"),
     generateCommitMessage: () => unsupported("generateCommitMessage"),
     generatePrContent: () => unsupported("generatePrContent"),
+    answerLearnMarginQuestion: () => unsupported("answerLearnMarginQuestion"),
     generateBranchName: () => unsupported("generateBranchName"),
     generateThreadTitle: () => unsupported("generateThreadTitle"),
     generateReviewGuide: () => unsupported("generateReviewGuide"),

@@ -1,4 +1,4 @@
-import type { LearnSelectionAnchor } from "@heurel/contracts/learn";
+import type { LearnMarginQaNote, LearnSelectionAnchor } from "@heurel/contracts/learn";
 import type { ThreadId } from "@heurel/contracts/baseSchemas";
 import type { LearnBriefContextRecord } from "@heurel/contracts/composerContext";
 import type {
@@ -92,6 +92,32 @@ export function buildAskTutorSelectionPrompt(
     input.exercisePath
       ? "Guide my thinking on the exercise, but do not write the full solution unless I ask for it."
       : null,
+  );
+}
+
+/** Takes the questions beside a passage, and their answers, to the tutor chat. */
+export function buildContinueMarginNotePrompt(
+  input: LearnTutorNodeContext & { readonly note: LearnMarginQaNote },
+): string {
+  const { anchor, turns } = input.note;
+  return lines(
+    "I asked about this passage of a Heurel lesson:",
+    "",
+    quoteBlock(anchor.text),
+    "",
+    ...nodeContextLines(input),
+    anchor.headingPath ? `Section: ${anchor.headingPath}` : null,
+    "",
+    "These are my questions and the short answers I got:",
+    "",
+    ...turns.flatMap(({ answer, question }) => [
+      "Question:",
+      quoteBlock(question),
+      "Answer:",
+      quoteBlock(answer),
+      "",
+    ]),
+    "Let's continue from here. Read the node with `learn_read_node` first, correct an answer above if it is wrong, then ask me what I still want to know.",
   );
 }
 

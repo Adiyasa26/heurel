@@ -51,8 +51,12 @@ import {
   type LearnQuizResult,
 } from "./LearnQuizCanvas";
 import { LearnUnlockedChips } from "./LearnUnlockedChips";
+import type { LearnNotes } from "./useLearnNotes";
 import { LearnWidgetResultContext, type LearnWidgetResultHandler } from "./learnWidgetResult";
 import { type LearnHandsOnSessionView, LearnTwinRepPrompt } from "./notch/LearnHandsOnParts";
+
+/** The prose at its reading measure, with a column of cards beside it. */
+const NOTES_MARGIN_MIN_WIDTH = 928;
 
 export interface LearnLessonReaderProps extends LearnEvidenceActions {
   readonly lessonTools?: ReactNode;
@@ -79,6 +83,8 @@ export interface LearnLessonReaderProps extends LearnEvidenceActions {
     | ((anchor: LearnSelectionAnchor, instruction: string) => void)
     | undefined;
   readonly onAskTutor: ((anchor: LearnSelectionAnchor) => void) | undefined;
+  /** The learner's cards on this lesson, or null where it cannot have any. */
+  readonly notes?: LearnNotes | null;
   /** "Ask Tutor why" on a missed quiz question. */
   readonly onAskTutorAboutQuiz?: ((miss: LearnQuizMiss) => void) | undefined;
   /** The node's cluster, named in the article's eyebrow. */
@@ -165,6 +171,7 @@ export function LearnLessonReader({
   onDisputeEvidence,
   onAskTutor,
   onRewriteSelection,
+  notes = null,
   onAskTutorAboutQuiz,
   cluster,
   practice,
@@ -201,7 +208,10 @@ export function LearnLessonReader({
   const gt = useGT();
   const m = useMessages();
   const contentRef = useRef<HTMLDivElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
+  const [rail, setRail] = useState<HTMLElement | null>(null);
+  const [hasMargin, setHasMargin] = useState(false);
   const [reanchoringPatch, setReanchoringPatch] = useState<LearnPatchRecord | null>(null);
   // Re-anchoring belongs to one module's orphaned patch; stepping to another module drops it.
   const activeReanchoringPatch =
@@ -238,6 +248,20 @@ export function LearnLessonReader({
       cancelAnimationFrame(frame);
     };
   }, []);
+
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- side panes change the lesson's width without a render, and the cards need room beside the text
+  useEffect(() => {
+    const page = pageRef.current;
+    if (!page) return;
+    return observeResize(page, ([entry]) => {
+      if (entry) setHasMargin(entry.contentRect.width >= NOTES_MARGIN_MIN_WIDTH);
+    });
+  }, []);
+  const showsRail =
+    hasMargin &&
+    !beats &&
+    notes !== null &&
+    (notes.notes.length > 0 || notes.questions.some(({ noteId }) => noteId === undefined));
 
   const minutes = node === null ? 0 : learnReadingMinutes(node.zoomContent.material);
   const eyebrow =
@@ -305,391 +329,410 @@ export function LearnLessonReader({
                 : undefined
             }
           >
-            <div
-              data-slot="learn-page"
-              className={cn(
-                "mx-auto flex w-full flex-col gap-4 px-6 pt-5 pb-8",
-                // Prose keeps a ~68-character measure at its 16.5px body; figures break out to the full column.
-                beats ? "max-w-6xl" : "max-w-212 [--learn-measure:36rem]",
-              )}
-              style={
-                beats
-                  ? undefined
-                  : ({
-                      "--learn-quick-check-label": JSON.stringify(gt`Quick check`),
-                    } as CSSProperties)
-              }
-            >
-              {node?.status === "locked" ? (
-                <LearnLockedPreview
-                  node={node}
-                  unmetPrerequisites={unmetPrerequisites}
-                  onSelectNode={onSelectNode}
-                  onBackToMap={onBackToMap}
-                  unlockCheck={unlockCheck}
-                />
-              ) : node ? (
-                <>
-                  {beats ? null : (
-                    <header
-                      data-testid="learn-article-header"
-                      data-landmark={node.landmark === true || undefined}
-                      className="mx-auto flex w-full max-w-(--learn-measure) flex-col pt-6 pb-8"
-                    >
-                      {eyebrow.length > 0 ? (
-                        <p
-                          data-testid="learn-article-eyebrow"
-                          className="flex items-center gap-2 text-2xs font-semibold tracking-wider text-muted-foreground uppercase"
-                        >
-                          {cluster ? (
-                            <span
-                              aria-hidden="true"
-                              className={cn(
-                                "size-1.5 shrink-0 rounded-full",
-                                LEARN_CLUSTER_TONES[cluster.color].accent,
-                              )}
-                            />
-                          ) : null}
-                          {eyebrow.join(" · ")}
-                        </p>
-                      ) : null}
-                      <h1 className="learn-article-title mt-2.5 font-semibold text-balance text-foreground">
-                        {node.title}
-                      </h1>
-                      {lede ? (
-                        <LearnMarkdown
-                          inline
-                          text={lede}
-                          cwd={workspaceRoot}
-                          environmentId={environmentId ?? undefined}
-                          className="learn-article-lede mt-3 block leading-relaxed text-pretty text-muted-foreground"
-                        />
-                      ) : null}
-                    </header>
-                  )}
-                  {showRecheckBanner && node ? (
-                    <div
-                      role="region"
-                      aria-label={gt`Recheck updated lesson check`}
-                      data-testid="learn-check-changed-banner"
-                      className="mx-auto flex w-full max-w-(--learn-measure) flex-col gap-2.5 rounded-xl border border-warning/40 bg-warning/6 px-4 py-3 text-sm"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <LearnNodeStatus
-                            status={node.status === "owned" ? "owned" : "assisted"}
-                          />
-                          {node.checkChangedSincePass ? (
-                            <Badge
-                              size="control"
-                              variant="warning"
-                              data-testid="learn-header-check-changed"
-                            >
-                              <T>Changed since you passed</T>
-                            </Badge>
-                          ) : null}
-                        </div>
-                        {onRecheck ? (
-                          <Button
-                            type="button"
-                            size="xs"
-                            variant="outline"
-                            disabled={rechecking}
-                            data-testid="learn-recheck-button"
-                            onClick={onRecheck}
-                          >
-                            {rechecking ? (
-                              <Spinner size="xs" />
-                            ) : (
-                              <RefreshCwIcon aria-hidden="true" className="size-3.5" />
-                            )}
-                            <T>Recheck</T>
-                          </Button>
-                        ) : null}
-                      </div>
-                      {node.lastRecheckFailure ? (
-                        <div
-                          role="status"
-                          data-testid="learn-recheck-failure"
-                          className="flex flex-col gap-1.5 rounded-lg border border-destructive/30 bg-background/80 px-3 py-2 text-xs"
-                        >
-                          <p className="font-medium text-destructive">
-                            <T>Recheck did not pass yet. Your previous pass is still kept.</T>
-                          </p>
-                          {recheckCriteria.length > 0 ? (
-                            <ul className="flex flex-col gap-1">
-                              {recheckCriteria.map((criterion) => (
-                                <li
-                                  key={`${criterion.label}:${criterion.passed ? "p" : "f"}`}
-                                  className="flex items-start gap-1.5"
-                                >
-                                  {criterion.passed ? (
-                                    <CheckCircle2Icon
-                                      aria-label={gt`Passed`}
-                                      className="mt-0.5 size-3.5 shrink-0 text-success"
-                                    />
-                                  ) : (
-                                    <XCircleIcon
-                                      aria-label={gt`Failed`}
-                                      className="mt-0.5 size-3.5 shrink-0 text-destructive"
-                                    />
-                                  )}
-                                  <span className="min-w-0">
-                                    {criterion.label}
-                                    {criterion.detail ? `: ${criterion.detail}` : ""}
-                                  </span>
-                                </li>
-                              ))}
-                            </ul>
-                          ) : node.lastRecheckFailure.feedback?.trim() ? (
-                            <p className="text-muted-foreground">
-                              {node.lastRecheckFailure.feedback.trim()}
-                            </p>
-                          ) : node.lastRecheckFailure.output.trim().length > 0 ? (
-                            <p className="line-clamp-4 font-mono whitespace-pre-line text-muted-foreground">
-                              {node.lastRecheckFailure.output.trim()}
-                            </p>
-                          ) : null}
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : null}
-                  {needsRepair ? (
-                    <div
-                      role="note"
-                      data-testid="learn-needs-repair-banner"
-                      className="mx-auto flex w-full max-w-(--learn-measure) items-center gap-1.5 rounded-xl border border-warning/40 bg-warning/8 px-4 py-2.5 text-sm text-warning-foreground"
-                    >
-                      <TriangleAlertIcon aria-hidden="true" className="size-4 shrink-0" />
-                      <T>
-                        This lesson needs repair. You can read it, but parts may be wrong until the
-                        course is fixed.
-                      </T>
-                    </div>
-                  ) : null}
-                  {lessonTools}
-                  {wager ? (
-                    <LearnWagerCard
-                      key={wager.id}
-                      wager={wager}
-                      evidence={node.evidence}
-                      disputes={node.disputes}
-                      onRecordWager={onRecordWager}
-                      onDisputeEvidence={onDisputeEvidence}
-                    />
-                  ) : null}
-                  {beats && beatLesson !== null ? (
-                    <LearnBeatLesson
-                      // Every module starts at its first beat.
-                      key={`${node.courseId}:${node.slug}`}
-                      node={node}
-                      lesson={beatLesson}
-                      cwd={workspaceRoot}
-                      environmentId={environmentId}
-                    />
-                  ) : (
-                    <LearnMaterialCanvas
-                      node={node}
-                      defaultSheetOpen={defaultSheetOpen}
-                      cwd={workspaceRoot}
-                      environmentId={environmentId}
-                      canProposePatch={canProposePatch}
-                      reanchoringPatch={activeReanchoringPatch}
-                      submittingProposal={submittingProposal}
-                      onCancelReanchor={() => setReanchoringPatch(null)}
-                      onSelectNode={onSelectNode}
-                      onProposePatch={onProposePatch}
-                      onReanchorPatch={async (patchId, anchor) => {
-                        const done = await onReanchorPatch(patchId, anchor);
-                        if (done) setReanchoringPatch(null);
-                        return done;
-                      }}
-                      onAskTutor={onAskTutor}
-                      onRewriteSelection={onRewriteSelection}
-                      editorial
-                    />
-                  )}
-                  {!beats ? (
-                    <LearnVisualPrimitives
-                      specs={node.visualPrimitives ?? node.assessmentCapability?.visualPrimitives}
-                    />
-                  ) : null}
-                  {/* Everything after the material keeps to the prose measure; empty, it takes no gap. */}
-                  <div className="mx-auto flex w-full max-w-(--learn-measure) flex-col gap-4 empty:hidden">
-                    {kind === "article" && summary && cue ? (
-                      <p data-testid="learn-article-keep" className="text-sm text-muted-foreground">
-                        {gt`Keep this · ${{ cue }}`}
-                      </p>
-                    ) : null}
-                    {showMasteryRule &&
-                    node.hasCheck &&
-                    node.cognitiveType &&
-                    kind !== "hands-on" ? (
-                      <LearnMasteryRule
-                        cognitiveType={node.cognitiveType}
-                        status={node.status}
-                        lastCheckPassed={node.lastCheck?.passed === true}
-                        className="rounded-lg border border-border/70 bg-card/60 px-3 py-2"
-                      />
-                    ) : null}
-                    {kind !== "article" && node.hasCheck ? (
-                      <LearnAdaptivePractice
-                        node={node}
-                        courseTargetApp={handsOnCard?.courseTargetApp}
-                        environmentId={environmentId}
-                        workspaceRoot={workspaceRoot}
-                      />
-                    ) : null}
-                    {kind !== "article" && twinRep && node.twinRep?.assistedPassAt !== undefined ? (
-                      <LearnTwinRepPrompt node={node} session={twinRep} />
-                    ) : null}
-                    {kind === "hands-on" && handsOnCard ? (
-                      <LearnHandsOnCard
-                        key={`${node.courseId}:${node.slug}`}
-                        node={node}
-                        workspaceRoot={workspaceRoot}
-                        environmentId={environmentId}
-                        {...handsOnCard}
-                      />
-                    ) : null}
-                    {kind === "hands-on" && done ? (
-                      <LearnUnlockedChips nodes={unlocked} onOpenNode={onSelectNode} />
-                    ) : null}
-                    {/* A practice node earns its rule once there is a pass to measure against. */}
-                    {showMasteryRule &&
-                    node.hasCheck &&
-                    node.cognitiveType &&
-                    kind === "hands-on" &&
-                    (done || node.lastCheck?.passed === true) ? (
-                      <LearnMasteryRule
-                        cognitiveType={node.cognitiveType}
-                        status={node.status}
-                        lastCheckPassed={node.lastCheck?.passed === true}
-                        className="rounded-lg border border-border/70 bg-card/60 px-3 py-2"
-                      />
-                    ) : null}
-                    {kind !== "article" && node.quiz && node.quiz.questions.length > 0 ? (
-                      <LearnQuizCanvas
-                        key={`${node.courseId}:${node.slug}:${node.assessmentCapability?.assessmentRevision ?? ""}`}
-                        quiz={node.quiz}
-                        cwd={workspaceRoot}
-                        environmentId={environmentId}
-                        submitting={submittingQuiz}
-                        minPassThreshold={
-                          node.cognitiveType === "memory" || node.cognitiveType === "concept"
-                            ? LEARN_MASTERY_QUIZ_THRESHOLD
-                            : undefined
-                        }
-                        clusterTestOut={clusterTestOut}
-                        onSubmitQuizResult={onSubmitQuizResult}
-                        onAskTutor={onAskTutorAboutQuiz}
-                        autoFocus={kind === "quiz"}
-                        status={node.status}
-                        practiceRunAfter={practiceRunAfter}
-                        unlocked={unlocked}
-                        onOpenNode={onSelectNode}
-                        attempts={node.quizAttempts}
-                        openRequest={quizOpenRequest}
-                        onOpenRequestHandled={onQuizOpenRequestHandled}
-                        continueTo={
-                          next
-                            ? { title: next.title, onContinue: () => moveOn(next.slug) }
-                            : undefined
-                        }
-                      />
-                    ) : null}
-                    {practice || companion || next || onBackToMap ? (
-                      <nav
-                        aria-label={gt`Up next`}
-                        data-testid="learn-lesson-pager"
-                        className="mt-6 flex flex-col gap-3 border-t border-border/60 pt-6"
+            <div ref={pageRef} className="flex w-full justify-center">
+              <div
+                data-slot="learn-page"
+                className={cn(
+                  "flex w-full min-w-0 flex-col gap-4 px-6 pt-5 pb-8",
+                  // Prose keeps a ~68-character measure at its 16.5px body; figures break out to the full column.
+                  beats ? "max-w-6xl" : "max-w-212 [--learn-measure:36rem]",
+                )}
+                style={
+                  beats
+                    ? undefined
+                    : ({
+                        "--learn-quick-check-label": JSON.stringify(gt`Quick check`),
+                      } as CSSProperties)
+                }
+              >
+                {node?.status === "locked" ? (
+                  <LearnLockedPreview
+                    node={node}
+                    unmetPrerequisites={unmetPrerequisites}
+                    onSelectNode={onSelectNode}
+                    onBackToMap={onBackToMap}
+                    unlockCheck={unlockCheck}
+                  />
+                ) : node ? (
+                  <>
+                    {beats ? null : (
+                      <header
+                        data-testid="learn-article-header"
+                        data-landmark={node.landmark === true || undefined}
+                        className="mx-auto flex w-full max-w-(--learn-measure) flex-col pt-6 pb-8"
                       >
-                        {practice || companion || next ? (
-                          <div className="flex flex-col gap-2.5 sm:flex-row">
-                            {practice ? (
-                              <PagerLink
-                                primary={practice.leads}
-                                label={practice.leads ? gt`Your turn` : gt`Optional practice`}
-                                title={practice.title}
-                                onClick={() => moveOn(practice.slug)}
+                        {eyebrow.length > 0 ? (
+                          <p
+                            data-testid="learn-article-eyebrow"
+                            className="flex items-center gap-2 text-2xs font-semibold tracking-wider text-muted-foreground uppercase"
+                          >
+                            {cluster ? (
+                              <span
+                                aria-hidden="true"
+                                className={cn(
+                                  "size-1.5 shrink-0 rounded-full",
+                                  LEARN_CLUSTER_TONES[cluster.color].accent,
+                                )}
                               />
                             ) : null}
-                            {companion ? (
-                              <PagerLink
-                                label={gt({
-                                  context: "go back to the article a practice step drills",
-                                })`Reread`}
-                                title={companion.title}
-                                onClick={() => moveOn(companion.slug)}
-                              />
+                            {eyebrow.join(" · ")}
+                          </p>
+                        ) : null}
+                        <h1 className="learn-article-title mt-2.5 font-semibold text-balance text-foreground">
+                          {node.title}
+                        </h1>
+                        {lede ? (
+                          <LearnMarkdown
+                            inline
+                            text={lede}
+                            cwd={workspaceRoot}
+                            environmentId={environmentId ?? undefined}
+                            className="learn-article-lede mt-3 block leading-relaxed text-pretty text-muted-foreground"
+                          />
+                        ) : null}
+                      </header>
+                    )}
+                    {showRecheckBanner && node ? (
+                      <div
+                        role="region"
+                        aria-label={gt`Recheck updated lesson check`}
+                        data-testid="learn-check-changed-banner"
+                        className="mx-auto flex w-full max-w-(--learn-measure) flex-col gap-2.5 rounded-xl border border-warning/40 bg-warning/6 px-4 py-3 text-sm"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <LearnNodeStatus
+                              status={node.status === "owned" ? "owned" : "assisted"}
+                            />
+                            {node.checkChangedSincePass ? (
+                              <Badge
+                                size="control"
+                                variant="warning"
+                                data-testid="learn-header-check-changed"
+                              >
+                                <T>Changed since you passed</T>
+                              </Badge>
                             ) : null}
-                            {next ? (
-                              <PagerLink
-                                primary={kind === "article" ? !practice?.leads : done}
-                                label={
-                                  next.kind === "quiz"
-                                    ? gt({
-                                        context: "a short quiz on the learning route",
-                                      })`Check-in`
-                                    : next.kind === "hands-on"
-                                      ? gt`Your turn`
-                                      : routeActive
-                                        ? gt`Continue route`
-                                        : gt`Up next`
-                                }
-                                title={next.title}
-                                onClick={() => moveOn(next.slug)}
-                              />
+                          </div>
+                          {onRecheck ? (
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              disabled={rechecking}
+                              data-testid="learn-recheck-button"
+                              onClick={onRecheck}
+                            >
+                              {rechecking ? (
+                                <Spinner size="xs" />
+                              ) : (
+                                <RefreshCwIcon aria-hidden="true" className="size-3.5" />
+                              )}
+                              <T>Recheck</T>
+                            </Button>
+                          ) : null}
+                        </div>
+                        {node.lastRecheckFailure ? (
+                          <div
+                            role="status"
+                            data-testid="learn-recheck-failure"
+                            className="flex flex-col gap-1.5 rounded-lg border border-destructive/30 bg-background/80 px-3 py-2 text-xs"
+                          >
+                            <p className="font-medium text-destructive">
+                              <T>Recheck did not pass yet. Your previous pass is still kept.</T>
+                            </p>
+                            {recheckCriteria.length > 0 ? (
+                              <ul className="flex flex-col gap-1">
+                                {recheckCriteria.map((criterion) => (
+                                  <li
+                                    key={`${criterion.label}:${criterion.passed ? "p" : "f"}`}
+                                    className="flex items-start gap-1.5"
+                                  >
+                                    {criterion.passed ? (
+                                      <CheckCircle2Icon
+                                        aria-label={gt`Passed`}
+                                        className="mt-0.5 size-3.5 shrink-0 text-success"
+                                      />
+                                    ) : (
+                                      <XCircleIcon
+                                        aria-label={gt`Failed`}
+                                        className="mt-0.5 size-3.5 shrink-0 text-destructive"
+                                      />
+                                    )}
+                                    <span className="min-w-0">
+                                      {criterion.label}
+                                      {criterion.detail ? `: ${criterion.detail}` : ""}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : node.lastRecheckFailure.feedback?.trim() ? (
+                              <p className="text-muted-foreground">
+                                {node.lastRecheckFailure.feedback.trim()}
+                              </p>
+                            ) : node.lastRecheckFailure.output.trim().length > 0 ? (
+                              <p className="line-clamp-4 font-mono whitespace-pre-line text-muted-foreground">
+                                {node.lastRecheckFailure.output.trim()}
+                              </p>
                             ) : null}
                           </div>
                         ) : null}
-                        {onBackToMap ? (
-                          <SharedTooltipTrigger
-                            label={gt`Back to map (${{ shortcut: "Esc" }})`}
-                            render={
-                              <Button
-                                size="sm"
-                                variant="ghost-muted"
-                                className="self-start"
-                                data-testid="learn-back-to-map"
-                                aria-keyshortcuts="Escape"
-                                onClick={() => {
-                                  onMoveOn?.();
-                                  onBackToMap();
-                                }}
-                              />
-                            }
-                          >
-                            <T>Back to map</T>
-                          </SharedTooltipTrigger>
-                        ) : null}
-                      </nav>
+                      </div>
                     ) : null}
-                    <LearnPatchProposalCard
-                      node={node}
-                      canResolvePatch={canResolvePatch}
-                      busyPatchId={busyPatchId}
-                      reanchoringPatchId={activeReanchoringPatch?.id ?? null}
-                      onResolvePatch={onResolvePatch}
-                      onStartReanchor={setReanchoringPatch}
-                      onCancelReanchor={() => setReanchoringPatch(null)}
-                      journalProposals={journalProposals}
-                      canResolveJournal={canResolveJournal}
-                      busyJournalId={busyJournalId}
-                      onAcceptJournalProposal={onAcceptJournalProposal}
-                      onDiscardJournalProposal={onDiscardJournalProposal}
-                    />
+                    {needsRepair ? (
+                      <div
+                        role="note"
+                        data-testid="learn-needs-repair-banner"
+                        className="mx-auto flex w-full max-w-(--learn-measure) items-center gap-1.5 rounded-xl border border-warning/40 bg-warning/8 px-4 py-2.5 text-sm text-warning-foreground"
+                      >
+                        <TriangleAlertIcon aria-hidden="true" className="size-4 shrink-0" />
+                        <T>
+                          This lesson needs repair. You can read it, but parts may be wrong until
+                          the course is fixed.
+                        </T>
+                      </div>
+                    ) : null}
+                    {lessonTools}
+                    {wager ? (
+                      <LearnWagerCard
+                        key={wager.id}
+                        wager={wager}
+                        evidence={node.evidence}
+                        disputes={node.disputes}
+                        onRecordWager={onRecordWager}
+                        onDisputeEvidence={onDisputeEvidence}
+                      />
+                    ) : null}
+                    {beats && beatLesson !== null ? (
+                      <LearnBeatLesson
+                        // Every module starts at its first beat.
+                        key={`${node.courseId}:${node.slug}`}
+                        node={node}
+                        lesson={beatLesson}
+                        cwd={workspaceRoot}
+                        environmentId={environmentId}
+                        notes={notes}
+                      />
+                    ) : (
+                      <LearnMaterialCanvas
+                        node={node}
+                        notes={notes}
+                        hasMargin={hasMargin}
+                        rail={showsRail ? rail : null}
+                        defaultSheetOpen={defaultSheetOpen}
+                        cwd={workspaceRoot}
+                        environmentId={environmentId}
+                        canProposePatch={canProposePatch}
+                        reanchoringPatch={activeReanchoringPatch}
+                        submittingProposal={submittingProposal}
+                        onCancelReanchor={() => setReanchoringPatch(null)}
+                        onSelectNode={onSelectNode}
+                        onProposePatch={onProposePatch}
+                        onReanchorPatch={async (patchId, anchor) => {
+                          const done = await onReanchorPatch(patchId, anchor);
+                          if (done) setReanchoringPatch(null);
+                          return done;
+                        }}
+                        onAskTutor={onAskTutor}
+                        onRewriteSelection={onRewriteSelection}
+                        editorial
+                      />
+                    )}
+                    {!beats ? (
+                      <LearnVisualPrimitives
+                        specs={node.visualPrimitives ?? node.assessmentCapability?.visualPrimitives}
+                      />
+                    ) : null}
+                    {/* Everything after the material keeps to the prose measure; empty, it takes no gap. */}
+                    <div className="mx-auto flex w-full max-w-(--learn-measure) flex-col gap-4 empty:hidden">
+                      {kind === "article" && summary && cue ? (
+                        <p
+                          data-testid="learn-article-keep"
+                          className="text-sm text-muted-foreground"
+                        >
+                          {gt`Keep this · ${{ cue }}`}
+                        </p>
+                      ) : null}
+                      {showMasteryRule &&
+                      node.hasCheck &&
+                      node.cognitiveType &&
+                      kind !== "hands-on" ? (
+                        <LearnMasteryRule
+                          cognitiveType={node.cognitiveType}
+                          status={node.status}
+                          lastCheckPassed={node.lastCheck?.passed === true}
+                          className="rounded-lg border border-border/70 bg-card/60 px-3 py-2"
+                        />
+                      ) : null}
+                      {kind !== "article" && node.hasCheck ? (
+                        <LearnAdaptivePractice
+                          node={node}
+                          courseTargetApp={handsOnCard?.courseTargetApp}
+                          environmentId={environmentId}
+                          workspaceRoot={workspaceRoot}
+                        />
+                      ) : null}
+                      {kind !== "article" &&
+                      twinRep &&
+                      node.twinRep?.assistedPassAt !== undefined ? (
+                        <LearnTwinRepPrompt node={node} session={twinRep} />
+                      ) : null}
+                      {kind === "hands-on" && handsOnCard ? (
+                        <LearnHandsOnCard
+                          key={`${node.courseId}:${node.slug}`}
+                          node={node}
+                          workspaceRoot={workspaceRoot}
+                          environmentId={environmentId}
+                          {...handsOnCard}
+                        />
+                      ) : null}
+                      {kind === "hands-on" && done ? (
+                        <LearnUnlockedChips nodes={unlocked} onOpenNode={onSelectNode} />
+                      ) : null}
+                      {/* A practice node earns its rule once there is a pass to measure against. */}
+                      {showMasteryRule &&
+                      node.hasCheck &&
+                      node.cognitiveType &&
+                      kind === "hands-on" &&
+                      (done || node.lastCheck?.passed === true) ? (
+                        <LearnMasteryRule
+                          cognitiveType={node.cognitiveType}
+                          status={node.status}
+                          lastCheckPassed={node.lastCheck?.passed === true}
+                          className="rounded-lg border border-border/70 bg-card/60 px-3 py-2"
+                        />
+                      ) : null}
+                      {kind !== "article" && node.quiz && node.quiz.questions.length > 0 ? (
+                        <LearnQuizCanvas
+                          key={`${node.courseId}:${node.slug}:${node.assessmentCapability?.assessmentRevision ?? ""}`}
+                          quiz={node.quiz}
+                          cwd={workspaceRoot}
+                          environmentId={environmentId}
+                          submitting={submittingQuiz}
+                          minPassThreshold={
+                            node.cognitiveType === "memory" || node.cognitiveType === "concept"
+                              ? LEARN_MASTERY_QUIZ_THRESHOLD
+                              : undefined
+                          }
+                          clusterTestOut={clusterTestOut}
+                          onSubmitQuizResult={onSubmitQuizResult}
+                          onAskTutor={onAskTutorAboutQuiz}
+                          autoFocus={kind === "quiz"}
+                          status={node.status}
+                          practiceRunAfter={practiceRunAfter}
+                          unlocked={unlocked}
+                          onOpenNode={onSelectNode}
+                          attempts={node.quizAttempts}
+                          openRequest={quizOpenRequest}
+                          onOpenRequestHandled={onQuizOpenRequestHandled}
+                          continueTo={
+                            next
+                              ? { title: next.title, onContinue: () => moveOn(next.slug) }
+                              : undefined
+                          }
+                        />
+                      ) : null}
+                      {practice || companion || next || onBackToMap ? (
+                        <nav
+                          aria-label={gt`Up next`}
+                          data-testid="learn-lesson-pager"
+                          className="mt-6 flex flex-col gap-3 border-t border-border/60 pt-6"
+                        >
+                          {practice || companion || next ? (
+                            <div className="flex flex-col gap-2.5 sm:flex-row">
+                              {practice ? (
+                                <PagerLink
+                                  primary={practice.leads}
+                                  label={practice.leads ? gt`Your turn` : gt`Optional practice`}
+                                  title={practice.title}
+                                  onClick={() => moveOn(practice.slug)}
+                                />
+                              ) : null}
+                              {companion ? (
+                                <PagerLink
+                                  label={gt({
+                                    context: "go back to the article a practice step drills",
+                                  })`Reread`}
+                                  title={companion.title}
+                                  onClick={() => moveOn(companion.slug)}
+                                />
+                              ) : null}
+                              {next ? (
+                                <PagerLink
+                                  primary={kind === "article" ? !practice?.leads : done}
+                                  label={
+                                    next.kind === "quiz"
+                                      ? gt({
+                                          context: "a short quiz on the learning route",
+                                        })`Check-in`
+                                      : next.kind === "hands-on"
+                                        ? gt`Your turn`
+                                        : routeActive
+                                          ? gt`Continue route`
+                                          : gt`Up next`
+                                  }
+                                  title={next.title}
+                                  onClick={() => moveOn(next.slug)}
+                                />
+                              ) : null}
+                            </div>
+                          ) : null}
+                          {onBackToMap ? (
+                            <SharedTooltipTrigger
+                              label={gt`Back to map (${{ shortcut: "Esc" }})`}
+                              render={
+                                <Button
+                                  size="sm"
+                                  variant="ghost-muted"
+                                  className="self-start"
+                                  data-testid="learn-back-to-map"
+                                  aria-keyshortcuts="Escape"
+                                  onClick={() => {
+                                    onMoveOn?.();
+                                    onBackToMap();
+                                  }}
+                                />
+                              }
+                            >
+                              <T>Back to map</T>
+                            </SharedTooltipTrigger>
+                          ) : null}
+                        </nav>
+                      ) : null}
+                      <LearnPatchProposalCard
+                        node={node}
+                        canResolvePatch={canResolvePatch}
+                        busyPatchId={busyPatchId}
+                        reanchoringPatchId={activeReanchoringPatch?.id ?? null}
+                        onResolvePatch={onResolvePatch}
+                        onStartReanchor={setReanchoringPatch}
+                        onCancelReanchor={() => setReanchoringPatch(null)}
+                        journalProposals={journalProposals}
+                        canResolveJournal={canResolveJournal}
+                        busyJournalId={busyJournalId}
+                        onAcceptJournalProposal={onAcceptJournalProposal}
+                        onDiscardJournalProposal={onDiscardJournalProposal}
+                      />
+                    </div>
+                  </>
+                ) : loading ? (
+                  <div className="flex justify-center py-10">
+                    <Spinner size="sm" />
                   </div>
-                </>
-              ) : loading ? (
-                <div className="flex justify-center py-10">
-                  <Spinner size="sm" />
-                </div>
-              ) : (
-                <p className="py-10 text-center text-sm text-muted-foreground">
-                  <T>Select a step on the map to read it.</T>
-                </p>
-              )}
+                ) : (
+                  <p className="py-10 text-center text-sm text-muted-foreground">
+                    <T>Select a step on the map to read it.</T>
+                  </p>
+                )}
+              </div>
+              {showsRail ? (
+                <aside
+                  ref={setRail}
+                  aria-label={gt`Your cards`}
+                  data-testid="learn-margin-rail"
+                  className="relative me-6 mt-5 mb-8 w-68 shrink-0"
+                />
+              ) : null}
             </div>
           </div>
         </ScrollArea>

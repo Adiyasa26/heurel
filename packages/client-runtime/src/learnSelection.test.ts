@@ -1,7 +1,7 @@
 import { resolveLearnSelectionAnchor } from "@heurel/shared/learnTree";
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildLearnSelectionAnchor } from "./learnSelection.ts";
+import { buildLearnSelectionAnchor, locateLearnAnchors } from "./learnSelection.ts";
 
 describe("buildLearnSelectionAnchor", () => {
   it("anchors a page selection to the same copy in the Markdown, or to none", () => {
@@ -116,5 +116,38 @@ describe("buildLearnSelectionAnchor", () => {
 
     const long = "a".repeat(20_001);
     expect(edited(long, long, long)).toBeNull();
+  });
+});
+
+describe("locateLearnAnchors", () => {
+  const select = (page: string, text: string, from = 0) => {
+    const start = page.indexOf(text, from);
+    return { text: page, start, end: start + text.length };
+  };
+  const shownAt = (page: string, place: { start: number; end: number } | null | undefined) =>
+    place ? page.slice(place.start, place.end) : place;
+
+  it("finds a note's passage on the page again, formatting and all", () => {
+    const material = "Say foo **bar baz** qux.\n\nSay [[Lead|lead]] and `x = 1` twice.\n";
+    const page = "Say foo bar baz qux.\nSay lead and x = 1 twice.";
+    // Half a bold phrase cannot be edited, but a note on it takes in the whole phrase.
+    const half = buildLearnSelectionAnchor(material, select(page, "foo bar"), { purpose: "note" })!;
+    const mixed = buildLearnSelectionAnchor(material, select(page, "lead and x = 1"))!;
+    const gone = { ...mixed, text: "not there", prefix: "", suffix: "" };
+    expect(half.text).toBe("foo **bar baz**");
+    expect(
+      locateLearnAnchors(material, page, [half, mixed, gone]).map((place) => shownAt(page, place)),
+    ).toEqual(["foo bar baz", "lead and x = 1", null]);
+  });
+
+  it("keeps a repeated passage in its own beat", () => {
+    const material = "Buy early.\n\n+++\n\nThen buy early again.\n";
+    const first = { start: 0, end: 12 };
+    const second = { start: 16, end: material.length };
+    const page = "Then buy early again.";
+    const anchor = buildLearnSelectionAnchor(material, select(page, "early"), { within: second })!;
+    expect(anchor.start).toBe(material.lastIndexOf("early"));
+    expect(shownAt(page, locateLearnAnchors(material, page, [anchor], second)[0])).toBe("early");
+    expect(locateLearnAnchors(material, "Buy early.", [anchor], first)).toEqual([null]);
   });
 });

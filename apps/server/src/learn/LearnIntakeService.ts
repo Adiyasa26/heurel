@@ -39,7 +39,7 @@ const TIMEOUT_DETAIL = /\b(?:timed out|took too long|did not answer in time)\b/i
 const UNAVAILABLE_DETAIL =
   /\b(?:no text generation provider|no provider instance|is off|turned off|not ready|rate-limited|not available on path|does not provide application text generation|sign in|unauthenticated|rejected the api key)\b/iu;
 const INVALID_OUTPUT_DETAIL =
-  /\b(?:invalid structured output|invalid learn intake|invalid practice snapshot|placeholder title|warm-up|heurel-learn:result)\b/iu;
+  /\b(?:invalid structured output|invalid learn intake|invalid practice snapshot|invalid margin answer|placeholder title|warm-up|heurel-learn:result)\b/iu;
 
 const failureReason = (cause: unknown): LearnGenerationError["reason"] =>
   !isTextGenerationError(cause)
@@ -63,7 +63,9 @@ export const classifyLearnGenerationFailure = (
   new LearnGenerationError({
     operation,
     reason: failureReason(cause),
-    ...(operation === "reviewPracticeSnapshot" ? {} : { cause }),
+    ...(operation === "reviewPracticeSnapshot" || operation === "answerMarginQuestion"
+      ? {}
+      : { cause }),
   });
 
 export class LearnIntakeService extends Context.Service<

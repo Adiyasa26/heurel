@@ -356,6 +356,7 @@ import * as FirecrawlLocal from "./webReader/FirecrawlLocal.ts";
 import * as LearnIntakeService from "./learn/LearnIntakeService.ts";
 import * as LearnLibraryService from "./learn/LearnLibraryService.ts";
 import * as LearnMapIds from "./learn/LearnMapIds.ts";
+import * as LearnNoteService from "./learn/LearnNoteService.ts";
 import * as LearnPracticeReviewService from "./learn/LearnPracticeReviewService.ts";
 import * as LearnProfileService from "./learn/LearnProfileService.ts";
 import * as LearnService from "./learn/LearnService.ts";
@@ -1392,6 +1393,10 @@ const SPLIT_WS_RPC_PREFIXES = [
   "issueTrackers",
   "provider",
   "orchestration",
+  "device",
+  "projects",
+  "sourceControl",
+  "workflows",
 ] as const;
 type SplitWsRpc = Extract<
   RemainingWsRpc,
@@ -3525,6 +3530,7 @@ const layerWsRpc = (
         const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
         const learnProfile = yield* LearnProfileService.LearnProfileService;
         const learnPracticeReview = yield* LearnPracticeReviewService.LearnPracticeReviewService;
+        const learnNotes = yield* LearnNoteService.LearnNoteService;
         const learnObservationBroker = yield* LearnObservationBroker.LearnObservationBroker;
         const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
         const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
@@ -3924,6 +3930,20 @@ const layerWsRpc = (
             learnPracticeReview
               .reviewPracticeSnapshot(input)
               .pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnListNotes]: (input) =>
+            learnNotes.listNotes(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnAskMarginQuestion]: (input) =>
+            learnNotes.askMarginQuestion(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnCreateNote]: (input) =>
+            learnNotes.createNote(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnUpdateNote]: (input) =>
+            learnNotes.updateNote(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnSetNotePrivacy]: (input) =>
+            learnNotes.setNotePrivacy(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnReanchorNote]: (input) =>
+            learnNotes.reanchorNote(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnDeleteNote]: (input) =>
+            learnNotes.deleteNote(input).pipe(Effect.mapError(toLearnRpcError)),
           [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: (input) =>
             threadManagement.stopWorkflow(input),
           [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: (input) =>
@@ -5526,6 +5546,7 @@ export const layer = Layer.unwrap(
     const firecrawlLocal = yield* FirecrawlLocal.FirecrawlLocal;
     const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
     const learnProfile = yield* LearnProfileService.LearnProfileService;
+    const learnNotes = yield* LearnNoteService.LearnNoteService;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
@@ -5596,6 +5617,7 @@ export const layer = Layer.unwrap(
                   LearnPracticeReviewService.layer.pipe(
                     Layer.provide(Layer.succeed(LearnService.LearnService, learn)),
                   ),
+                  Layer.succeed(LearnNoteService.LearnNoteService, learnNotes),
                 ),
               ),
               Layer.provide(OtlpEndpointCheck.layer),

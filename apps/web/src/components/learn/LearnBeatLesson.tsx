@@ -1,17 +1,24 @@
 import { LearnVisualPrimitives } from "./LearnVisualPrimitives";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
-import type { LearnGlossaryEntry, LearnNodeDocument } from "@heurel/contracts/learn";
+import type {
+  LearnGlossaryEntry,
+  LearnNodeDocument,
+  LearnSelectionAnchor,
+} from "@heurel/contracts/learn";
 import type {
   LearnBeatLesson as LearnBeatLessonModel,
   LearnBeatStage,
   LearnStageSelector,
 } from "@heurel/shared/learnBeats";
 import { stripLearnGlossaryRefs } from "@heurel/shared/learnGlossaryRefs";
+import { resolveLearnSelectionAnchor } from "@heurel/shared/learnTree";
 import { T, useGT } from "gt-react";
 import {
   ChevronDownIcon,
   ChevronUpIcon,
   CircleCheckIcon,
+  CrosshairIcon,
+  MessageSquareTextIcon,
   Volume2Icon,
   VolumeOffIcon,
 } from "lucide-react";
@@ -22,17 +29,28 @@ import { Spinner } from "~/components/ui/spinner";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { isEditableFocused } from "~/lib/editableFocus";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
 import { useLearnStudioStore } from "~/learnStudioStore";
 import { unlockNotificationAudio } from "~/threadNotifications";
 
+import {
+  LearnMarginNotes,
+  LearnNoteComposer,
+  type LearnNoteDraft,
+  learnNoteDraftOf,
+  LearnReattachBanner,
+} from "./LearnMarginNotes";
 import { LearnMarkdown } from "./LearnMarkdown";
+import { LEARN_SOURCE_ATTRIBUTE } from "./learnMaterialSelection";
 import {
   playLearnChime,
   readLearnRewardContext,
   rewardFor,
   setLearnSoundsEnabled,
 } from "./learnRewards";
+import { LearnSelectionToolbar, useLearnSelectionToolbar } from "./LearnSelectionToolbar";
+import type { LearnNotes } from "./useLearnNotes";
 
 const BEAT_TRANSITION = "transition-[opacity,transform] duration-200 motion-reduce:transition-none";
 
@@ -41,11 +59,22 @@ export interface LearnBeatLessonProps {
   readonly lesson: LearnBeatLessonModel;
   readonly cwd: string;
   readonly environmentId: EnvironmentId | null;
+  /** The learner's cards on this lesson, or null where a lesson cannot have any. */
+  readonly notes?: LearnNotes | null;
 }
 
 /** A `format: beats` lesson: beats step down the left while the latest stage stays pinned right. */
-export function LearnBeatLesson({ node, lesson, cwd, environmentId }: LearnBeatLessonProps) {
+export function LearnBeatLesson({
+  node,
+  lesson,
+  cwd,
+  environmentId,
+  notes = null,
+}: LearnBeatLessonProps) {
   const gt = useGT();
+  const view = useOwnerWindow();
+  const [root, setRoot] = useState<HTMLElement | null>(null);
+  const [noteDraft, setNoteDraft] = useState<LearnNoteDraft | null>(null);
   const soundsEnabled = useClientSettings((settings) => settings.learnSoundsEnabled);
   const [active, setActive] = useState(0);
   const [furthest, setFurthest] = useState(0);
@@ -54,6 +83,31 @@ export function LearnBeatLesson({ node, lesson, cwd, environmentId }: LearnBeatL
   const { beats, sections } = lesson;
   const lastIndex = beats.length - 1;
   const stage = beats[active]?.stage ?? null;
+  const { material } = node.zoomContent;
+  const partOf = (source: HTMLElement) =>
+    beats[Number(source.closest<HTMLElement>("[data-beat-index]")?.dataset.beatIndex)];
+  const toolbar = useLearnSelectionToolbar({
+    viewport: root,
+    enabled: notes !== null,
+    material,
+    partOf,
+    scopeKey: `${node.courseId}:${node.slug}`,
+  });
+  const openNote = () => {
+    const draft = toolbar.selection === null ? null : learnNoteDraftOf(toolbar.selection);
+    if (draft === null || notes === null) return;
+    view.getSelection()?.removeAllRanges();
+    toolbar.dismiss();
+    if (notes.reattachId === null) setNoteDraft(draft);
+    else void notes.reattach(notes.reattachId, draft.anchor);
+  };
+  const revealPassage = (anchor: LearnSelectionAnchor) => {
+    const start = resolveLearnSelectionAnchor(material, anchor)?.start;
+    const beat = beats.find((candidate) => start !== undefined && start < candidate.end);
+    if (beat === undefined) return;
+    setFurthest((current) => Math.max(current, beat.index));
+    setActive(beat.index);
+  };
 
   const completeSection = () => {
     if (rewardFor({ kind: "section-complete" }, readLearnRewardContext()).sound) playLearnChime();
@@ -116,6 +170,7 @@ export function LearnBeatLesson({ node, lesson, cwd, environmentId }: LearnBeatL
 
   return (
     <section
+      ref={setRoot}
       aria-label={gt`Beat lesson`}
       data-testid="learn-beat-lesson"
       // Focusable so Space and the arrow keys step beats once the learner is in the lesson.
@@ -188,6 +243,7 @@ export function LearnBeatLesson({ node, lesson, cwd, environmentId }: LearnBeatL
         </Button>
       </header>
 
+      {notes?.reattachId ? <LearnReattachBanner notes={notes} /> : null}
       <div className="grid min-w-0 grid-cols-1 gap-6 md:grid-cols-2">
         {stage !== null ? (
           <aside
@@ -222,13 +278,15 @@ export function LearnBeatLesson({ node, lesson, cwd, environmentId }: LearnBeatL
               )}
             >
               {beat.markdown === "" ? null : (
-                <LearnMarkdown
-                  text={beat.markdown}
-                  glossary={node.glossary}
-                  cwd={cwd}
-                  environmentId={environmentId ?? undefined}
-                  className="learn-lesson-markdown"
-                />
+                <div {...{ [LEARN_SOURCE_ATTRIBUTE]: node.slug }}>
+                  <LearnMarkdown
+                    text={beat.markdown}
+                    glossary={node.glossary}
+                    cwd={cwd}
+                    environmentId={environmentId ?? undefined}
+                    className="learn-lesson-markdown"
+                  />
+                </div>
               )}
             </li>
           ))}
@@ -268,6 +326,51 @@ export function LearnBeatLesson({ node, lesson, cwd, environmentId }: LearnBeatL
           />
         ) : null}
       </div>
+      {notes !== null ? (
+        <LearnMarginNotes
+          root={root}
+          notes={notes}
+          material={material}
+          partOf={partOf}
+          onReveal={revealPassage}
+          // The stage already stands beside the beats, so a third column would crowd them.
+          rail={null}
+          cwd={cwd}
+          environmentId={environmentId}
+        />
+      ) : null}
+      {notes !== null && noteDraft !== null ? (
+        <LearnNoteComposer
+          draft={noteDraft}
+          notes={notes}
+          hasMargin={false}
+          onClose={() => setNoteDraft(null)}
+        />
+      ) : null}
+      {notes !== null && toolbar.selection !== null && noteDraft === null ? (
+        <LearnSelectionToolbar toolbar={toolbar}>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={toolbar.selection.noteAnchor === null}
+            onClick={openNote}
+          >
+            {notes.reattachId === null ? (
+              <MessageSquareTextIcon aria-hidden="true" />
+            ) : (
+              <CrosshairIcon aria-hidden="true" />
+            )}
+            {notes.reattachId !== null ? (
+              <T>Attach here</T>
+            ) : notes.canAsk ? (
+              <T>Ask beside the text</T>
+            ) : (
+              <T>Add a note</T>
+            )}
+          </Button>
+        </LearnSelectionToolbar>
+      ) : null}
     </section>
   );
 }

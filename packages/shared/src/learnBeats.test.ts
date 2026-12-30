@@ -93,6 +93,18 @@ describe("parseLearnBeatLesson", () => {
     expect(beats[0]?.stage).toBeNull();
   });
 
+  it("knows where each beat is in the lesson, with either line ending", () => {
+    for (const lineEnd of ["\n", "\r\n"]) {
+      const body = ["One", "+++", "", "+++", "Two", "", "more", "+++", "Three"].join(lineEnd);
+      const { beats } = parseLearnBeats(body);
+      expect(beats.map(({ end, start }) => body.slice(start, end))).toEqual([
+        "One",
+        ["Two", "", "more"].join(lineEnd),
+        "Three",
+      ]);
+    }
+  });
+
   it("drops empty beats and ignores a modifier fence before any stage", () => {
     const { beats } = parseLearnBeats('+++\n\n+++\n```stage focus="L1"\n```\nAlone');
     expect(beats).toHaveLength(1);

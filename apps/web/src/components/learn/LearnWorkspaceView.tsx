@@ -197,6 +197,7 @@ import {
 import {
   buildAskTutorQuizMissPrompt,
   buildAskTutorSelectionPrompt,
+  buildContinueMarginNotePrompt,
   buildRewriteSelectionPrompt,
   buildExplainNodePrompt,
   LEARN_SNAP_PROMPTS,
@@ -205,6 +206,7 @@ import { LearnHandsOnPreview } from "./notch/LearnHandsOnPreview";
 import { captureLearnWindowSnapForCheck } from "./learnWindowSnap";
 import { useLearnTerminal } from "./useLearnTerminal";
 import { useLearnProfilePrompt } from "./useLearnProfilePrompt";
+import { useLearnNotes } from "./useLearnNotes";
 import { readTutorExplicitModelSelection, useLearnTutor } from "./useLearnTutor";
 import { useLearnVersionDriftDeltaPack } from "./useLearnVersionDriftDeltaPack";
 
@@ -1814,6 +1816,21 @@ export function LearnWorkspaceView({
           depth: shownDepth,
         }
       : null;
+  const notes = useLearnNotes({
+    environmentId,
+    workspaceRoot,
+    node: nodeDoc,
+    modelSelection: practiceTutorModelSelection,
+    modelLabel: practiceTutorModelLabel,
+    continueInTutor:
+      tutorEnabled && tutorNodeContext
+        ? (note) =>
+            askTutor({
+              prompt: buildContinueMarginNotePrompt({ ...tutorNodeContext, note }),
+              titleSeed: `Question: ${note.turns[0]!.question.slice(0, 80)}`,
+            })
+        : undefined,
+  });
 
   const learnShortcuts = useLearnShortcutOverrides();
   const requestHint = async () => {
@@ -2789,6 +2806,7 @@ export function LearnWorkspaceView({
                             })
                         : undefined
                     }
+                    notes={notes}
                     onAskTutor={
                       tutorEnabled && tutorNodeContext
                         ? (anchor) =>
