@@ -223,13 +223,14 @@ describe("LearnSourceConflictService", () => {
       ]);
       yield* Effect.gen(function* () {
         const service = yield* course.open;
-        const { conflicts } = yield* service.compare({
+        const { conflicts, lessons } = yield* service.compare({
           workspaceRoot: course.workspaceRoot,
           sourceIds: [PDF_ID],
         });
         expect(conflicts.map(({ sideB }) => [sideB.kind, sideB.refId, sideB.label])).toEqual([
           ["lesson", "frames", "Frames"],
         ]);
+        expect(lessons).toEqual({ compared: 1, open: 1 });
         expect(conflicts[0]!.sideB).not.toHaveProperty("textChanged");
 
         const fs = yield* FileSystem.FileSystem;

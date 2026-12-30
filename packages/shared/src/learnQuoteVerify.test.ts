@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isLearnQuoteInText, isSameLearnQuote } from "./learnQuoteVerify.ts";
+import { isSameLearnQuote, learnQuoteFinder } from "./learnQuoteVerify.ts";
 
-describe("isLearnQuoteInText", () => {
+describe("learnQuoteFinder", () => {
   it.each([
     [
       "a PDF page break",
@@ -46,7 +46,7 @@ describe("isLearnQuoteInText", () => {
       "A closure keeps its outer scope as long as it lives.",
     ],
   ])("finds a quote across %s", (_, text, quote) => {
-    expect(isLearnQuoteInText(quote, text)).toBe(true);
+    expect(learnQuoteFinder(text)(quote)).toBe(true);
   });
 
   it.each([
@@ -59,6 +59,28 @@ describe("isLearnQuoteInText", () => {
       "drops a hyphenated part",
       "All non-blocking calls return at once.",
       "blocking calls return at once.",
+    ],
+    [
+      "drops a part at a line end",
+      "All non-\nblocking calls return at once.",
+      "blocking calls return at once.",
+    ],
+    [
+      "drops the start of a range",
+      "Take 5–10 tablets each day with water.",
+      "10 tablets each day with water.",
+    ],
+    ["drops a limit", "Safe if the dose is ≤ 50 mg for each day.", "50 mg for each day."],
+    ["drops an exponent", "There can be at most 10^5 cells here.", "There can be at most 10"],
+    [
+      "drops a spaced unit",
+      "The daily limit of this is 10 % of it.",
+      "The daily limit of this is 10",
+    ],
+    [
+      "adds a comparison",
+      "Order again at 50 boxes on every Monday.",
+      "> 50 boxes on every Monday.",
     ],
     ["drops a minus", "A low of -5 degrees is the limit.", "5 degrees is the limit."],
     ["starts inside a number", "At most 1.5 times the normal dose.", "5 times the normal dose."],
@@ -92,7 +114,13 @@ describe("isLearnQuoteInText", () => {
     ],
     ["is too short", "The cache is cleared after every request.", "The cache"],
   ])("refuses a quote that %s", (_, text, quote) => {
-    expect(isLearnQuoteInText(quote, text)).toBe(false);
+    expect(learnQuoteFinder(text)(quote)).toBe(false);
+  });
+
+  it("reads a page of open marks in time", () => {
+    for (const mark of ["[", "[[", "`", "*", "_", "a-\n", "\n"]) {
+      expect(learnQuoteFinder(mark.repeat(200_000))("The cache is cleared.")).toBe(false);
+    }
   });
 
   it("knows the same place when it is quoted a little longer or further on", () => {
@@ -100,6 +128,9 @@ describe("isLearnQuoteInText", () => {
     expect(isSameLearnQuote(quote, `By default, ${quote}.`)).toBe(true);
     expect(isSameLearnQuote(quote, "cache is cleared after every request, and then filled")).toBe(
       true,
+    );
+    expect(isSameLearnQuote(quote, `${quote}, and the limit for each user is 5 retries`)).toBe(
+      false,
     );
     expect(isSameLearnQuote(quote, "The cache is cleared once a day, at midnight")).toBe(false);
   });

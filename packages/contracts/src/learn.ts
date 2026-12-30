@@ -3422,6 +3422,8 @@ export const LearnCompareCourseSourcesResult = Schema.Struct({
       label: LearnConflictSide.fields.label,
     }),
   ),
+  /** Set when lessons were asked for: how many were compared, of all that are open. */
+  lessons: Schema.optional(Schema.Struct({ compared: NonNegativeInt, open: NonNegativeInt })),
   /** No lesson is open yet that the only source could be compared with. */
   nothingToCompare: Schema.optional(Schema.Boolean),
 });

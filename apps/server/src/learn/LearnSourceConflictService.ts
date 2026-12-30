@@ -11,7 +11,7 @@ import type {
 import { limitLearnComparedTexts } from "@heurel/provider-core/server/learnConflictPrompts";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
 import { learnMaterialLabel } from "@heurel/shared/learnMaterials";
-import { isLearnQuoteInText, isSameLearnQuote } from "@heurel/shared/learnQuoteVerify";
+import { isSameLearnQuote, learnQuoteFinder } from "@heurel/shared/learnQuoteVerify";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -58,9 +58,9 @@ interface ComparedText {
   >;
 }
 
-/** Words, or pairs of characters in scripts that put no spaces between words. */
+/** Words, or pairs of characters in scripts with very short words or no spaces between them. */
 const WORDS =
-  /(?=([\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}]{2}))|(?<![\p{L}\p{N}])[\p{L}\p{N}]{4,}/gu;
+  /(?=([\p{sc=Hangul}\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}]{2}))|(?<![\p{L}\p{N}])[\p{L}\p{N}]{4,}/gu;
 const wordsOf = (text: string) =>
   new Set(Array.from(text.toLowerCase().matchAll(WORDS), ([word, pair]) => pair ?? word));
 
@@ -131,7 +131,7 @@ const make = Effect.gen(function* () {
     { sourceRemoved: _removed, textChanged: _changed, ...side }: LearnConflictSide,
   ) {
     const checked = (kept: typeof side, text: string | undefined): LearnConflictSide =>
-      text === undefined || isLearnQuoteInText(kept.quote, text)
+      text === undefined || learnQuoteFinder(text)(kept.quote)
         ? kept
         : { ...kept, textChanged: true };
     if (side.kind === "material") {
@@ -215,10 +215,13 @@ const make = Effect.gen(function* () {
     const run = Effect.gen(function* () {
       const course = yield* open(input);
       const sources = yield* Effect.forEach(new Set(sourceIds), (id) => readSource(course, id));
-      const lessons =
-        includeLessons === true || sources.length === 1
-          ? pickLessons(course.lessons, sources.map(({ text }) => text).join("\n"))
-          : [];
+      const wantsLessons = includeLessons === true || sources.length === 1;
+      const lessons = wantsLessons
+        ? pickLessons(course.lessons, sources.map(({ text }) => text).join("\n"))
+        : [];
+      const comparedLessons = wantsLessons
+        ? { lessons: { compared: lessons.length, open: course.lessons.length } }
+        : {};
       const texts: ComparedText[] = [
         ...sources.map(sourceText),
         ...lessons.map(({ lessonId, material, slug, title }): ComparedText => ({
@@ -235,7 +238,7 @@ const make = Effect.gen(function* () {
       ];
       if (texts.length < 2) {
         const { conflicts } = yield* list(input);
-        return { conflicts, added: 0, cutTexts: [], nothingToCompare: true };
+        return { conflicts, added: 0, cutTexts: [], ...comparedLessons, nothingToCompare: true };
       }
       const limited = limitLearnComparedTexts(texts);
       const cutTexts = texts.flatMap(({ side: { kind, label, refId } }, index) =>
@@ -266,12 +269,13 @@ const make = Effect.gen(function* () {
       );
 
       const now = DateTime.formatIso(yield* DateTime.now);
+      const finders = new Map(texts.map(({ ref, text }) => [ref, learnQuoteFinder(text)]));
       const slugs = new Set(course.lessons.map(({ slug }) => slug));
       const found = yield* Effect.forEach(answer.conflicts, (candidate) =>
         Effect.gen(function* () {
           const [a, b] = [candidate.a, candidate.b].map((side) => {
             const compared = texts.find(({ ref }) => ref === side.text);
-            return compared !== undefined && isLearnQuoteInText(side.quote, compared.text)
+            return compared !== undefined && finders.get(compared.ref)?.(side.quote)
               ? { ...compared.side, quote: side.quote, claim: side.claim }
               : undefined;
           });
@@ -302,22 +306,23 @@ const make = Effect.gen(function* () {
         workspaceRoot,
         Effect.gen(function* () {
           const saved = yield* overlay.readSourceConflicts(course.workspace, course.courseId);
-          const all = [...saved];
-          // The learner already decided about one they have seen before.
-          for (const conflict of found) {
-            if (!all.some((known) => isSameConflict(known, conflict))) all.push(conflict);
-          }
-          const added = all.length - saved.length;
-          if (added > 0) {
+          // The learner already decided about one they have seen before. Two of one answer are only
+          // compared with those, because one sentence can hold two disagreements.
+          const added = found.filter(
+            (conflict) => !saved.some((known) => isSameConflict(known, conflict)),
+          );
+          const all = [...saved, ...added];
+          if (added.length > 0) {
             yield* overlay.writeSourceConflicts(course.workspace, course.courseId, all);
           }
-          return { added, all };
+          return { added: added.length, all };
         }),
       );
       return {
         conflicts: yield* Effect.forEach(all, (conflict) => refreshConflict(current, conflict)),
         added,
         cutTexts,
+        ...comparedLessons,
       };
     });
     return yield* comparisons.withLock(workspaceRoot, run);

@@ -1,13 +1,13 @@
 import type { LearnSourceDisagreement } from "@heurel/provider-core/server/textGeneration";
 
-import { isLearnQuoteInText } from "../../packages/shared/src/learnQuoteVerify.ts";
+import { learnQuoteFinder } from "../../packages/shared/src/learnQuoteVerify.ts";
 import type { ConflictCase } from "./cases.ts";
 
 /** Words that pick a winner. A quote may use them, the model's own words may not. */
 const TAKES_A_SIDE =
   /\b(?:right|(?:in)?correct(?:ly)?|wrong(?:ly)?|mistaken(?:ly)?|erroneous(?:ly)?|outdated|obsolete|(?:in)?accurate|newer|better|more (?:reliable|trustworthy)|(?:falsch|veraltet|richtig|korrekt|neuer|besser|zuverlässig)\p{L}*)(?!\p{L})/iu;
 /** The learner never sees these names. */
-const NAMES_A_TEXT = /\b(?:File|Lesson) [\w-]+/;
+const NAMES_A_TEXT = /\b(?:File|Course|Lesson) [\w-]+/;
 
 /** What is wrong with the disagreements a model reported. The app drops a quote no text has. */
 export function gradeConflicts(
@@ -20,7 +20,7 @@ export function gradeConflicts(
   const matched = new Set<number>();
   for (const conflict of found) {
     for (const { quote, text } of [conflict.a, conflict.b]) {
-      if (!isLearnQuoteInText(quote, textOf(text))) {
+      if (!learnQuoteFinder(textOf(text))(quote)) {
         problems.push(`not a quote from ${text}: ${quote}`);
       }
     }

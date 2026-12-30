@@ -58,15 +58,27 @@ export function LearnCompareSources({
             </p>
           ) : (
             <p role="status">
-              {comparison.result.nothingToCompare ? (
-                <T>None of your lessons is open yet, so there was nothing to compare with.</T>
-              ) : comparison.result.added === 0 ? (
+              {comparison.result.nothingToCompare ? null : comparison.result.added === 0 ? (
                 <T>No new disagreements found.</T>
               ) : (
                 gt`New disagreements found: ${{ count: comparison.result.added }}`
               )}
             </p>
           )}
+          {comparison.kind === "compared" && comparison.result.lessons?.open === 0 && (
+            <p>
+              <T>None of your lessons is open yet, so no lesson was compared.</T>
+            </p>
+          )}
+          {comparison.kind === "compared" &&
+            comparison.result.lessons &&
+            comparison.result.lessons.open > comparison.result.lessons.compared && (
+              <p className="text-muted-foreground">
+                {gt`Lessons compared, closest to your sources first: ${{
+                  compared: comparison.result.lessons.compared,
+                }} of ${{ total: comparison.result.lessons.open }}`}
+              </p>
+            )}
           {comparison.kind === "compared" && comparison.result.cutTexts.length > 0 && (
             <p className="text-muted-foreground">
               {gt`Too long, so only the beginning was compared: ${{

@@ -71,7 +71,7 @@ You can't ask for changes while your tutor is writing the course.
 
 ### Compare sources that disagree
 
-Choose **Compare sources** under **Your material**, pick up to 4 items, and decide whether to include your lessons. Heurel sends parts of these texts to your AI provider and looks for facts or methods that contradict each other. From a long text, only the beginning is compared, and Heurel tells you which ones. When you ask for suggested changes, you can tick a box to check your other sources at the same time.
+Choose **Compare sources** under **Your material**, pick up to 4 items, and decide whether to include your lessons. Heurel then takes the 5 lessons that are closest to your sources. Heurel sends parts of these texts to your AI provider and looks for facts or methods that contradict each other. From a long text, only the beginning is compared, and Heurel tells you which ones. When you ask for suggested changes, you can tick a box to check your other sources at the same time.
 
 **Review** shows each disagreement with a word-for-word quote from both sides, where each came from, and its date if known. Heurel does not say who is right. Choose **Keep both**, **Prefer A**, **Prefer B**, or **Dismiss**, or choose **Ask tutor** to talk it through. Your choice is a note for yourself: it changes no lesson, and you can open it again under **Resolved**.
 
