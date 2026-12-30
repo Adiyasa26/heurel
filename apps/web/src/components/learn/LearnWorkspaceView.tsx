@@ -1346,19 +1346,21 @@ export function LearnWorkspaceView({
       action,
       ...(anchor ? { anchor } : {}),
     });
-    setBusyPatchId(null);
     if (!result.ok) {
+      setBusyPatchId(null);
       setError(result.message);
       return false;
     }
     cacheNodeDoc(result.data);
     if (action !== "revert" || patchId !== nodeDoc.splitPatchId) {
+      setBusyPatchId(null);
       await refreshTree(result.data.courseId);
       return true;
     }
     // The lesson on the screen is gone, and the answer holds the one it belonged to. A tree without
     // the open lesson picks another one, so whether it is still open is read before that.
     const next = await client.getTree({ workspaceRoot, courseId: result.data.courseId });
+    setBusyPatchId(null);
     if (!isCurrentCourse()) return true;
     const isShown = lessonOpenRef.current && activeSlugRef.current === nodeDoc.slug;
     if (next.ok) applyTree(next.data);
