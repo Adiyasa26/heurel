@@ -16,6 +16,7 @@ import {
   type LearnCourseCompileIssue,
   type LearnCourseCompileReport,
   type LearnCourseIdSource,
+  type LearnDismissPretestInput,
   type LearnDisputeEntry,
   type LearnDisputeEvidenceInput,
   type LearnEvidenceAssessor,
@@ -23,6 +24,8 @@ import {
   type LearnEvidenceEntry,
   type LearnFileCheckSpec,
   type LearnFsrsState,
+  type LearnGetPretestInput,
+  type LearnGetPretestResult,
   type LearnGetTreeInput,
   type LearnGlossaryEntry,
   type LearnJournalEntry,
@@ -61,6 +64,8 @@ import {
   type LearnSessionHandoff,
   type LearnSetDepthInput,
   type LearnStartTwinRepInput,
+  type LearnSubmitPretestInput,
+  type LearnSubmitPretestResult,
   type LearnTarget,
   type LearnTestOutClusterInput,
   type LearnTestOutClusterResult,
@@ -175,6 +180,7 @@ import {
 import { decodeConnectedCourseFile } from "./learnConnectedCourseFile.ts";
 import { makeLearnMaterialFiles } from "./learnMaterialFiles.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
+import { gradeLearnPretest, sampleLearnPretest } from "./learnPretest.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import { evaluateLearnUiPredicates } from "./learnUiPredicates.ts";
 import * as LearnVerifierRunner from "./LearnVerifierRunner.ts";
@@ -289,6 +295,18 @@ export class LearnService extends Context.Service<
     /** Reverses cluster test-out by resetting tested-out nodes in the cluster for practice. */
     readonly redoCluster: (
       input: LearnRedoClusterInput,
+    ) => Effect.Effect<LearnTreeSnapshot, LearnError>;
+    /** Returns deterministically sampled, answer-redacted questions for the optional course pretest. */
+    readonly getPretest: (
+      input: LearnGetPretestInput,
+    ) => Effect.Effect<LearnGetPretestResult, LearnError>;
+    /** Deterministically grades optional pretest answers and tests out unlocked eligible nodes. */
+    readonly submitPretest: (
+      input: LearnSubmitPretestInput,
+    ) => Effect.Effect<LearnSubmitPretestResult, LearnError>;
+    /** Records that the learner skipped the optional course pretest banner. */
+    readonly dismissPretest: (
+      input: LearnDismissPretestInput,
     ) => Effect.Effect<LearnTreeSnapshot, LearnError>;
     /** Whether this machine can run the course's checks; runs no course code. */
     readonly preflight: (
@@ -2081,6 +2099,33 @@ const make = Effect.gen(function* () {
   const requireNode = (state: Assembled, nodeSlug: string) =>
     Effect.fromResult(findNode(state, { nodeSlug }));
 
+  const samplePretestForState = (state: Assembled) =>
+    sampleLearnPretest(
+      state.nodes.map((node) => ({
+        slug: node.slug,
+        title: node.title,
+        cluster: node.cluster,
+        kind: node.kind,
+        role: node.role,
+        cognitiveType: node.cognitiveType,
+        readiness: node.masteryReadiness,
+        hasCheck: node.hasCheck,
+        quiz: node.source.quiz,
+        visualPrimitives: node.source.visualPrimitives,
+      })),
+      state.course.clusters,
+    );
+
+  const currentPretestOf = (state: Assembled) =>
+    state.progress.pretest === undefined
+      ? undefined
+      : {
+          ...state.progress.pretest,
+          testedOutSlugs: [
+            ...new Set(state.progress.pretest.testedOutSlugs.map(state.currentSlug)),
+          ],
+        };
+
   const snapshot = Effect.fn("LearnService.snapshot")(function* (state: Assembled) {
     const updatedAt = yield* now;
     const activeNodeSlug = defaultActiveSlug(state);
@@ -2106,6 +2151,8 @@ const make = Effect.gen(function* () {
       new Set(state.course.nodes.map((node) => node.slug)),
       state.course.relationships,
     );
+    const pretestSample = samplePretestForState(state);
+    const pretest = currentPretestOf(state);
     return {
       courseId: state.courseId,
       courseIdSource: state.results.found.idSource,
@@ -2198,6 +2245,8 @@ const make = Effect.gen(function* () {
         : { lastActiveAt: state.progress.lastActiveAt }),
       ...(state.results.issue === undefined ? {} : { resultsIssue: state.results.issue }),
       resultsKey: LearnCourseResults.learnResultsKeyOf(state.results.found),
+      ...(pretest === undefined ? {} : { pretest }),
+      ...(pretestSample.available ? { pretestAvailable: true } : {}),
     } satisfies LearnTreeSnapshot;
   });
 
@@ -3972,6 +4021,180 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const getPretest: LearnService["Service"]["getPretest"] = Effect.fn("LearnService.getPretest")(
+    function* (input) {
+      const state = yield* load(input);
+      const sample = samplePretestForState(state);
+      const pretest = currentPretestOf(state);
+      return {
+        available: sample.available,
+        questions: sample.questions,
+        eligibleNodeCount: sample.eligibleNodeCount,
+        handsOnNodeCount: sample.handsOnSlugs.length,
+        ...(pretest === undefined ? {} : { pretest }),
+      } satisfies LearnGetPretestResult;
+    },
+  );
+
+  const submitPretest: LearnService["Service"]["submitPretest"] = Effect.fn(
+    "LearnService.submitPretest",
+  )(function* (input) {
+    const outcome = yield* locked(
+      Effect.gen(function* () {
+        const state = yield* loadForChange(input);
+        const sample = samplePretestForState(state);
+        if (!sample.available) {
+          return yield* new LearnInvalidRequestError({ reason: "pretest-unavailable" });
+        }
+        const grading = gradeLearnPretest(sample, input.answers);
+        const ranAt = yield* now;
+        const saved = yield* save(
+          state,
+          (latest) => {
+            const { progress } = latest;
+            const nodes = { ...progress.nodes };
+            const qualifiedSlugs = grading.qualifiedNodeSlugs.filter((slug) =>
+              latest.bySlug.has(slug),
+            );
+            const testedOut = new Set<string>();
+            const settled = new Set<string>();
+            // Testing out a concept node can unlock downstream concept nodes, so statuses are
+            // re-derived per round; a node still locked behind an excluded procedure/design node
+            // is never marked tested out.
+            let current = latest;
+            let advanced = true;
+            while (advanced) {
+              advanced = false;
+              for (const slug of qualifiedSlugs) {
+                if (settled.has(slug)) continue;
+                const assembledNode = current.bySlug.get(slug);
+                if (assembledNode === undefined || assembledNode.status === "locked") continue;
+                settled.add(slug);
+                const nodeState = nodeProgress(progress, slug);
+                // Preserve nodes the learner already earned directly so pretest never wipes real mastery.
+                if (assembledNode.status === "owned" && nodeState.testedOut !== true) continue;
+                const nodeScore = grading.nodeScores.get(slug) ?? 1;
+                const result: LearnCheckResult = {
+                  passed: true,
+                  exitCode: 0,
+                  output: `Course pretest passed (${Math.round(nodeScore * 100)}%).`,
+                  truncated: false,
+                  usedDirenv: false,
+                  ranAt,
+                  verifier: "quiz",
+                  score: nodeScore,
+                };
+                nodes[slug] = {
+                  ...withoutPassedAssessmentRevision(
+                    withoutLastRecheckFailure(withoutTwinRep(withoutCheckCriteria(nodeState))),
+                  ),
+                  hintLevel: 0,
+                  lastCheck: result,
+                  fsrs: reviewFsrsCard(nodeState.fsrs, 3, ranAt),
+                  testedOut: true,
+                  checkHistory: [...nodeState.checkHistory, { ranAt, passed: true }].slice(
+                    -CHECK_HISTORY_LIMIT,
+                  ),
+                };
+                testedOut.add(slug);
+                advanced = true;
+              }
+              if (advanced) {
+                current = assemble(latest, {
+                  ...latest.results,
+                  progress: { ...progress, nodes: { ...nodes } },
+                });
+              }
+            }
+            const testedOutSlugs = qualifiedSlugs.filter((slug) => testedOut.has(slug));
+            const mergedTestedOutSlugs = [
+              ...new Set([...(progress.pretest?.testedOutSlugs ?? []), ...testedOutSlugs]),
+            ];
+            return Result.succeed({
+              progress: {
+                ...progress,
+                nodes,
+                lastActiveAt: ranAt,
+                pretest: {
+                  status: "completed" as const,
+                  at: ranAt,
+                  score: grading.score,
+                  testedOutSlugs: mergedTestedOutSlugs,
+                },
+                ...(testedOutSlugs.length === 0
+                  ? {}
+                  : {
+                      lastSessionHandoff: {
+                        nodeSlug: testedOutSlugs[0]!,
+                        summary:
+                          `Skipped ${testedOutSlugs.length} concept lesson(s) via course pretest.`.slice(
+                            0,
+                            500,
+                          ),
+                        updatedAt: ranAt,
+                      },
+                    }),
+              },
+              value: testedOutSlugs,
+            });
+          },
+          { trackAutoWriteRevision: (slugs) => slugs.length > 0 },
+        );
+        return {
+          result: {
+            score: grading.score,
+            correctCount: grading.correctCount,
+            totalCount: grading.totalCount,
+            testedOutSlugs: saved.value,
+            handsOnSlugs: sample.handsOnSlugs,
+            tree: yield* snapshot(saved.state),
+          } satisfies LearnSubmitPretestResult,
+          committedResult: saved.value.length > 0 ? saved.committedResult : undefined,
+        };
+      }),
+    );
+    if (outcome.committedResult !== undefined) {
+      yield* notifyResultSaved(outcome.committedResult);
+    }
+    return outcome.result;
+  });
+
+  const dismissPretest: LearnService["Service"]["dismissPretest"] = Effect.fn(
+    "LearnService.dismissPretest",
+  )(function* (input) {
+    const outcome = yield* locked(
+      Effect.gen(function* () {
+        const state = yield* loadForChange(input);
+        if (state.progress.pretest !== undefined) {
+          return { state };
+        }
+        const nowIso = yield* now;
+        const saved = yield* save(
+          state,
+          ({ progress }) => {
+            if (progress.pretest !== undefined) {
+              return Result.succeed({ progress, value: undefined });
+            }
+            return Result.succeed({
+              progress: {
+                ...progress,
+                pretest: {
+                  status: "dismissed" as const,
+                  at: nowIso,
+                  testedOutSlugs: [],
+                },
+              },
+              value: undefined,
+            });
+          },
+          { trackAutoWriteRevision: () => false },
+        );
+        return { state: saved.state };
+      }),
+    );
+    return yield* snapshot(outcome.state);
+  });
+
   const preflight: LearnService["Service"]["preflight"] = Effect.fn("LearnService.preflight")(
     function* (input) {
       const workspace = yield* overlay.resolveWorkspace(input.workspaceRoot);
@@ -4432,6 +4655,9 @@ const make = Effect.gen(function* () {
     removeJournalEntry,
     testOutCluster,
     redoCluster,
+    getPretest,
+    submitPretest,
+    dismissPretest,
     preflight,
     compileCourse,
     recordWager,

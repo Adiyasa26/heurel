@@ -208,6 +208,7 @@ const StateData = Schema.Struct({
   lastSessionHandoff: LearnProgressFile.fields.lastSessionHandoff,
   lastActiveAt: LearnProgressFile.fields.lastActiveAt,
   introSeenAt: LearnProgressFile.fields.introSeenAt,
+  pretest: LearnProgressFile.fields.pretest,
   activeRoute: Schema.optional(LearnActiveRoute),
 });
 
@@ -399,6 +400,22 @@ const replaceLesson = (db: NodeSqlite.DatabaseSync, fromId: string, toId: string
       updateRoute.run(JSON.stringify({ ...route, stepIds }), row.seq);
     }
   }
+  const [stateRow] = query<{ data: string }>(db, "SELECT data FROM state WHERE id = 1");
+  if (stateRow !== undefined) {
+    const state = parseRow(stateRow.data, (stored) => stored);
+    const pretest =
+      typeof state.pretest === "object" && state.pretest !== null
+        ? (state.pretest as JsonObject)
+        : undefined;
+    if (pretest !== undefined && Array.isArray(pretest.testedOutLessonIds)) {
+      const testedOutLessonIds = [...new Set(pretest.testedOutLessonIds)];
+      if (testedOutLessonIds.length < pretest.testedOutLessonIds.length) {
+        db.prepare("UPDATE state SET data = ? WHERE id = 1").run(
+          JSON.stringify({ ...state, pretest: { ...pretest, testedOutLessonIds } }),
+        );
+      }
+    }
+  }
   db.prepare("DELETE FROM lesson_names WHERE lesson_id = ?").run(fromId);
   db.prepare("DELETE FROM lessons WHERE id = ?").run(fromId);
 };
@@ -500,8 +517,47 @@ const readStateRow = (db: NodeSqlite.DatabaseSync): JsonObject => {
   return parseRow(row?.data ?? "{}", (stored) => stored);
 };
 
+const decodePretest = (lookup: LessonLookup, raw: unknown): JsonObject | undefined => {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const { testedOutLessonIds, ...rest } = raw as JsonObject;
+  const ids = Array.isArray(testedOutLessonIds) ? testedOutLessonIds : [];
+  const testedOutSlugs = [
+    ...new Set(ids.flatMap((id) => (typeof id === "string" ? (lookup.slugOf(id) ?? []) : []))),
+  ];
+  return { ...rest, testedOutSlugs };
+};
+
+const encodePretest = (
+  lookup: LessonLookup,
+  encodedPretest: unknown,
+  storedPretest: unknown,
+): JsonObject | undefined => {
+  if (typeof encodedPretest !== "object" || encodedPretest === null) return undefined;
+  const { testedOutSlugs, ...rest } = encodedPretest as JsonObject;
+  const currentIds = (Array.isArray(testedOutSlugs) ? testedOutSlugs : []).flatMap((slug) =>
+    typeof slug === "string" ? [lookup.idOf(slug)] : [],
+  );
+  const storedRecord =
+    typeof storedPretest === "object" && storedPretest !== null
+      ? (storedPretest as JsonObject)
+      : undefined;
+  const hiddenIds =
+    storedRecord !== undefined &&
+    storedRecord.status === rest.status &&
+    storedRecord.at === rest.at &&
+    Array.isArray(storedRecord.testedOutLessonIds)
+      ? storedRecord.testedOutLessonIds.filter(
+          (id): id is string => typeof id === "string" && lookup.slugOf(id) === undefined,
+        )
+      : [];
+  return {
+    ...rest,
+    testedOutLessonIds: [...new Set([...currentIds, ...hiddenIds])],
+  };
+};
+
 const decodeStateRow = (lookup: LessonLookup, stored: JsonObject): JsonObject => {
-  const { activeRoute, lastSessionHandoff, ...rest } = renameField(
+  const { activeRoute, lastSessionHandoff, pretest, ...rest } = renameField(
     stored,
     "activeLessonId",
     "activeNodeSlug",
@@ -514,9 +570,11 @@ const decodeStateRow = (lookup: LessonLookup, stored: JsonObject): JsonObject =>
     lookup.slugOf,
   );
   const route = renameField((activeRoute ?? {}) as JsonObject, "goalId", "goalSlug", lookup.slugOf);
+  const decodedPretest = decodePretest(lookup, pretest);
   return {
     ...rest,
     ...(handoff.nodeSlug === undefined ? {} : { lastSessionHandoff: handoff }),
+    ...(decodedPretest === undefined ? {} : { pretest: decodedPretest }),
     ...(route.goalSlug === undefined && route.routeId === undefined ? {} : { activeRoute: route }),
   };
 };
@@ -805,11 +863,14 @@ const encodeStateRow = (
     lastSessionHandoff: progress.lastSessionHandoff,
     lastActiveAt: progress.lastActiveAt,
     introSeenAt: progress.introSeenAt,
+    pretest: progress.pretest,
     activeRoute: routes.active,
   }) as JsonObject;
+  const { pretest: rawPretest, ...stateWithoutPretest } = state;
+  const encodedPretest = encodePretest(lookup, rawPretest, stored.pretest);
   const encoded = mapNestedField(
     mapNestedField(
-      renameField(state, "activeNodeSlug", "activeLessonId", lookup.idOf),
+      renameField(stateWithoutPretest, "activeNodeSlug", "activeLessonId", lookup.idOf),
       "lastSessionHandoff",
       (handoff) => renameField(handoff, "nodeSlug", "lessonId", lookup.idOf),
     ),
@@ -821,6 +882,7 @@ const encodeStateRow = (
     encoded[field] ?? (shown[shownAs] === undefined ? stored[field] : undefined);
   return {
     ...encoded,
+    ...(encodedPretest === undefined ? {} : { pretest: encodedPretest }),
     activeLessonId: keepHidden("activeLessonId", "activeNodeSlug"),
     lastSessionHandoff: keepHidden("lastSessionHandoff"),
     activeRoute: keepHidden("activeRoute"),
@@ -1114,6 +1176,7 @@ const collectReferencedSlugs = ({ progress, routes }: LearnProgressRecords) => [
   ...Object.keys(progress.nodes),
   ...Object.values(progress.nodes).flatMap((node) => node.twinRep?.nodeSlug ?? []),
   ...[progress.activeNodeSlug, progress.lastSessionHandoff?.nodeSlug].flatMap((slug) => slug ?? []),
+  ...(progress.pretest?.testedOutSlugs ?? []),
   ...[progress.mistakes, progress.evidence, progress.disputes].flatMap((entries) =>
     (entries ?? []).map((entry) => entry.nodeSlug),
   ),

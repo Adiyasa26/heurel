@@ -231,6 +231,8 @@ export interface CourseDetailsCardProps {
   readonly announceWriting?: boolean | undefined;
   /** Filters the map to due reviews; without it the welcome back offers no reviews first. */
   readonly onShowDueReviews?: (() => void) | undefined;
+  /** Opens the optional course pretest ("Check what I know") from the course details menu. */
+  readonly onOpenPretest?: (() => void) | undefined;
   /** Live desktop Hands-On overlay toggle for the selected module. */
   readonly handsOn?:
     | {
@@ -289,6 +291,7 @@ export function CourseDetailsCard({
   onRouteGoalChange,
   routeSlugs,
   onShowDueReviews,
+  onOpenPretest,
   handsOn,
   courseWriting = null,
   announceWriting = true,
@@ -323,6 +326,7 @@ export function CourseDetailsCard({
                 routeSlugs={previewingRecommendation ? [] : routeSlugs}
                 onRouteGoalChange={onRouteGoalChange}
                 onShowDueReviews={onShowDueReviews}
+                onOpenPretest={onOpenPretest}
                 courseWriting={courseWriting}
                 announceWriting={announceWriting}
                 expanded={projectOpen}
@@ -445,13 +449,19 @@ function ProjectSection({
   routeSlugs,
   onRouteGoalChange,
   onShowDueReviews,
+  onOpenPretest,
   courseWriting,
   announceWriting,
   expanded,
   onToggle,
 }: Pick<
   CourseDetailsCardProps,
-  "enrichment" | "tree" | "onOpenLesson" | "onRouteGoalChange" | "onShowDueReviews"
+  | "enrichment"
+  | "tree"
+  | "onOpenLesson"
+  | "onRouteGoalChange"
+  | "onShowDueReviews"
+  | "onOpenPretest"
 > & {
   readonly routeSlugs: ReadonlyArray<string>;
   readonly courseWriting: LearnCourseWriting | null;
@@ -590,6 +600,17 @@ function ProjectSection({
               </div>
             ) : null}
             <MasteryRow tree={tree} />
+            {onOpenPretest ? (
+              <ThreadDetailsControl
+                data-testid="learn-details-open-pretest"
+                onClick={onOpenPretest}
+              >
+                <ListChecksIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+                <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+                  <T>Check what I know</T>
+                </span>
+              </ThreadDetailsControl>
+            ) : null}
             {enrichment}
           </>
         ) : null}

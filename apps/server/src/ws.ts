@@ -3836,6 +3836,12 @@ const layerWsRpc = (
             learn.testOutCluster(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnRedoCluster]: (input) =>
             learn.redoCluster(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnGetPretest]: (input) =>
+            learn.getPretest(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnSubmitPretest]: (input) =>
+            learn.submitPretest(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnDismissPretest]: (input) =>
+            learn.dismissPretest(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnPreflight]: (input) =>
             learn.preflight(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnCompileCourse]: (input) =>

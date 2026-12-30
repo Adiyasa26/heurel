@@ -36,6 +36,9 @@ import type {
   LearnWriteNextChapterResult,
   LearnPreflightResult,
   LearnCourseCompileReport,
+  LearnDismissPretestInput,
+  LearnGetPretestInput,
+  LearnGetPretestResult,
   LearnGetTreeInput,
   LearnMarkReadInput,
   LearnNodeDocument,
@@ -57,6 +60,8 @@ import type {
   LearnSaveProblem,
   LearnSetDepthInput,
   LearnStartTwinRepInput,
+  LearnSubmitPretestInput,
+  LearnSubmitPretestResult,
   LearnTestOutClusterInput,
   LearnTestOutClusterResult,
   LearnTreeSnapshot,
@@ -219,6 +224,18 @@ const learnEnvironment = {
   redoCluster: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:redoCluster",
     tag: WS_METHODS.learnRedoCluster,
+  }),
+  getPretest: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:getPretest",
+    tag: WS_METHODS.learnGetPretest,
+  }),
+  submitPretest: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:submitPretest",
+    tag: WS_METHODS.learnSubmitPretest,
+  }),
+  dismissPretest: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:dismissPretest",
+    tag: WS_METHODS.learnDismissPretest,
   }),
   listResults: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:listResults",
@@ -562,6 +579,9 @@ export interface LearnStudioPermissions extends LearnPermissions {
   readonly canRemoveJournalEntry: boolean;
   readonly canTestOutCluster: boolean;
   readonly canRedoCluster: boolean;
+  readonly canGetPretest: boolean;
+  readonly canSubmitPretest: boolean;
+  readonly canDismissPretest: boolean;
   readonly canChooseResults: boolean;
   readonly canReviewPracticeSnapshot: boolean;
 }
@@ -606,6 +626,13 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
     learnEnvironment.testOutCluster.permissionAtom(environmentId),
   );
   const canRedoCluster = useAtomValue(learnEnvironment.redoCluster.permissionAtom(environmentId));
+  const canGetPretest = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
+  const canSubmitPretest = useAtomValue(
+    learnEnvironment.submitPretest.permissionAtom(environmentId),
+  );
+  const canDismissPretest = useAtomValue(
+    learnEnvironment.dismissPretest.permissionAtom(environmentId),
+  );
   const canChooseResults = useAtomValue(
     learnEnvironment.chooseResults.permissionAtom(environmentId),
   );
@@ -634,6 +661,9 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
     canRemoveJournalEntry,
     canTestOutCluster,
     canRedoCluster,
+    canGetPretest,
+    canSubmitPretest,
+    canDismissPretest,
     canChooseResults,
     canReviewPracticeSnapshot,
   };
@@ -844,6 +874,15 @@ export interface LearnStudioRpcClient extends LearnRpcClient {
   ) => Promise<LearnCallResult<LearnTestOutClusterResult>>;
   readonly redoCluster: (
     input: LearnRedoClusterInput,
+  ) => Promise<LearnCallResult<LearnTreeSnapshot>>;
+  readonly getPretest: (
+    input: LearnGetPretestInput,
+  ) => Promise<LearnCallResult<LearnGetPretestResult>>;
+  readonly submitPretest: (
+    input: LearnSubmitPretestInput,
+  ) => Promise<LearnCallResult<LearnSubmitPretestResult>>;
+  readonly dismissPretest: (
+    input: LearnDismissPretestInput,
   ) => Promise<LearnCallResult<LearnTreeSnapshot>>;
   /** The sets of results this course can use, for the question and for the course menu. */
   readonly listResults: (
@@ -1149,6 +1188,15 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
   const runRedoCluster = useAtomCommand(learnEnvironment.redoCluster, {
     reportFailure: false,
   });
+  const runGetPretest = useAtomCommand(learnEnvironment.getPretest, {
+    reportFailure: false,
+  });
+  const runSubmitPretest = useAtomCommand(learnEnvironment.submitPretest, {
+    reportFailure: false,
+  });
+  const runDismissPretest = useAtomCommand(learnEnvironment.dismissPretest, {
+    reportFailure: false,
+  });
   const runListResults = useAtomCommand(learnEnvironment.listResults, { reportFailure: false });
   const runChooseResults = useAtomCommand(learnEnvironment.chooseResults, {
     reportFailure: false,
@@ -1370,6 +1418,30 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
         m,
         await runReviewPracticeSnapshot({ environmentId, input }),
         m(msg("Failed to review the practice picture.")),
+      );
+    },
+    getPretest: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runGetPretest({ environmentId, input }),
+        m(msg("Failed to load pretest questions.")),
+      );
+    },
+    submitPretest: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runSubmitPretest({ environmentId, input }),
+        m(msg("Failed to grade pretest answers.")),
+      );
+    },
+    dismissPretest: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runDismissPretest({ environmentId, input }),
+        m(msg("Failed to skip pretest.")),
       );
     },
   };

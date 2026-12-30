@@ -83,6 +83,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.learnRemoveJournalEntry]: AuthFilesystemWriteScope,
   [WS_METHODS.learnTestOutCluster]: AuthFilesystemWriteScope,
   [WS_METHODS.learnRedoCluster]: AuthFilesystemWriteScope,
+  [WS_METHODS.learnSubmitPretest]: AuthFilesystemWriteScope,
+  [WS_METHODS.learnDismissPretest]: AuthFilesystemWriteScope,
   [WS_METHODS.learnRecordWager]: AuthFilesystemWriteScope,
   [WS_METHODS.learnDisputeEvidence]: AuthFilesystemWriteScope,
   // Supplying a live desktop observation settles a tutor turn's request on the active thread.

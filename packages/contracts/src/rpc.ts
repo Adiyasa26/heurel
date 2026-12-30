@@ -583,6 +583,11 @@ import {
   LearnRecordReviewInput,
   LearnRecordWagerInput,
   LearnRedoClusterInput,
+  LearnGetPretestInput,
+  LearnGetPretestResult,
+  LearnSubmitPretestInput,
+  LearnSubmitPretestResult,
+  LearnDismissPretestInput,
   LearnRemoveJournalEntryInput,
   LearnRemoveMaterialInput,
   LearnRequestHintInput,
@@ -917,6 +922,9 @@ export const WS_METHODS = {
   learnRemoveJournalEntry: "learn.removeJournalEntry",
   learnTestOutCluster: "learn.testOutCluster",
   learnRedoCluster: "learn.redoCluster",
+  learnGetPretest: "learn.getPretest",
+  learnSubmitPretest: "learn.submitPretest",
+  learnDismissPretest: "learn.dismissPretest",
   learnPreflight: "learn.preflight",
   learnCompileCourse: "learn.compileCourse",
   learnRecordWager: "learn.recordWager",
@@ -2025,6 +2033,24 @@ const WsLearnTestOutClusterRpc = Rpc.make(WS_METHODS.learnTestOutCluster, {
 
 const WsLearnRedoClusterRpc = Rpc.make(WS_METHODS.learnRedoCluster, {
   payload: LearnRedoClusterInput,
+  success: LearnTreeSnapshot,
+  error: LearnRpcFailure,
+});
+
+const WsLearnGetPretestRpc = Rpc.make(WS_METHODS.learnGetPretest, {
+  payload: LearnGetPretestInput,
+  success: LearnGetPretestResult,
+  error: LearnRpcFailure,
+});
+
+const WsLearnSubmitPretestRpc = Rpc.make(WS_METHODS.learnSubmitPretest, {
+  payload: LearnSubmitPretestInput,
+  success: LearnSubmitPretestResult,
+  error: LearnRpcFailure,
+});
+
+const WsLearnDismissPretestRpc = Rpc.make(WS_METHODS.learnDismissPretest, {
+  payload: LearnDismissPretestInput,
   success: LearnTreeSnapshot,
   error: LearnRpcFailure,
 });
@@ -3397,6 +3423,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnRemoveJournalEntryRpc,
   WsLearnTestOutClusterRpc,
   WsLearnRedoClusterRpc,
+  WsLearnGetPretestRpc,
+  WsLearnSubmitPretestRpc,
+  WsLearnDismissPretestRpc,
   WsLearnPreflightRpc,
   WsLearnCompileCourseRpc,
   WsLearnRecordWagerRpc,

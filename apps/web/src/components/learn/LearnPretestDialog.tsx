@@ -1,0 +1,340 @@
+import type {
+  LearnGetPretestResult,
+  LearnPretestAnswer,
+  LearnPretestQuestion,
+  LearnSubmitPretestResult,
+} from "@heurel/contracts/learn";
+import { part, plural, T, useGT, Var } from "gt-react";
+import { CheckCircle2Icon } from "lucide-react";
+import { useEffect, useEffectEvent, useState } from "react";
+
+import { Button } from "~/components/ui/button";
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "~/components/ui/dialog";
+import { Spinner } from "~/components/ui/spinner";
+import { cn } from "~/lib/utils";
+import type { LearnStudioRpcClient } from "~/rpc/learn";
+
+import { LearnDataFigureView } from "./LearnDataFigure";
+
+export interface LearnPretestDialogProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly workspaceRoot: string;
+  readonly courseId: string;
+  readonly resultsKey?: string | undefined;
+  readonly client: Pick<LearnStudioRpcClient, "getPretest" | "submitPretest">;
+  readonly canSubmit: boolean;
+  readonly onCompleted: (result: LearnSubmitPretestResult) => void;
+}
+
+const questionKey = (question: Pick<LearnPretestQuestion, "nodeSlug" | "questionId">) =>
+  `${question.nodeSlug}\0${question.questionId}`;
+
+function LearnPretestDialogBody({
+  onOpenChange,
+  workspaceRoot,
+  courseId,
+  resultsKey,
+  client,
+  canSubmit,
+  onCompleted,
+}: Omit<LearnPretestDialogProps, "open">) {
+  const gt = useGT();
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [pretest, setPretest] = useState<LearnGetPretestResult | null>(null);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [selections, setSelections] = useState<Readonly<Record<string, ReadonlyArray<number>>>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [result, setResult] = useState<LearnSubmitPretestResult | null>(null);
+
+  const fetchPretest = useEffectEvent(() => client.getPretest({ workspaceRoot, courseId }));
+
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- loads fresh redacted pretest questions from the server while the dialog is mounted
+  useEffect(() => {
+    let active = true;
+    void fetchPretest().then((response) => {
+      if (!active) return;
+      setLoading(false);
+      if (!response.ok) {
+        setLoadError(response.message);
+        return;
+      }
+      setLoadError(null);
+      setPretest(response.data);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const questions = pretest?.questions ?? [];
+  const question = questions[currentIndex];
+  const currentKey = question ? questionKey(question) : "";
+  const currentSelection = question ? (selections[currentKey] ?? []) : [];
+
+  const toggleSingleChoice = (index: number) => {
+    if (!question) return;
+    setSelections((prev) => ({ ...prev, [currentKey]: [index] }));
+    setSubmitError(null);
+  };
+
+  const toggleMultiChoice = (index: number) => {
+    if (!question) return;
+    setSelections((prev) => {
+      const existing = prev[currentKey] ?? [];
+      const next = existing.includes(index)
+        ? existing.filter((value) => value !== index)
+        : [...existing, index].toSorted((a, b) => a - b);
+      return { ...prev, [currentKey]: next };
+    });
+    setSubmitError(null);
+  };
+
+  const handleSubmit = async () => {
+    if (submitting || !canSubmit || !pretest?.available || questions.length === 0) return;
+    setSubmitting(true);
+    setSubmitError(null);
+    const answers: ReadonlyArray<LearnPretestAnswer> = questions.map((entry) => ({
+      nodeSlug: entry.nodeSlug,
+      questionId: entry.questionId,
+      selectedIndices: selections[questionKey(entry)] ?? [],
+    }));
+    const response = await client.submitPretest({
+      workspaceRoot,
+      courseId,
+      resultsKey,
+      answers,
+    });
+    setSubmitting(false);
+    if (!response.ok) {
+      setSubmitError(response.message);
+      return;
+    }
+    setResult(response.data);
+    onCompleted(response.data);
+  };
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          <T>Check what I know</T>
+        </DialogTitle>
+        <DialogDescription>
+          <T>Hands-on exercises still need a real check.</T>
+        </DialogDescription>
+      </DialogHeader>
+
+      <DialogPanel>
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
+            <Spinner size="sm" />
+            <span>
+              <T>Loading pretest...</T>
+            </span>
+          </div>
+        ) : loadError !== null ? (
+          <div role="alert" className="text-sm text-destructive">
+            {loadError}
+          </div>
+        ) : result !== null ? (
+          <div data-testid="learn-pretest-summary" className="space-y-3 py-2">
+            <div className="flex items-start gap-2.5 rounded-lg border border-border bg-muted/40 p-4">
+              <CheckCircle2Icon
+                aria-hidden="true"
+                className="mt-0.5 size-5 shrink-0 text-success"
+              />
+              <div className="min-w-0 space-y-1.5">
+                <p className="text-sm font-medium text-foreground">
+                  {gt`Skipped ${plural(
+                    { skipped: result.testedOutSlugs.length },
+                    {
+                      "=1": "1 concept lesson",
+                      other: part`${{ skipped: result.testedOutSlugs.length }} concept lessons`,
+                    },
+                  )}. ${plural(
+                    { handsOn: result.handsOnSlugs.length },
+                    {
+                      "=1": "1 hands-on exercise stays open for real practice",
+                      other: part`${{ handsOn: result.handsOnSlugs.length }} hands-on exercises stay open for real practice`,
+                    },
+                  )}.`}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  <T>
+                    Answered <Var>{result.correctCount}</Var> of <Var>{result.totalCount}</Var>{" "}
+                    questions correctly. You can still open and practice any skipped lesson anytime.
+                  </T>
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : !pretest?.available || !question ? (
+          <p className="py-4 text-sm text-muted-foreground">
+            <T>No pretest questions are available for this course.</T>
+          </p>
+        ) : (
+          <div data-testid="learn-pretest-question" className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span data-testid="learn-pretest-progress" className="font-medium text-foreground">
+                {gt`Question ${{ current: currentIndex + 1 }} of ${{ total: questions.length }}`}
+              </span>
+              <span className="truncate">{question.nodeTitle}</span>
+            </div>
+
+            {question.figure !== undefined ? (
+              <LearnDataFigureView
+                key={`${question.nodeSlug}:${question.questionId}:${question.figure.id}`}
+                spec={question.figure}
+              />
+            ) : null}
+
+            <fieldset className="space-y-2.5">
+              <legend className="text-sm leading-relaxed font-medium text-foreground">
+                {question.prompt}
+              </legend>
+              {question.kind === "multi-choice" ? (
+                <p className="text-xs text-muted-foreground">
+                  <T>Select all that apply.</T>
+                </p>
+              ) : null}
+              <div className="space-y-2 pt-1">
+                {(() => {
+                  const seenOptions = new Map<string, number>();
+                  return question.options.map((option, optionIndex) => {
+                    const occurrence = (seenOptions.get(option) ?? 0) + 1;
+                    seenOptions.set(option, occurrence);
+                    const checked = currentSelection.includes(optionIndex);
+                    const inputId = `learn-pretest-opt-${currentIndex}-${optionIndex}`;
+                    return (
+                      <label
+                        key={`${currentKey}:${option}:${occurrence}`}
+                        htmlFor={inputId}
+                        className={cn(
+                          "flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 text-sm transition-colors",
+                          checked
+                            ? "border-primary bg-primary/5 text-foreground"
+                            : "border-border bg-card/50 text-foreground hover:bg-muted/40",
+                        )}
+                      >
+                        <input
+                          id={inputId}
+                          type={question.kind === "multi-choice" ? "checkbox" : "radio"}
+                          name={
+                            question.kind === "single-choice"
+                              ? `pretest-${currentIndex}`
+                              : undefined
+                          }
+                          checked={checked}
+                          onChange={() =>
+                            question.kind === "multi-choice"
+                              ? toggleMultiChoice(optionIndex)
+                              : toggleSingleChoice(optionIndex)
+                          }
+                          className="mt-0.5 shrink-0"
+                        />
+                        <span className="min-w-0 leading-snug wrap-anywhere">{option}</span>
+                      </label>
+                    );
+                  });
+                })()}
+              </div>
+            </fieldset>
+
+            {submitError !== null ? (
+              <div role="alert" className="text-xs text-destructive">
+                {submitError}
+              </div>
+            ) : null}
+          </div>
+        )}
+      </DialogPanel>
+
+      <DialogFooter>
+        {result !== null ? (
+          <Button data-testid="learn-pretest-back-to-map" onClick={() => onOpenChange(false)}>
+            <T>Back to map</T>
+          </Button>
+        ) : loading || loadError !== null || !pretest?.available || !question ? (
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            <T>Close</T>
+          </Button>
+        ) : (
+          <div className="flex w-full items-center justify-between gap-2">
+            <Button
+              variant="outline"
+              disabled={currentIndex === 0 || submitting}
+              onClick={() => setCurrentIndex((index) => Math.max(0, index - 1))}
+            >
+              <T>Back</T>
+            </Button>
+            <div className="flex items-center gap-2">
+              {currentIndex < questions.length - 1 ? (
+                <Button
+                  data-testid="learn-pretest-next"
+                  disabled={submitting}
+                  onClick={() =>
+                    setCurrentIndex((index) => Math.min(questions.length - 1, index + 1))
+                  }
+                >
+                  <T>Next</T>
+                </Button>
+              ) : (
+                <Button
+                  data-testid="learn-pretest-submit"
+                  disabled={submitting || !canSubmit}
+                  onClick={() => void handleSubmit()}
+                >
+                  {submitting ? <T>Checking...</T> : <T>Finish and check</T>}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+      </DialogFooter>
+    </>
+  );
+}
+
+export function LearnPretestDialog({
+  open,
+  onOpenChange,
+  workspaceRoot,
+  courseId,
+  resultsKey,
+  client,
+  canSubmit,
+  onCompleted,
+}: LearnPretestDialogProps) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogPopup
+        data-testid="learn-pretest-dialog"
+        className="max-h-[min(44rem,calc(100dvh-4rem))] max-w-2xl"
+      >
+        {open ? (
+          <LearnPretestDialogBody
+            key={`${workspaceRoot}:${courseId}:${resultsKey ?? ""}`}
+            onOpenChange={onOpenChange}
+            workspaceRoot={workspaceRoot}
+            courseId={courseId}
+            resultsKey={resultsKey}
+            client={client}
+            canSubmit={canSubmit}
+            onCompleted={onCompleted}
+          />
+        ) : null}
+      </DialogPopup>
+    </Dialog>
+  );
+}
