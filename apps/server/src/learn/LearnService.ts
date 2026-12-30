@@ -1074,16 +1074,39 @@ const withStatuses = (
   return nodes.map((node) => ({ ...node, status: statuses.get(node.slug) ?? "active" }));
 };
 
+/** The course's last project; an earlier one never stands in for it. */
+const finalCapstoneSlug = ({ course, nodes }: Pick<DescribedCourse, "course" | "nodes">) => {
+  const goal = resolveLearnRecommendedGoal(nodes, course.recommendedGoal);
+  const isCapstone = (node: DescribedCourse["nodes"][number]) => node.role === "capstone";
+  return (
+    nodes.find((node) => node.slug === goal && isCapstone(node)) ?? nodes.findLast(isCapstone)
+  )?.slug;
+};
+
+/** Ends an unpassed try at a project that is no longer the last one, so its pass finishes nothing. */
+const withCurrentChallenge = (
+  described: DescribedCourse,
+  progress: LearnOverlayService.LearnProgress,
+): LearnOverlayService.LearnProgress => {
+  const { capstoneChallenge, ...rest } = progress;
+  return capstoneChallenge === undefined ||
+    capstoneChallenge.completedAt !== undefined ||
+    capstoneChallenge.capstoneSlug === finalCapstoneSlug(described)
+    ? progress
+    : rest;
+};
+
 const assemble = (
   described: DescribedCourse,
   results: LearnCourseResults.LearnCourseState,
 ): Assembled => {
-  const nodes = withStatuses(described.nodes, results.progress);
+  const progress = withCurrentChallenge(described, results.progress);
+  const nodes = withStatuses(described.nodes, progress);
   return {
     ...described,
     courseId: results.found.courseId,
     results,
-    progress: results.progress,
+    progress,
     nodes,
     bySlug: new Map(nodes.map((node) => [node.slug, node])),
   };
@@ -1597,13 +1620,9 @@ const canCertifyMastery = (node: AssembledNode) =>
     readiness: node.masteryReadiness,
   });
 
-/** The course's final project, when it can be started early. An earlier project never stands in. */
+/** The course's final project, when it can be started early. */
 const earlyCapstoneOf = (state: Assembled) => {
-  const goal = resolveLearnRecommendedGoal(state.nodes, state.course.recommendedGoal);
-  const isCapstone = (node: AssembledNode) => node.role === "capstone";
-  const capstone =
-    state.nodes.find((node) => node.slug === goal && isCapstone(node)) ??
-    state.nodes.findLast(isCapstone);
+  const capstone = state.bySlug.get(finalCapstoneSlug(state) ?? "");
   return capstone !== undefined && capstone.status !== "owned" && canCertifyMastery(capstone)
     ? capstone
     : undefined;
