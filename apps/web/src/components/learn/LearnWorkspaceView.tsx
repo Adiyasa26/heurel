@@ -3378,6 +3378,13 @@ export function LearnWorkspaceView({
                       tree.nodes[0]?.slug;
                     if (target !== undefined) openLesson(target);
                   }}
+                  onOpenDraft={(draftId) => {
+                    if (environmentId === null) return;
+                    void navigate({
+                      to: "/learn/new",
+                      search: { env: environmentId, draft: draftId },
+                    });
+                  }}
                   onShowNote={(note, { reattach }) => {
                     if (note.nodeSlug === undefined) return;
                     openLesson(note.nodeSlug);

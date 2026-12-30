@@ -237,6 +237,7 @@ vi.mock(import("../../state/entities"), async (original) => {
                     learnSimplify: rpc.canSimplify,
                     learnMarginNotes: rpc.canUseNotebook,
                     learnNotebook: rpc.canUseNotebook,
+                    learnCourseFromNotes: rpc.canUseNotebook,
                   },
                 },
               },
@@ -3032,6 +3033,85 @@ describe("LearnWorkspaceView", () => {
     await userEvent.fill(notebook.getByRole("searchbox"), "loops");
     await userEvent.click(notebook.getByRole("button", { name: /Ask about loops/ }));
     await expect.element(reader.getByRole("button", { name: "Close card" })).toBeVisible();
+  });
+
+  it("starts a course from chosen notes, and uses a private one only after a yes", async () => {
+    const at = "2026-12-30T00:00:00.000Z";
+    const noteOf = (id: string, body: string, isPrivate: boolean): LearnNoteRecord => ({
+      id,
+      kind: "note",
+      courseId: NODE.courseId,
+      nodeSlug: NODE.slug,
+      body,
+      isPrivate,
+      createdAt: at,
+      updatedAt: at,
+    });
+    const client = await reset(makeTree(), NODE);
+    const createDraftFromNotes = vi.fn<LearnStudioRpcClient["createDraftFromNotes"]>(async () => ({
+      ok: true,
+      data: {
+        id: "draft-1",
+        revision: 2,
+        phase: "drafting",
+        sources: [],
+        linkedCourses: [],
+        createdAt: at,
+        updatedAt: at,
+      },
+    }));
+    createDraftFromNotes.mockResolvedValueOnce({
+      ok: false,
+      code: "unavailable",
+      message: "Try again later",
+    });
+    rpc.canUseNotebook = true;
+    rpc.client = {
+      ...client,
+      createDraftFromNotes,
+      listNotes: async () => ({ ok: true, data: [] }),
+      getNotebook: async () => ({
+        ok: true,
+        data: {
+          courseId: NODE.courseId,
+          courseTitle: "Blender",
+          items: [
+            noteOf("note-shared", "Scale first", false),
+            noteOf("note-own", "I forget this", true),
+            noteOf("note-other", "Try two loops", false),
+          ],
+        },
+      }),
+    };
+    await using _viewport = await widenViewport();
+    await using screen = await render(<Workspace projectId={PROJECT} initialView="map" />, {
+      router: "/learn",
+    });
+
+    await userEvent.click(page.getByRole("button", { name: "Notebook 3" }));
+    const notebook = page.getByTestId("learn-notebook");
+    await userEvent.click(notebook.getByRole("button", { name: "Select notes" }));
+    await userEvent.click(notebook.getByRole("checkbox", { name: /Scale first/ }));
+    await userEvent.click(notebook.getByRole("checkbox", { name: /I forget this/ }));
+    await expect.element(notebook.getByText("2 selected")).toBeVisible();
+    await userEvent.click(notebook.getByRole("button", { name: "New course from notes" }));
+    expect(createDraftFromNotes).not.toHaveBeenCalled();
+    await userEvent.click(page.getByRole("button", { name: "Include private notes" }));
+    await expect.element(notebook.getByRole("alert")).toHaveTextContent("Try again later");
+    expect(createDraftFromNotes).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        noteIds: ["note-shared", "note-own"],
+        privateNoteIds: ["note-own"],
+      }),
+    );
+
+    await userEvent.click(notebook.getByRole("button", { name: "New course from notes" }));
+    await userEvent.click(page.getByRole("button", { name: "Create without private notes" }));
+    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/learn/new"));
+    expect(createDraftFromNotes).toHaveBeenCalledTimes(2);
+    expect(createDraftFromNotes).toHaveBeenLastCalledWith(
+      expect.objectContaining({ noteIds: ["note-shared"], privateNoteIds: [] }),
+    );
   });
 
   it("keeps the Quick reference collapsed after the article body at Standard depth", async () => {

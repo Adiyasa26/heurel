@@ -638,6 +638,7 @@ import {
   LearnUpdateNoteInput,
   LearnSetNotePrivacyInput,
   LearnReanchorNoteInput,
+  LearnCreateDraftFromNotesInput,
   LearnDeleteNoteInput,
   LearnManualNote,
   LearnMarginQaNote,
@@ -1010,6 +1011,7 @@ export const WS_METHODS = {
   learnSetNotePrivacy: "learn.setNotePrivacy",
   learnReanchorNote: "learn.reanchorNote",
   learnDeleteNote: "learn.deleteNote",
+  learnCreateDraftFromNotes: "learn.createDraftFromNotes",
   learnListSimplifications: "learn.listSimplifications",
   learnSimplifyPassage: "learn.simplifyPassage",
   learnSetSimplificationActive: "learn.setSimplificationActive",
@@ -2426,6 +2428,12 @@ const WsLearnReanchorNoteRpc = Rpc.make(WS_METHODS.learnReanchorNote, {
   error: LearnRpcFailure,
 });
 
+const WsLearnCreateDraftFromNotesRpc = Rpc.make(WS_METHODS.learnCreateDraftFromNotes, {
+  payload: LearnCreateDraftFromNotesInput,
+  success: LearnDraft,
+  error: LearnRpcFailure,
+});
+
 const WsLearnDeleteNoteRpc = Rpc.make(WS_METHODS.learnDeleteNote, {
   payload: LearnDeleteNoteInput,
   success: Schema.Void,
@@ -3658,6 +3666,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnSetNotePrivacyRpc,
   WsLearnReanchorNoteRpc,
   WsLearnDeleteNoteRpc,
+  WsLearnCreateDraftFromNotesRpc,
   WsLearnListSimplificationsRpc,
   WsLearnSimplifyPassageRpc,
   WsLearnSetSimplificationActiveRpc,
