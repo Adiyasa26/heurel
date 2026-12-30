@@ -232,6 +232,21 @@ describe("LearnService", () => {
           )).message,
         ).toContain("not a final project");
 
+        // Passing a project halfway must not finish a course whose last one is not written yet.
+        yield* editMap(workspaceRoot, (course) => {
+          course.nodes.push({ slug: "last-project", role: "capstone" });
+          Object.assign(course, { recommendedGoal: "last-project" });
+        });
+        expect((yield* learn.getTree({ workspaceRoot })).challengeableCapstoneSlug).toBeUndefined();
+        expect(
+          (yield* Effect.flip(learn.startCapstoneChallenge({ workspaceRoot, capstoneSlug })))
+            .message,
+        ).toContain("not a final project");
+        yield* editMap(workspaceRoot, (course) => {
+          course.nodes.pop();
+          Object.assign(course, { recommendedGoal: capstoneSlug });
+        });
+
         const started = yield* learn.startCapstoneChallenge({ workspaceRoot, capstoneSlug });
         expect(statusesOf(started)).toEqual({ ...statusesOf(fresh), [capstoneSlug]: "active" });
         const cancelled = yield* learn.cancelCapstoneChallenge({ workspaceRoot });

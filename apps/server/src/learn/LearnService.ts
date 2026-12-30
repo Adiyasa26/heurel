@@ -1597,8 +1597,17 @@ const canCertifyMastery = (node: AssembledNode) =>
     readiness: node.masteryReadiness,
   });
 
-const canStartCapstoneEarly = (node: AssembledNode) =>
-  node.role === "capstone" && node.status !== "owned" && canCertifyMastery(node);
+/** The course's final project, when it can be started early. An earlier project never stands in. */
+const earlyCapstoneOf = (state: Assembled) => {
+  const goal = resolveLearnRecommendedGoal(state.nodes, state.course.recommendedGoal);
+  const isCapstone = (node: AssembledNode) => node.role === "capstone";
+  const capstone =
+    state.nodes.find((node) => node.slug === goal && isCapstone(node)) ??
+    state.nodes.findLast(isCapstone);
+  return capstone !== undefined && capstone.status !== "owned" && canCertifyMastery(capstone)
+    ? capstone
+    : undefined;
+};
 
 const needsWindowCheck = (node: AssembledNode) =>
   hasExecutableCheck(node) && node.checkSpec === undefined && node.fileCheck === undefined;
@@ -2393,12 +2402,10 @@ const make = Effect.gen(function* () {
     const pretest = currentPretestOf(state);
     const { capstoneChallenge } = state.progress;
     const courseCompletion = courseCompletionOf(state.nodes, state.progress);
-    const earlyCapstones =
-      courseCompletion.status === "in-progress" && capstoneChallenge === undefined
-        ? state.nodes.filter(canStartCapstoneEarly)
-        : [];
     const challengeable =
-      earlyCapstones.find((node) => node.slug === recommendedGoal) ?? earlyCapstones[0];
+      courseCompletion.status === "in-progress" && capstoneChallenge === undefined
+        ? earlyCapstoneOf(state)
+        : undefined;
     return {
       courseId: state.courseId,
       courseIdSource: state.results.found.idSource,
@@ -4637,7 +4644,7 @@ const make = Effect.gen(function* () {
                 new LearnInvalidRequestError({ reason: "capstone-challenge-finished" }),
               );
             }
-            if (!canStartCapstoneEarly(node)) {
+            if (earlyCapstoneOf(latest)?.slug !== node.slug) {
               return Result.fail(
                 new LearnInvalidRequestError({
                   reason: "capstone-challenge-unavailable",
