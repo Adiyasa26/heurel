@@ -307,6 +307,7 @@ export function LearnMarginNotes({
   };
 
   const { target } = notes;
+  const revealedTarget = useRef<LearnNotes["target"]>(null);
   const showTarget = useEffectEvent(({ isLate }: { readonly isLate: boolean }) => {
     const note = notes.notes.find(({ id }) => id === target?.noteId);
     if (note === undefined) return;
@@ -319,7 +320,11 @@ export function LearnMarginNotes({
     const hasPassage = isInText && ranges.has(note.id);
     // The passage can still come, with a later beat or with the rest of the Markdown.
     if (isInText && !hasPassage && !isLate) {
-      if (note.anchor !== undefined) onReveal?.(note.anchor);
+      // Only once, or it takes back a learner who already goes on to another beat.
+      if (note.anchor !== undefined && revealedTarget.current !== target) {
+        revealedTarget.current = target;
+        onReveal?.(note.anchor);
+      }
       return;
     }
     notes.setActiveId(note.id);

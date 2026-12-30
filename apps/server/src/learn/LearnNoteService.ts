@@ -291,9 +291,17 @@ const make = Effect.gen(function* () {
       if (wholeness.includes(false)) {
         return yield* new LearnInvalidRequestError({ reason: "journal-entry-not-whole" });
       }
-      yield* learn.changeJournal(
-        course.workspace,
-        withoutEntries(new Set(leftovers.map(({ id }) => id))),
+      // An entry that changed again since the read stays, and the next read looks at it.
+      yield* learn.changeJournal(course.workspace, (entries) =>
+        withoutEntries(
+          new Set(
+            entries
+              .filter(({ id, text }) =>
+                leftovers.some((entry) => entry.id === id && entry.body === text.trim()),
+              )
+              .map(({ id }) => id),
+          ),
+        )(entries),
       );
     });
     return { cleanUp, settled };
