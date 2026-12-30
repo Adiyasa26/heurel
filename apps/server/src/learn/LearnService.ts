@@ -295,7 +295,7 @@ export class LearnService extends Context.Service<
       courseId: string,
     ) => Effect.Effect<void, LearnError>;
     /**
-     * Removes what Separate left of these notes under an older course id. Does nothing when the
+     * Removes what Separate left of these notes under an older course id. Refuses when the
      * course is not `courseId` any more, because then the newer id has the only good copy.
      */
     readonly dropMarginNoteCopies: (
@@ -2847,7 +2847,9 @@ const make = Effect.gen(function* () {
     "LearnService.dropMarginNoteCopies",
   )(function* (workspace, courseId, notes) {
     const { found } = yield* readMap(workspace, undefined);
-    if (found.courseId !== courseId) return;
+    if (found.courseId !== courseId) {
+      return yield* new LearnInvalidRequestError({ reason: "note-changed" });
+    }
     yield* overlay.dropMarginNoteCopies(workspace, courseId, notes);
   }, locked);
 

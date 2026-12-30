@@ -203,14 +203,15 @@ describe("LearnNoteService", () => {
 
         // Nobody knows what the broken file holds, so only a note that has to leave the folder waits.
         const second = yield* create("Fridays sell out");
-        yield* Effect.flip(
+        const refused = yield* Effect.flip(
           notes.setNotePrivacy({ workspaceRoot, noteId: second.id, isPrivate: true }),
         );
+        expect(refused._tag).toBe("LearnStorageError");
         yield* fs.remove(path.join(workspaceRoot, overlayOf("broken-id")));
 
         // As a read that began before the course was separated and got its id from here.
         const { workspace } = yield* learn.readNoteCourse({ workspaceRoot });
-        yield* learn.dropMarginNoteCopies(workspace, "older-id", [second]);
+        yield* Effect.flip(learn.dropMarginNoteCopies(workspace, "older-id", [second]));
         expect((yield* notes.listNotes({ workspaceRoot })).map(({ id }) => id)).toContain(
           second.id,
         );

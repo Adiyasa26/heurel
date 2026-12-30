@@ -437,7 +437,7 @@ const make = Effect.gen(function* () {
         const { cleanUp, settled } = yield* readSettled(course);
         // The next read tries again. Until then the notes are at least shown as they should be.
         const isMoveUnfinished = yield* cleanUp.pipe(
-          Effect.andThen(dropCopies(course, [...settled.shared, ...settled.own])),
+          Effect.andThen(settled.own.length === 0 ? Effect.void : dropCopies(course, settled.own)),
           Effect.as(false),
           Effect.catch((cause) =>
             Effect.logWarning("Could not finish moving a Learn note.", { cause }).pipe(
