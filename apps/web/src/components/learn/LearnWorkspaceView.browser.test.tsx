@@ -3102,7 +3102,11 @@ describe("LearnWorkspaceView", () => {
       .toHaveTextContent("That place isn't in this course anymore.");
     await expect.element(notebook).toBeVisible();
 
-    // On a narrow window the tutor would cover the lesson.
+    // A tutor that covers the lesson makes room for it, first as large as it gets.
+    await userEvent.click(page.getByRole("button", { name: "Maximize panel" }));
+    await userEvent.click(chat.getByRole("button", { name: "The rule" }));
+    await expect.element(reader.getByText(passage)).toBeInViewport();
+    await expect.element(page.getByRole("button", { name: "Maximize panel" })).toBeVisible();
     await page.viewport(800, 900);
     await userEvent.click(chat.getByRole("button", { name: "The rule" }));
     await expect.element(chat).not.toBeInTheDocument();

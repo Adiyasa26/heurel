@@ -2114,8 +2114,9 @@ export function LearnWorkspaceView({
   const startOpening = useIsLearnPlaceLeft(
     JSON.stringify([environmentId, workspaceRoot, tree?.courseId, selectedSlug, view]),
   );
-  /** On a narrow window the tutor covers the page that a link opens. */
+  /** The tutor covers the page on a narrow window, and when the learner made it as large as it gets. */
   const uncoverPage = () => {
+    setMaximizeRequested(false);
     if (shouldUseRightPanelSheet) useLearnStudioStore.getState().setTutorOpen(false);
   };
   const openCitation: OpenLearnCitation = async (citation) => {

@@ -19,6 +19,17 @@ describe("searchLearnItems", () => {
     expect(find("価格")).toEqual(["ja"]);
     expect(find("주식")).toEqual(["ko"]);
     expect(find("end")).toEqual([]);
+    for (const [query, text] of [
+      ["Docker", "使用Docker部署应用"],
+      ["2024", "我们在2024年开始"],
+      ["ETF", "ETFは便利です"],
+      ["API", "API를 사용한다"],
+    ] as const) {
+      const item = { value: query, title: "", text };
+      expect(searchLearnItems([item], query, { limit: 1, snippetChars: 60 }), query).toHaveLength(
+        1,
+      );
+    }
     expect(find("bond")).toEqual([]);
     expect(find("?!")).toEqual([]);
   });
@@ -26,6 +37,9 @@ describe("searchLearnItems", () => {
   it("shows the found words in a short piece of the text", () => {
     const [hit] = searchLearnItems(items, "paid", { limit: 1, snippetChars: 60 });
     expect(hit!.snippet).toContain("paid");
+    const decomposed = { value: 1, title: "", text: `${"각 ".normalize("NFD").repeat(400)}paid` };
+    const [far] = searchLearnItems([decomposed], "paid", { limit: 1, snippetChars: 60 });
+    expect(far!.snippet).toContain("paid");
     expect(hit!.snippet.length).toBeLessThanOrEqual(62);
   });
 });

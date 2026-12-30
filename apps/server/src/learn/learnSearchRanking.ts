@@ -22,6 +22,10 @@ const UNSPACED =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 const HANGUL = /\p{Script=Hangul}/u;
 
+/** Japanese writes "ETFは" and Korean "API를", so a letter of such a script ends another word. */
+const continuesWord = (char: string, word: string) =>
+  WORD_CHAR.test(char) && !UNSPACED.test(char) && (!HANGUL.test(char) || HANGUL.test(word));
+
 const termsOf = (query: string) => {
   const words = Array.from(segmenter.segment(fold(query)))
     .filter(({ isWordLike }) => isWordLike === true)
@@ -44,13 +48,26 @@ const countTerm = (text: string, { hasEdges, matchesPrefix, word }: Term) => {
   let count = 0;
   let first = -1;
   for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + word.length)) {
-    if (hasEdges && WORD_CHAR.test(text.charAt(at - 1))) continue;
-    const isWhole = !hasEdges || !WORD_CHAR.test(text.charAt(at + word.length));
+    if (hasEdges && continuesWord(text.charAt(at - 1), word)) continue;
+    const isWhole = !hasEdges || !continuesWord(text.charAt(at + word.length), word);
     if (!isWhole && !matchesPrefix) continue;
     count += isWhole ? 1 : 0.5;
     if (first === -1) first = at;
   }
   return { count, first };
+};
+
+/** Folding can change the length of a text, so a place in the folded one is looked up again. */
+const placeInOriginal = (text: string, foldedAt: number) => {
+  if (fold(text).length === text.length) return foldedAt;
+  let low = 0;
+  let high = text.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (fold(text.slice(0, middle)).length < foldedAt) low = middle + 1;
+    else high = middle;
+  }
+  return low;
 };
 
 const snippetAround = (text: string, at: number, max: number) => {
@@ -105,6 +122,6 @@ export function searchLearnItems<T>(
     .slice(0, limit)
     .map(({ at, item }) => ({
       value: item.value,
-      snippet: snippetAround(item.text, at, snippetChars),
+      snippet: snippetAround(item.text, placeInOriginal(item.text, at), snippetChars),
     }));
 }
