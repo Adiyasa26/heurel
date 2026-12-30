@@ -107,6 +107,7 @@ import {
   type LearnProjection,
   learnContinueSlug,
   isLearnCheckTimedOut,
+  isLearnNodeDone,
   learnNodeCompletesOnRead,
   nextLearnHintLevel,
   normalizeLearnTarget,
@@ -4021,6 +4022,19 @@ const make = Effect.gen(function* () {
     },
   );
 
+  // A plain digest of a small multiple-choice answer key would reveal it by enumeration.
+  const pretestKey = yield* random.randomBytes(32).pipe(Effect.orDie);
+  const pretestRevision = (state: Assembled, sample: ReturnType<typeof sampleLearnPretest>) =>
+    NodeCrypto.createHmac("sha256", pretestKey)
+      .update(JSON.stringify([state.courseId, sample.questions, sample.answerKey]))
+      .digest("hex");
+
+  const remainingHandsOn = (state: Assembled, slugs: ReadonlyArray<string>) =>
+    slugs.filter((slug) => {
+      const node = state.bySlug.get(slug);
+      return node !== undefined && !isLearnNodeDone(node);
+    });
+
   const getPretest: LearnService["Service"]["getPretest"] = Effect.fn("LearnService.getPretest")(
     function* (input) {
       const state = yield* load(input);
@@ -4028,9 +4042,10 @@ const make = Effect.gen(function* () {
       const pretest = currentPretestOf(state);
       return {
         available: sample.available,
+        sampleRevision: pretestRevision(state, sample),
         questions: sample.questions,
         eligibleNodeCount: sample.eligibleNodeCount,
-        handsOnNodeCount: sample.handsOnSlugs.length,
+        handsOnNodeCount: remainingHandsOn(state, sample.handsOnSlugs).length,
         ...(pretest === undefined ? {} : { pretest }),
       } satisfies LearnGetPretestResult;
     },
@@ -4045,6 +4060,9 @@ const make = Effect.gen(function* () {
         const sample = samplePretestForState(state);
         if (!sample.available) {
           return yield* new LearnInvalidRequestError({ reason: "pretest-unavailable" });
+        }
+        if (input.sampleRevision !== pretestRevision(state, sample)) {
+          return yield* new LearnInvalidRequestError({ reason: "pretest-changed" });
         }
         const grading = gradeLearnPretest(sample, input.answers);
         const ranAt = yield* now;
@@ -4146,7 +4164,7 @@ const make = Effect.gen(function* () {
             correctCount: grading.correctCount,
             totalCount: grading.totalCount,
             testedOutSlugs: saved.value,
-            handsOnSlugs: sample.handsOnSlugs,
+            handsOnSlugs: remainingHandsOn(saved.state, sample.handsOnSlugs),
             tree: yield* snapshot(saved.state),
           } satisfies LearnSubmitPretestResult,
           committedResult: saved.value.length > 0 ? saved.committedResult : undefined,

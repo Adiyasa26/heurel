@@ -1737,6 +1737,7 @@ export type LearnGetPretestInput = typeof LearnGetPretestInput.Type;
 /** Result of `learn.getPretest`. */
 export const LearnGetPretestResult = Schema.Struct({
   available: Schema.Boolean,
+  sampleRevision: LearnAssessmentRevision,
   questions: Schema.Array(LearnPretestQuestion),
   eligibleNodeCount: NonNegativeInt,
   handsOnNodeCount: NonNegativeInt,
@@ -1756,6 +1757,7 @@ export type LearnPretestAnswer = typeof LearnPretestAnswer.Type;
 export const LearnSubmitPretestInput = Schema.Struct({
   ...LearnWorkspaceFields,
   ...LearnReadResultsFields,
+  sampleRevision: LearnAssessmentRevision,
   answers: Schema.Array(LearnPretestAnswer).check(Schema.isMaxLength(20)),
 });
 export type LearnSubmitPretestInput = typeof LearnSubmitPretestInput.Type;

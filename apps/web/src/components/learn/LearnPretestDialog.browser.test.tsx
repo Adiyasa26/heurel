@@ -31,6 +31,7 @@ const FIGURE: LearnDataFigureSpec = {
 
 const PRETEST_DATA: LearnGetPretestResult = {
   available: true,
+  sampleRevision: "sample-1",
   eligibleNodeCount: 2,
   handsOnNodeCount: 1,
   questions: [
@@ -138,6 +139,7 @@ describe("LearnPretestDialog (Step 5-3)", () => {
       workspaceRoot: "/workspace/caching",
       courseId: "caching-course",
       resultsKey: "rk-1",
+      sampleRevision: "sample-1",
       answers: [
         { nodeSlug: "cache-basics", questionId: "q-1", selectedIndices: [0] },
         { nodeSlug: "eviction", questionId: "q-2", selectedIndices: [0, 2] },

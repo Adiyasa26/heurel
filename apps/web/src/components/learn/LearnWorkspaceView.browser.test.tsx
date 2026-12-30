@@ -560,6 +560,7 @@ function createClient(tree: LearnTreeSnapshot, node: LearnNodeDocument = NODE) {
     getPretest: vi.fn(async () =>
       ok({
         available: tree.pretestAvailable === true,
+        sampleRevision: "sample-1",
         questions: [],
         eligibleNodeCount: 0,
         handsOnNodeCount: 0,
@@ -6417,6 +6418,7 @@ describe("LearnWorkspaceView Hands-On session", () => {
       ok: true,
       data: {
         available: true,
+        sampleRevision: "sample-1",
         eligibleNodeCount: 1,
         handsOnNodeCount: 1,
         questions: [

@@ -113,6 +113,7 @@ function LearnPretestDialogBody({
       workspaceRoot,
       courseId,
       resultsKey,
+      sampleRevision: pretest.sampleRevision,
       answers,
     });
     setSubmitting(false);

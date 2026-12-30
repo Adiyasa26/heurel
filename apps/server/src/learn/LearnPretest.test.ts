@@ -401,6 +401,7 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
             learn.submitPretest({
               workspaceRoot: root,
               resultsKey: "stale-results-key",
+              sampleRevision: pretest.sampleRevision,
               answers: [
                 { nodeSlug: "mem-intro", questionId: "q-mem-1", selectedIndices: [1] },
                 { nodeSlug: "concept-next", questionId: "q-concept-1", selectedIndices: [0, 2] },
@@ -421,10 +422,32 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
             afterStaleTree.nodes.find((n) => n.slug === "mem-intro")?.testedOut,
           ).toBeUndefined();
 
+          // Even a correction to the key alone can change the grade under identical question IDs.
+          const material = NodePath.join(root, "course/nodes/mem-intro/material.md");
+          const original = NodeFS.readFileSync(material, "utf8");
+          NodeFS.writeFileSync(
+            material,
+            original.replace("correctIndices: [1]", "correctIndices: [0]"),
+          );
+          const refused = yield* Effect.flip(
+            learn.submitPretest({
+              workspaceRoot: root,
+              resultsKey: initialTree.resultsKey,
+              sampleRevision: pretest.sampleRevision,
+              answers: [{ nodeSlug: "mem-intro", questionId: "q-mem-1", selectedIndices: [0] }],
+            }),
+          );
+          expect(refused).toMatchObject({ reason: "pretest-changed" });
+          const unchanged = yield* learn.getTree({ workspaceRoot: root });
+          expect(unchanged.pretest).toBeUndefined();
+          expect(unchanged.nodes.some((node) => node.testedOut)).toBe(false);
+          NodeFS.writeFileSync(material, original);
+
           // Cases #19 & #20: Answer all 3 questions correctly (including concept behind procedure).
           const submitted = yield* learn.submitPretest({
             workspaceRoot: root,
             resultsKey: initialTree.resultsKey,
+            sampleRevision: pretest.sampleRevision,
             answers: [
               { nodeSlug: "mem-intro", questionId: "q-mem-1", selectedIndices: [1] },
               { nodeSlug: "concept-next", questionId: "q-concept-1", selectedIndices: [0, 2] },
@@ -470,6 +493,22 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
           } finally {
             db.close();
           }
+
+          const lab = yield* learn.runCheck({
+            workspaceRoot: root,
+            nodeSlug: "hands-on-lab",
+            resultsKey: submitted.tree.resultsKey,
+          });
+          expect(lab.status).toBe("owned");
+          const updated = yield* learn.getPretest({ workspaceRoot: root });
+          expect(updated.handsOnNodeCount).toBe(1);
+          const repeated = yield* learn.submitPretest({
+            workspaceRoot: root,
+            resultsKey: submitted.tree.resultsKey,
+            sampleRevision: updated.sampleRevision,
+            answers: [],
+          });
+          expect(repeated.handsOnSlugs).toEqual(["design-project"]);
 
           // Rename mem-intro -> mem-intro-renamed and verify lesson_id mapping follows the rename!
           const treeJsonPath = NodePath.join(root, "course/tree.json");
@@ -621,6 +660,7 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
             learn.submitPretest({
               workspaceRoot: handsOnRoot,
               resultsKey: hoTree.resultsKey,
+              sampleRevision: hoPretest.sampleRevision,
               answers: [],
             }),
           );
@@ -647,9 +687,11 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
           expect(dismissedTree.pretest?.testedOutSlugs).toEqual([]);
 
           // Submitting later transitions dismissed -> completed.
+          const reopened = yield* learn.getPretest({ workspaceRoot: dismissRoot });
           const completed = yield* learn.submitPretest({
             workspaceRoot: dismissRoot,
             resultsKey: dismissedTree.resultsKey,
+            sampleRevision: reopened.sampleRevision,
             answers: [{ nodeSlug: "c-1", questionId: "q-1", selectedIndices: [0] }],
           });
           expect(completed.testedOutSlugs).toEqual(["c-1"]);
@@ -846,9 +888,11 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
           expect(earnedDoc.testedOut).toBeUndefined();
 
           // First pretest submission answers earned-node and fresh-node correctly.
+          const { sampleRevision } = yield* learn.getPretest({ workspaceRoot: root });
           const first = yield* learn.submitPretest({
             workspaceRoot: root,
             resultsKey: openTree.resultsKey,
+            sampleRevision,
             answers: [
               { nodeSlug: "earned-node", questionId: "q-earned-node", selectedIndices: [0] },
               { nodeSlug: "fresh-node", questionId: "q-fresh-node", selectedIndices: [0] },
@@ -864,6 +908,7 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
           const second = yield* learn.submitPretest({
             workspaceRoot: root,
             resultsKey: first.tree.resultsKey,
+            sampleRevision,
             answers: [
               { nodeSlug: "second-fresh", questionId: "q-second-fresh", selectedIndices: [0] },
             ],
