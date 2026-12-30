@@ -9,6 +9,7 @@ import {
   learnRouteGoalOf,
 } from "./LearnSavedRoutes";
 import { LearnPreflightBanner, LearnReflection, learnEvidenceActions } from "./LearnReflection";
+import { LearnPretestDialog } from "./LearnPretestDialog";
 import type { LearnActivityTarget } from "./LearnCourseGeneration";
 import { useLearnCourseWriting } from "./LearnStagedBuildBar";
 
@@ -41,6 +42,7 @@ import type {
   LearnPatchOp,
   LearnRecordLessonCheckInput,
   LearnSelectionAnchor,
+  LearnSubmitPretestResult,
   LearnRouteChange,
   LearnTreeSnapshot,
 } from "@heurel/contracts/learn";
@@ -484,6 +486,9 @@ export function LearnWorkspaceView({
   );
   const [prevPlannedRequestKey, setPrevPlannedRequestKey] = useState<string | null>(null);
   const [suppressedPlannedKey, setSuppressedPlannedKey] = useState<string | null>(null);
+  const [pretestOpen, setPretestOpen] = useState(false);
+  const [dismissingPretestKey, setDismissingPretestKey] = useState<string | null>(null);
+  const dismissingPretest = dismissingPretestKey === (tree?.resultsKey ?? "");
   const [prevFolderLocationKey, setPrevFolderLocationKey] = useState(folderLocationKey);
   const [prevLoadedCourseId, setPrevLoadedCourseId] = useState<string | null>(
     tree?.courseId ?? courseId ?? null,
@@ -506,6 +511,8 @@ export function LearnWorkspaceView({
     setConnectedRevealRequest(null);
     setUpdatingConnectedSourceIds(new Set());
     setConnectingCourse(false);
+    setPretestOpen(false);
+    setDismissingPretestKey(null);
   } else if (prevLoadedCourseId === null && loadedCourseKey !== null) {
     setPrevLoadedCourseId(loadedCourseKey);
   }
@@ -1052,6 +1059,17 @@ export function LearnWorkspaceView({
     applyTree(result.data);
   };
 
+  const isCurrentCourse = () => {
+    const current = activePracticeContextRef.current;
+    return (
+      current.mounted &&
+      current.environmentId === environmentId &&
+      isSameLearnWorkspaceRoot(current.workspaceRoot, workspaceRoot) &&
+      current.courseId === tree?.courseId &&
+      current.resultsKey === tree?.resultsKey
+    );
+  };
+
   const refreshActiveNodeAfterClusterChange = async (nextTree: LearnTreeSnapshot) => {
     if (!workspaceRoot || !activeSlug) return;
     const reread = await client.readNode({
@@ -1059,7 +1077,7 @@ export function LearnWorkspaceView({
       courseId: nextTree.courseId,
       nodeSlug: activeSlug,
     });
-    if (reread.ok) cacheNodeDoc(reread.data);
+    if (reread.ok && isCurrentCourse()) cacheNodeDoc(reread.data);
   };
 
   const testOutCluster = async (clusterId: string, score: number, unassisted: boolean) => {
@@ -1101,6 +1119,45 @@ export function LearnWorkspaceView({
     applyTree(result.data);
     await refreshActiveNodeAfterClusterChange(result.data);
   };
+
+  const dismissPretest = async () => {
+    if (!workspaceRoot || !tree || !permissions.canDismissPretest || dismissingPretest) return;
+    setDismissingPretestKey(tree.resultsKey ?? "");
+    const result = await client.dismissPretest({
+      workspaceRoot,
+      courseId: tree.courseId,
+      resultsKey: tree.resultsKey,
+    });
+    if (!isCurrentCourse()) return;
+    setDismissingPretestKey(null);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    setError(null);
+    applyTree(result.data);
+  };
+
+  const handlePretestCompleted = (result: LearnSubmitPretestResult) => {
+    if (!isCurrentCourse()) return;
+    setError(null);
+    applyTree(result.tree);
+    void refreshActiveNodeAfterClusterChange(result.tree);
+  };
+
+  const hasPassedAnyLesson =
+    tree?.nodes.some(
+      (node) => node.status === "owned" || node.status === "assisted" || node.testedOut === true,
+    ) ?? false;
+  const canOpenPretest =
+    tree !== null &&
+    workspaceRoot !== null &&
+    tree.pretestAvailable === true &&
+    tree.pretest?.status !== "completed" &&
+    !tree.resultsIssue &&
+    permissions.canGetPretest &&
+    permissions.canSubmitPretest;
+  const showPretestBanner = canOpenPretest && tree.pretest === undefined && !hasPassedAnyLesson;
 
   const canStartTwinRep = permissions.canStartTwinRep && isLearnTwinRepReady(nodeDoc);
   const startTwinRep = async () => {
@@ -2440,6 +2497,45 @@ export function LearnWorkspaceView({
               {error}
             </div>
           ) : null}
+          {!lessonShown && showPretestBanner ? (
+            <div
+              data-testid="learn-pretest-banner"
+              className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/60 bg-card/85 px-5 py-2.5 text-xs"
+            >
+              <div className="min-w-0 space-y-0.5">
+                <p className="font-medium text-foreground">
+                  <T>Already know some of this?</T>
+                </p>
+                <p className="text-muted-foreground">
+                  <T>
+                    Take a short check to skip concepts you know. Hands-on exercises still need a
+                    real check.
+                  </T>
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <Button
+                  size="xs"
+                  data-testid="learn-pretest-start"
+                  disabled={dismissingPretest}
+                  onClick={() => setPretestOpen(true)}
+                >
+                  <T>Check what I know</T>
+                </Button>
+                {permissions.canDismissPretest ? (
+                  <Button
+                    size="xs"
+                    variant="ghost-muted"
+                    data-testid="learn-pretest-skip"
+                    disabled={dismissingPretest}
+                    onClick={() => void dismissPretest()}
+                  >
+                    <T>Skip</T>
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
 
           <div data-slot="learn-stage" className="relative flex min-h-0 min-w-0 flex-1 flex-col">
             {lessonShown && nodeDoc ? (
@@ -3109,6 +3205,9 @@ export function LearnWorkspaceView({
                   changeMapMode("graph");
                   useLearnStudioStore.getState().setSelectedFilter("due");
                 }}
+                onOpenPretest={
+                  canOpenPretest && !dismissingPretest ? () => setPretestOpen(true) : undefined
+                }
                 handsOn={handsOnControls}
               />
             ) : null}
@@ -3175,6 +3274,18 @@ export function LearnWorkspaceView({
         ) : null}
 
         <LearnMaterialDialogs state={materialsWithConnected} />
+        {tree && workspaceRoot ? (
+          <LearnPretestDialog
+            open={pretestOpen}
+            onOpenChange={setPretestOpen}
+            workspaceRoot={workspaceRoot}
+            courseId={tree.courseId}
+            resultsKey={tree.resultsKey}
+            client={client}
+            canSubmit={permissions.canSubmitPretest}
+            onCompleted={handlePretestCompleted}
+          />
+        ) : null}
         {activityTarget !== null && !threadsAvailable && environmentId !== null ? (
           <Dialog
             open

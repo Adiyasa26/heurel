@@ -17,6 +17,7 @@ import {
   LearnJournalProposal,
   LearnMistakeEntry,
   LearnPatchRecord,
+  LearnPretestState,
   LearnQuizAttempt,
   LearnSavedRoute,
   LearnSessionHandoff,
@@ -87,6 +88,8 @@ export const LearnProgressFile = Schema.Struct({
   /** The learner's last open, read or check here; Library Home resumes the latest course. */
   lastActiveAt: Schema.optional(IsoDateTime),
   introSeenAt: Schema.optional(IsoDateTime),
+  /** Persisted optional pretest ("Check what I know") status for this course. */
+  pretest: Schema.optional(LearnPretestState),
 });
 export type LearnProgress = typeof LearnProgressFile.Type;
 

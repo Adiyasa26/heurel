@@ -1315,6 +1315,21 @@ export const LearnResultsIssue = Schema.Literals([
 ]);
 export type LearnResultsIssue = typeof LearnResultsIssue.Type;
 
+/** Outcome of a course's optional pretest ("Check what I know"). */
+export const LearnPretestStatus = Schema.Literals(["completed", "dismissed"]);
+export type LearnPretestStatus = typeof LearnPretestStatus.Type;
+
+/** Persisted optional pretest state on a course; `testedOutSlugs` stores lesson UUIDs in SQLite. */
+export const LearnPretestState = Schema.Struct({
+  status: LearnPretestStatus,
+  at: IsoDateTime,
+  score: Schema.optional(
+    Schema.Number.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+  ),
+  testedOutSlugs: Schema.Array(LearnSlug),
+});
+export type LearnPretestState = typeof LearnPretestState.Type;
+
 export const LearnTreeSnapshot = Schema.Struct({
   courseId: LearnCourseId,
   courseIdSource: Schema.optional(LearnCourseIdSource),
@@ -1365,6 +1380,10 @@ export const LearnTreeSnapshot = Schema.Struct({
   resultsKey: Schema.optional(LearnResultsKey),
   /** The learner's own files or courses are attached, and a tutor may read at least one. */
   hasMaterial: Schema.optional(Schema.Boolean),
+  /** Persisted optional pretest status when the learner completed or skipped it. */
+  pretest: Schema.optional(LearnPretestState),
+  /** True when the course has at least 2 eligible auto-gradable pretest questions. */
+  pretestAvailable: Schema.optional(Schema.Boolean),
 });
 export type LearnTreeSnapshot = typeof LearnTreeSnapshot.Type;
 
@@ -1688,6 +1707,78 @@ export const LearnRedoClusterInput = Schema.Struct({
 });
 /** Input to `learn.redoCluster`: clears cluster test-out on tested-out nodes so the learner can practice them again while keeping earlier progress. */
 export type LearnRedoClusterInput = typeof LearnRedoClusterInput.Type;
+
+/** Auto-gradable question kinds eligible for the optional course pretest. */
+export const LearnPretestQuestionKind = Schema.Literals(["single-choice", "multi-choice"]);
+export type LearnPretestQuestionKind = typeof LearnPretestQuestionKind.Type;
+
+/** Redacted pretest question returned by `learn.getPretest` (never includes answers or explanations). */
+export const LearnPretestQuestion = Schema.Struct({
+  nodeSlug: LearnSlug,
+  nodeTitle: Schema.String.check(Schema.isMaxLength(200)),
+  clusterId: Schema.optional(LearnSlug),
+  questionId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  kind: LearnPretestQuestionKind,
+  prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)),
+  options: Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(500))).check(
+    Schema.isMinLength(2),
+  ),
+  /** Linked `data-figure` visual primitive from the same lesson when `figureId` matches. */
+  figure: Schema.optional(LearnDataFigureSpec),
+});
+export type LearnPretestQuestion = typeof LearnPretestQuestion.Type;
+
+/** Input to `learn.getPretest`: returns redacted sampled questions for eligible concept/memory nodes. */
+export const LearnGetPretestInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+});
+export type LearnGetPretestInput = typeof LearnGetPretestInput.Type;
+
+/** Result of `learn.getPretest`. */
+export const LearnGetPretestResult = Schema.Struct({
+  available: Schema.Boolean,
+  sampleRevision: LearnAssessmentRevision,
+  questions: Schema.Array(LearnPretestQuestion),
+  eligibleNodeCount: NonNegativeInt,
+  handsOnNodeCount: NonNegativeInt,
+  pretest: Schema.optional(LearnPretestState),
+});
+export type LearnGetPretestResult = typeof LearnGetPretestResult.Type;
+
+/** One learner selection for a sampled pretest question. */
+export const LearnPretestAnswer = Schema.Struct({
+  nodeSlug: LearnSlug,
+  questionId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  selectedIndices: Schema.Array(NonNegativeInt).check(Schema.isMaxLength(20)),
+});
+export type LearnPretestAnswer = typeof LearnPretestAnswer.Type;
+
+/** Input to `learn.submitPretest`: deterministically grades answers server-side and marks eligible nodes tested out. */
+export const LearnSubmitPretestInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  ...LearnReadResultsFields,
+  sampleRevision: LearnAssessmentRevision,
+  answers: Schema.Array(LearnPretestAnswer).check(Schema.isMaxLength(20)),
+});
+export type LearnSubmitPretestInput = typeof LearnSubmitPretestInput.Type;
+
+/** Result of `learn.submitPretest`. */
+export const LearnSubmitPretestResult = Schema.Struct({
+  score: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
+  correctCount: NonNegativeInt,
+  totalCount: NonNegativeInt,
+  testedOutSlugs: Schema.Array(LearnSlug),
+  handsOnSlugs: Schema.Array(LearnSlug),
+  tree: LearnTreeSnapshot,
+});
+export type LearnSubmitPretestResult = typeof LearnSubmitPretestResult.Type;
+
+/** Input to `learn.dismissPretest`: records that the learner skipped the pretest banner. */
+export const LearnDismissPretestInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  ...LearnReadResultsFields,
+});
+export type LearnDismissPretestInput = typeof LearnDismissPretestInput.Type;
 
 export const LearnPreflightStatus = Schema.Literals([
   "ready",

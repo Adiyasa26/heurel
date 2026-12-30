@@ -175,6 +175,9 @@ vi.mock(import("../../rpc/learn"), async (original) => {
       canRemoveJournalEntry: true,
       canTestOutCluster: true,
       canRedoCluster: true,
+      canGetPretest: true,
+      canSubmitPretest: true,
+      canDismissPretest: true,
       canChooseResults: true,
       canReviewPracticeSnapshot: true,
     }),
@@ -554,6 +557,36 @@ function createClient(tree: LearnTreeSnapshot, node: LearnNodeDocument = NODE) {
       ok({ passed: true, testedOutSlugs: [], excludedSlugs: [], tree }),
     ),
     redoCluster: vi.fn(async () => ok(tree)),
+    getPretest: vi.fn(async () =>
+      ok({
+        available: tree.pretestAvailable === true,
+        sampleRevision: "sample-1",
+        questions: [],
+        eligibleNodeCount: 0,
+        handsOnNodeCount: 0,
+        ...(tree.pretest === undefined ? {} : { pretest: tree.pretest }),
+      }),
+    ),
+    submitPretest: vi.fn(async () =>
+      ok({
+        score: 1,
+        correctCount: 0,
+        totalCount: 0,
+        testedOutSlugs: [],
+        handsOnSlugs: [],
+        tree,
+      }),
+    ),
+    dismissPretest: vi.fn(async () =>
+      ok({
+        ...tree,
+        pretest: {
+          status: "dismissed" as const,
+          at: "2026-12-30T00:00:00.000Z",
+          testedOutSlugs: [],
+        },
+      }),
+    ),
     updateRoutes: vi.fn(async () => ok(tree)),
     reviewPracticeSnapshot: vi.fn(async () => ok({ hint: "Check your frame width." })),
   } as unknown as LearnStudioRpcClient & {
@@ -572,6 +605,9 @@ function createClient(tree: LearnTreeSnapshot, node: LearnNodeDocument = NODE) {
     readonly removeJournalEntry: ReturnType<typeof vi.fn>;
     readonly testOutCluster: ReturnType<typeof vi.fn>;
     readonly redoCluster: ReturnType<typeof vi.fn>;
+    readonly getPretest: ReturnType<typeof vi.fn>;
+    readonly submitPretest: ReturnType<typeof vi.fn>;
+    readonly dismissPretest: ReturnType<typeof vi.fn>;
     readonly updateRoutes: ReturnType<typeof vi.fn>;
   };
 }
@@ -6360,6 +6396,84 @@ describe("LearnWorkspaceView Hands-On session", () => {
       await expect
         .element(popover.getByText("Update to load the course map."))
         .not.toBeInTheDocument();
+    }
+  });
+
+  it("shows the pretest banner on eligible fresh courses, hides it after Skip, and keeps it reachable from Course Details", async () => {
+    await using _viewport = await widenViewport();
+    useLearnStudioStore.getState().setDetailsOpen(true);
+    const baseTree = makeTree("standard");
+    const freshTree: LearnTreeSnapshot = {
+      ...baseTree,
+      resultsKey: "rk-pretest",
+      pretestAvailable: true,
+      nodes: baseTree.nodes.map((node) => ({
+        ...node,
+        status: node.slug === "bevel" ? "active" : "locked",
+        testedOut: undefined,
+      })),
+    };
+    const client = createClient(freshTree, { ...NODE, status: "active" });
+    client.getPretest.mockResolvedValue({
+      ok: true,
+      data: {
+        available: true,
+        sampleRevision: "sample-1",
+        eligibleNodeCount: 1,
+        handsOnNodeCount: 1,
+        questions: [
+          {
+            nodeSlug: "bevel",
+            nodeTitle: "Bevel",
+            questionId: "q-1",
+            kind: "single-choice",
+            prompt: "What does bevel add?",
+            options: ["Extra edge loops", "Camera blur"],
+          },
+        ],
+      },
+    });
+    rpc.client = client;
+
+    {
+      await using _screen = await render(
+        <Workspace workspaceRoot="/workspace/pretest-flow" initialNodeSlug="bevel" />,
+        { router: "/learn" },
+      );
+
+      await expect.element(page.getByTestId("learn-pretest-banner")).toBeVisible();
+      await expect.element(page.getByText("Already know some of this?")).toBeVisible();
+
+      await userEvent.click(page.getByTestId("learn-pretest-skip"));
+      expect(client.dismissPretest).toHaveBeenCalledWith({
+        workspaceRoot: "/workspace/pretest-flow",
+        courseId: freshTree.courseId,
+        resultsKey: "rk-pretest",
+      });
+      await expect.element(page.getByTestId("learn-pretest-banner")).not.toBeInTheDocument();
+
+      // Still reachable from Course Details -> Project section after skipping.
+      await userEvent.click(page.getByTestId("learn-details-project-toggle"));
+      await expect.element(page.getByTestId("learn-details-open-pretest")).toBeVisible();
+      await userEvent.click(page.getByTestId("learn-details-open-pretest"));
+      await expect.element(page.getByTestId("learn-pretest-dialog")).toBeVisible();
+      await expect.element(page.getByText("What does bevel add?")).toBeVisible();
+    }
+
+    // Hands-on-only course (`pretestAvailable` unset) shows no pretest banner or menu trigger.
+    const handsOnOnlyTree: LearnTreeSnapshot = {
+      ...freshTree,
+      pretestAvailable: undefined,
+    };
+    rpc.client = createClient(handsOnOnlyTree, { ...NODE, status: "active" });
+    {
+      await using _screen = await render(
+        <Workspace workspaceRoot="/workspace/pretest-none" initialNodeSlug="bevel" />,
+        { router: "/learn" },
+      );
+      await expect.element(page.getByTestId("learn-pretest-banner")).not.toBeInTheDocument();
+      await userEvent.click(page.getByTestId("learn-details-project-toggle"));
+      await expect.element(page.getByTestId("learn-details-open-pretest")).not.toBeInTheDocument();
     }
   });
 });

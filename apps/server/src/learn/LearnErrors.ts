@@ -160,6 +160,8 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
       "likely-secret",
       "invalid-image",
       "image-too-large",
+      "pretest-unavailable",
+      "pretest-changed",
     ]),
     nodeSlug: Schema.optional(Schema.String),
     cause: Schema.optional(Schema.Defect()),
@@ -235,6 +237,10 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
         return "That screenshot is not a supported PNG, JPEG, or WebP image.";
       case "image-too-large":
         return "That screenshot exceeds the 2 MB size limit.";
+      case "pretest-unavailable":
+        return "This course does not have enough eligible concept questions for a pretest.";
+      case "pretest-changed":
+        return "The pretest changed. Close and reopen it to answer the current questions.";
     }
   }
 }
