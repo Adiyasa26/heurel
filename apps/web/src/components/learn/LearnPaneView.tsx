@@ -725,8 +725,8 @@ export function LearnPaneView({
       patchId,
       action,
     });
+    setBusyPatchId(null);
     if (!result.ok) {
-      setBusyPatchId(null);
       setActionError(result.message);
       return;
     }
@@ -737,10 +737,10 @@ export function LearnPaneView({
       patchId === nodeDoc.splitPatchId &&
       nodeRequestSeq.current === requestSeq
     ) {
+      setNodeDoc(result.data);
       selectNode(result.data.slug);
     }
     await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
-    setBusyPatchId(null);
   };
 
   const handleReanchorPatch = async (
