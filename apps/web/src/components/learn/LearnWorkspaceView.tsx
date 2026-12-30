@@ -1337,7 +1337,7 @@ export function LearnWorkspaceView({
     action: "accept" | "discard" | "revert" | "reanchor",
     anchor?: LearnSelectionAnchor,
   ) => {
-    if (!workspaceRoot || !nodeDoc) return false;
+    if (!workspaceRoot || !nodeDoc || busyPatchId !== null) return false;
     setBusyPatchId(patchId);
     const result = await client.resolvePatch({
       workspaceRoot,

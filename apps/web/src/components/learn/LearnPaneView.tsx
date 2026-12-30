@@ -750,6 +750,7 @@ export function LearnPaneView({
     anchor: LearnSelectionAnchor,
   ): Promise<boolean> => {
     if (!workspaceRoot || !nodeDoc || !permissions.canResolvePatch) return false;
+    if (busyPatchId !== null) return false;
     setBusyPatchId(patchId);
     setActionError(null);
     const result = await client.resolvePatch({
