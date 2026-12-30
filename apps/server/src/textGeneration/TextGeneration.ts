@@ -31,6 +31,8 @@ export type {
   LearnIntakeGenerationResult,
   LearnMarginAnswerInput,
   LearnMarginAnswerResult,
+  LearnSimplifyInput,
+  LearnSimplifyResult,
   LearnPracticeSnapshotReviewInput,
   LearnPracticeSnapshotReviewResult,
   LearnWarmupGenerationInput,
@@ -63,7 +65,8 @@ type TextGenerationOp =
   | "generateLearnWarmup"
   | "generateLearnWizard"
   | "reviewLearnPracticeSnapshot"
-  | "answerLearnMarginQuestion";
+  | "answerLearnMarginQuestion"
+  | "simplifyLearnPassage";
 
 const resolveInstance = (
   registry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
@@ -349,6 +352,14 @@ export const make = Effect.gen(function* () {
         );
       },
     ),
+    simplifyLearnPassage: Effect.fn("TextGeneration.simplifyLearnPassage")(function (input) {
+      return generate(
+        "simplifyLearnPassage",
+        input.modelSelection,
+        null,
+        (service, modelSelection) => service.simplifyLearnPassage({ ...input, modelSelection }),
+      );
+    }),
     generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function (input) {
       return generate(
         "generateThreadTitle",

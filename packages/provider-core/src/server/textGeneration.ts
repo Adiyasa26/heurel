@@ -3,11 +3,13 @@ import type { ChatAttachment } from "@heurel/contracts/chatAttachment";
 import type { TextGenerationError } from "@heurel/contracts/git";
 import type {
   LearnGenerateWarmupResult,
+  LearnHardTerm,
   LearnIntakeHistoryTurn,
   LearnIntakeIntent,
   LearnPlanIntakeResult,
   LearnPracticeSnapshotMimeType,
   LearnPracticeSnapshotVerdict,
+  LearnSimplifyScope,
 } from "@heurel/contracts/learn";
 import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import type { PullRequestReviewGuide } from "@heurel/contracts/pullRequestReviewGuide";
@@ -206,6 +208,8 @@ export interface LearnMarginAnswerInput {
   readonly lessonTitle: string;
   readonly headingPath?: string | undefined;
   readonly passage: string;
+  /** The words the learner was reading, when the lesson shows a simpler version of the passage. */
+  readonly simplifiedPassage?: string | undefined;
   /** The passage with the paragraph before and after it. */
   readonly surrounding: string;
   /** Earlier questions in this thread, oldest first. */
@@ -221,6 +225,28 @@ export interface LearnMarginAnswerInput {
 
 export interface LearnMarginAnswerResult {
   readonly answer: string;
+}
+
+export interface LearnSimplifyInput {
+  readonly cwd: string;
+  readonly lessonTitle: string;
+  readonly headingPath?: string | undefined;
+  readonly scope: LearnSimplifyScope;
+  /** The passage, with a token in place of each part that has to stay as it is. */
+  readonly passage: string;
+  /** The passage with the paragraph before and after it. */
+  readonly surrounding: string;
+  /** Private learner profile block (`<learner_profile>`), omitted when empty or off. */
+  readonly learnerProfile?: string | undefined;
+  /** An earlier reply lost or changed a token. */
+  readonly isRetry: boolean;
+  readonly modelSelection: ModelSelection;
+  readonly responseTimeout?: `${number} ${Duration.Unit}` | undefined;
+}
+
+export interface LearnSimplifyResult {
+  readonly simplifiedMarkdown: string;
+  readonly hardTerms: ReadonlyArray<LearnHardTerm>;
 }
 
 export interface ProviderTextGeneration {
@@ -267,4 +293,8 @@ export interface ProviderTextGeneration {
   readonly answerLearnMarginQuestion: (
     input: LearnMarginAnswerInput,
   ) => Effect.Effect<LearnMarginAnswerResult, TextGenerationError>;
+
+  readonly simplifyLearnPassage: (
+    input: LearnSimplifyInput,
+  ) => Effect.Effect<LearnSimplifyResult, TextGenerationError>;
 }

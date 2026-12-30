@@ -52,6 +52,7 @@ import {
 } from "./LearnQuizCanvas";
 import { LearnUnlockedChips } from "./LearnUnlockedChips";
 import type { LearnNotes } from "./useLearnNotes";
+import type { LearnSimplifier } from "./useLearnSimplifications";
 import { LearnWidgetResultContext, type LearnWidgetResultHandler } from "./learnWidgetResult";
 import { type LearnHandsOnSessionView, LearnTwinRepPrompt } from "./notch/LearnHandsOnParts";
 
@@ -85,6 +86,8 @@ export interface LearnLessonReaderProps extends LearnEvidenceActions {
   readonly onAskTutor: ((anchor: LearnSelectionAnchor) => void) | undefined;
   /** The learner's cards on this lesson, or null where it cannot have any. */
   readonly notes?: LearnNotes | null;
+  /** The simpler parts of this lesson, or null where it cannot have any. */
+  readonly simplifier?: LearnSimplifier | null;
   /** "Ask Tutor why" on a missed quiz question. */
   readonly onAskTutorAboutQuiz?: ((miss: LearnQuizMiss) => void) | undefined;
   /** The node's cluster, named in the article's eyebrow. */
@@ -172,6 +175,7 @@ export function LearnLessonReader({
   onAskTutor,
   onRewriteSelection,
   notes = null,
+  simplifier = null,
   onAskTutorAboutQuiz,
   cluster,
   practice,
@@ -512,11 +516,13 @@ export function LearnLessonReader({
                         cwd={workspaceRoot}
                         environmentId={environmentId}
                         notes={notes}
+                        simplifier={simplifier}
                       />
                     ) : (
                       <LearnMaterialCanvas
                         node={node}
                         notes={notes}
+                        simplifier={simplifier}
                         hasMargin={hasMargin}
                         rail={showsRail ? rail : null}
                         defaultSheetOpen={defaultSheetOpen}

@@ -63,7 +63,9 @@ export const classifyLearnGenerationFailure = (
   new LearnGenerationError({
     operation,
     reason: failureReason(cause),
-    ...(operation === "reviewPracticeSnapshot" || operation === "answerMarginQuestion"
+    ...(operation === "reviewPracticeSnapshot" ||
+    operation === "answerMarginQuestion" ||
+    operation === "simplifyPassage"
       ? {}
       : { cause }),
   });

@@ -300,6 +300,7 @@ it.effect(
             generateLearnWizard: () => unsupported("generateLearnWizard"),
             reviewLearnPracticeSnapshot: () => unsupported("reviewLearnPracticeSnapshot"),
             answerLearnMarginQuestion: () => unsupported("answerLearnMarginQuestion"),
+            simplifyLearnPassage: () => unsupported("simplifyLearnPassage"),
           } satisfies ProviderTextGeneration;
         }),
       }).pipe(

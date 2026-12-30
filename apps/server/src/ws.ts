@@ -359,6 +359,7 @@ import * as LearnMapIds from "./learn/LearnMapIds.ts";
 import * as LearnNoteService from "./learn/LearnNoteService.ts";
 import * as LearnPracticeReviewService from "./learn/LearnPracticeReviewService.ts";
 import * as LearnProfileService from "./learn/LearnProfileService.ts";
+import * as LearnSimplifyService from "./learn/LearnSimplifyService.ts";
 import * as LearnService from "./learn/LearnService.ts";
 import * as LearnObservationBroker from "./mcp/LearnObservationBroker.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
@@ -3531,6 +3532,7 @@ const layerWsRpc = (
         const learnProfile = yield* LearnProfileService.LearnProfileService;
         const learnPracticeReview = yield* LearnPracticeReviewService.LearnPracticeReviewService;
         const learnNotes = yield* LearnNoteService.LearnNoteService;
+        const learnSimplify = yield* LearnSimplifyService.LearnSimplifyService;
         const learnObservationBroker = yield* LearnObservationBroker.LearnObservationBroker;
         const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
         const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
@@ -3948,6 +3950,14 @@ const layerWsRpc = (
             learnNotes.reanchorNote(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnDeleteNote]: (input) =>
             learnNotes.deleteNote(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnListSimplifications]: (input) =>
+            learnSimplify.listSimplifications(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnSimplifyPassage]: (input) =>
+            learnSimplify.simplifyPassage(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnSetSimplificationActive]: (input) =>
+            learnSimplify.setSimplificationActive(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnDeleteSimplification]: (input) =>
+            learnSimplify.deleteSimplification(input).pipe(Effect.mapError(toLearnRpcError)),
           [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: (input) =>
             threadManagement.stopWorkflow(input),
           [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: (input) =>
@@ -5551,6 +5561,7 @@ export const layer = Layer.unwrap(
     const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
     const learnProfile = yield* LearnProfileService.LearnProfileService;
     const learnNotes = yield* LearnNoteService.LearnNoteService;
+    const learnSimplify = yield* LearnSimplifyService.LearnSimplifyService;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
@@ -5622,6 +5633,7 @@ export const layer = Layer.unwrap(
                     Layer.provide(Layer.succeed(LearnService.LearnService, learn)),
                   ),
                   Layer.succeed(LearnNoteService.LearnNoteService, learnNotes),
+                  Layer.succeed(LearnSimplifyService.LearnSimplifyService, learnSimplify),
                 ),
               ),
               Layer.provide(OtlpEndpointCheck.layer),

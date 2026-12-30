@@ -94,6 +94,11 @@ import type {
   LearnUpdateConnectedCourseInput,
   LearnUpdateDraftInput,
   LearnUpdateNoteInput,
+  LearnSimplification,
+  LearnListSimplificationsInput,
+  LearnSimplifyPassageInput,
+  LearnSetSimplificationActiveInput,
+  LearnDeleteSimplificationInput,
   LearnUpdateProfileInput,
   LearnUpdateRoutesInput,
   LearnUpdateShelfInput,
@@ -476,6 +481,22 @@ const learnEnvironment = {
     label: "environment-data:learn:deleteNote",
     tag: WS_METHODS.learnDeleteNote,
   }),
+  listSimplifications: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:listSimplifications",
+    tag: WS_METHODS.learnListSimplifications,
+  }),
+  simplifyPassage: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:simplifyPassage",
+    tag: WS_METHODS.learnSimplifyPassage,
+  }),
+  setSimplificationActive: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:setSimplificationActive",
+    tag: WS_METHODS.learnSetSimplificationActive,
+  }),
+  deleteSimplification: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:deleteSimplification",
+    tag: WS_METHODS.learnDeleteSimplification,
+  }),
 };
 
 /** Library Home's snapshot query atom, keyed `{ environmentId, input: {} }`. */
@@ -649,6 +670,9 @@ export interface LearnStudioPermissions extends LearnPermissions {
   readonly canChooseResults: boolean;
   readonly canReviewPracticeSnapshot: boolean;
   readonly canUseNotes: boolean;
+  readonly canReadSimplifications: boolean;
+  readonly canSimplify: boolean;
+  readonly canSwitchSimplification: boolean;
 }
 
 export function useLearnPermissions(environmentId: EnvironmentId | null): LearnStudioPermissions {
@@ -716,6 +740,14 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
   );
   // Every note method needs the same scope.
   const canUseNotes = useAtomValue(learnEnvironment.listNotes.permissionAtom(environmentId));
+  const canReadSimplifications = useAtomValue(
+    learnEnvironment.listSimplifications.permissionAtom(environmentId),
+  );
+  const canSimplify = useAtomValue(learnEnvironment.simplifyPassage.permissionAtom(environmentId));
+  // To remove one needs the same scope.
+  const canSwitchSimplification = useAtomValue(
+    learnEnvironment.setSimplificationActive.permissionAtom(environmentId),
+  );
   return {
     canProposePatch,
     canResolvePatch,
@@ -748,6 +780,9 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
     canChooseResults,
     canReviewPracticeSnapshot,
     canUseNotes,
+    canReadSimplifications,
+    canSimplify,
+    canSwitchSimplification,
   };
 }
 
@@ -1006,6 +1041,18 @@ export interface LearnStudioRpcClient extends LearnRpcClient {
     input: LearnReanchorNoteInput,
   ) => Promise<LearnCallResult<LearnNoteRecord>>;
   readonly deleteNote: (input: LearnDeleteNoteInput) => Promise<LearnCallResult<void>>;
+  readonly listSimplifications: (
+    input: LearnListSimplificationsInput,
+  ) => Promise<LearnCallResult<ReadonlyArray<LearnSimplification>>>;
+  readonly simplifyPassage: (
+    input: LearnSimplifyPassageInput,
+  ) => Promise<LearnCallResult<LearnSimplification>>;
+  readonly setSimplificationActive: (
+    input: LearnSetSimplificationActiveInput,
+  ) => Promise<LearnCallResult<LearnSimplification>>;
+  readonly deleteSimplification: (
+    input: LearnDeleteSimplificationInput,
+  ) => Promise<LearnCallResult<void>>;
 }
 
 export interface LearnLibraryRpcClient {
@@ -1337,6 +1384,18 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
   const runUpdateNote = useAtomCommand(learnEnvironment.updateNote, { reportFailure: false });
   const runReanchorNote = useAtomCommand(learnEnvironment.reanchorNote, { reportFailure: false });
   const runDeleteNote = useAtomCommand(learnEnvironment.deleteNote, { reportFailure: false });
+  const runListSimplifications = useAtomCommand(learnEnvironment.listSimplifications, {
+    reportFailure: false,
+  });
+  const runSimplifyPassage = useAtomCommand(learnEnvironment.simplifyPassage, {
+    reportFailure: false,
+  });
+  const runSetSimplificationActive = useAtomCommand(learnEnvironment.setSimplificationActive, {
+    reportFailure: false,
+  });
+  const runDeleteSimplification = useAtomCommand(learnEnvironment.deleteSimplification, {
+    reportFailure: false,
+  });
 
   const requireEnvironment = <A>(): LearnCallResult<A> => ({
     ok: false,
@@ -1607,6 +1666,38 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
         m,
         await runDeleteNote({ environmentId, input }),
         m(msg("Failed to delete the note.")),
+      );
+    },
+    listSimplifications: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runListSimplifications({ environmentId, input }),
+        m(msg("Failed to load the simpler text.")),
+      );
+    },
+    simplifyPassage: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runSimplifyPassage({ environmentId, input }),
+        m(msg("Failed to make this part simpler.")),
+      );
+    },
+    setSimplificationActive: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runSetSimplificationActive({ environmentId, input }),
+        m(msg("Failed to switch the text.")),
+      );
+    },
+    deleteSimplification: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runDeleteSimplification({ environmentId, input }),
+        m(msg("Failed to remove the simpler text.")),
       );
     },
     getUnlockCheck: async (input) => {

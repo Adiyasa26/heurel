@@ -212,6 +212,7 @@ import { captureLearnWindowSnapForCheck } from "./learnWindowSnap";
 import { useLearnTerminal } from "./useLearnTerminal";
 import { useLearnProfilePrompt } from "./useLearnProfilePrompt";
 import { useLearnNotes } from "./useLearnNotes";
+import { useLearnSimplifications } from "./useLearnSimplifications";
 import { readTutorExplicitModelSelection, useLearnTutor } from "./useLearnTutor";
 import { useLearnVersionDriftDeltaPack } from "./useLearnVersionDriftDeltaPack";
 
@@ -1880,6 +1881,12 @@ export function LearnWorkspaceView({
           depth: shownDepth,
         }
       : null;
+  const simplifier = useLearnSimplifications({
+    environmentId,
+    workspaceRoot,
+    node: nodeDoc,
+    modelSelection: practiceTutorModelSelection,
+  });
   const notes = useLearnNotes({
     environmentId,
     workspaceRoot,
@@ -2884,6 +2891,7 @@ export function LearnWorkspaceView({
                         : undefined
                     }
                     notes={notes}
+                    simplifier={simplifier}
                     onAskTutor={
                       tutorEnabled && tutorNodeContext
                         ? (anchor) =>

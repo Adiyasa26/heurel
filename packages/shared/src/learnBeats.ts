@@ -79,6 +79,7 @@ export interface LearnBeatLesson {
 
 const STAGE_KIND_SET: ReadonlySet<string> = new Set(LEARN_STAGE_KINDS);
 const BEAT_SEPARATOR = /^ {0,3}\+{3}[ \t]*$/;
+export const isLearnBeatSeparator = (line: string) => BEAT_SEPARATOR.test(line);
 const STAGE_INFO = /^[ \t]*stage(?=[ \t]|$)(.*)$/;
 const INFO_TOKEN = /([A-Za-z][\w-]*)(?:=("[^"]*"|'[^']*'|[^\s"']+))?/g;
 const SECTION_HEADING = /^ {0,3}#{1,3}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/;

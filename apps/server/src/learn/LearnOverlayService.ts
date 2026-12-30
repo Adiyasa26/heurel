@@ -20,6 +20,7 @@ import {
   LearnPatchRecord,
   LearnCapstoneChallenge,
   LearnPretestState,
+  LearnSimplification,
   LearnQuizAttempt,
   LearnSavedRoute,
   LearnSessionHandoff,
@@ -100,6 +101,11 @@ export type LearnProgress = typeof LearnProgressFile.Type;
 const LearnPatchesFile = Schema.Struct({
   version: Schema.Literal(1),
   patches: Schema.Array(LearnPatchRecord),
+});
+
+const LearnSimplificationsFile = Schema.Struct({
+  version: Schema.Literal(1),
+  simplifications: Schema.Array(LearnSimplification),
 });
 
 const LearnJournalProposalsFile = Schema.Struct({
@@ -183,6 +189,10 @@ const decodeRoutes = Schema.decodeUnknownEffect(Schema.fromJsonString(LearnRoute
 const decodeProgress = Schema.decodeUnknownEffect(Schema.fromJsonString(LearnProgressFile));
 const decodePatches = Schema.decodeUnknownEffect(Schema.fromJsonString(LearnPatchesFile));
 const encodePatches = Schema.encodeEffect(Schema.fromJsonString(LearnPatchesFile));
+const decodeSimplifications = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(LearnSimplificationsFile),
+);
+const encodeSimplifications = Schema.encodeEffect(Schema.fromJsonString(LearnSimplificationsFile));
 const decodeJournalProposals = Schema.decodeUnknownEffect(
   Schema.fromJsonString(LearnJournalProposalsFile),
 );
@@ -290,6 +300,18 @@ export class LearnOverlayService extends Context.Service<
       workspace: LearnWorkspace,
       courseId: string,
       notes: ReadonlyArray<LearnNoteRecord>,
+    ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
+    readonly readSimplifications: (
+      workspace: LearnWorkspace,
+      courseId: string,
+    ) => Effect.Effect<
+      ReadonlyArray<LearnSimplification>,
+      LearnStorageError | LearnPathEscapeError
+    >;
+    readonly writeSimplifications: (
+      workspace: LearnWorkspace,
+      courseId: string,
+      simplifications: ReadonlyArray<LearnSimplification>,
     ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
   }
 >()("heurel/learn/LearnOverlayService") {}
@@ -446,6 +468,7 @@ const make = Effect.gen(function* () {
     "journal-proposals.json",
   ];
   const marginNotesPath = (courseId: string) => ["overlay", courseId, "margin-notes.json"];
+  const simplificationsPath = (courseId: string) => ["overlay", courseId, "simplifications.json"];
   const journalPath = () => ["journal.md"];
   const oldProgressPath = (courseId: string) => ["progress", `${courseId}.json`];
   const oldRoutesPath = (courseId: string) => ["routes", `${courseId}.json`];
@@ -534,6 +557,19 @@ const make = Effect.gen(function* () {
       parseLearnNotes(text).pipe(
         Effect.flatMap((notes) =>
           formatLearnNotes(notes.map((note) => ({ ...note, courseId: toCourseId }))),
+        ),
+      ),
+    );
+    yield* copy(simplificationsPath(fromCourseId), simplificationsPath(toCourseId), (text) =>
+      decodeSimplifications(text).pipe(
+        Effect.flatMap((file) =>
+          encodeSimplifications({
+            ...file,
+            simplifications: file.simplifications.map((record) => ({
+              ...record,
+              courseId: toCourseId,
+            })),
+          }),
         ),
       ),
     );
@@ -685,6 +721,28 @@ const make = Effect.gen(function* () {
     yield* writeData(workspace, target, text);
   });
 
+  const readSimplifications: LearnOverlayService["Service"]["readSimplifications"] = Effect.fn(
+    "LearnOverlayService.readSimplifications",
+  )(function* (workspace, courseId) {
+    const text = yield* readData(workspace, simplificationsPath(courseId));
+    if (text === undefined) return [];
+    const file = yield* decodeSimplifications(text).pipe(
+      Effect.mapError(corrupt(workspace, simplificationsPath(courseId))),
+    );
+    return file.simplifications;
+  });
+
+  const writeSimplifications: LearnOverlayService["Service"]["writeSimplifications"] = Effect.fn(
+    "LearnOverlayService.writeSimplifications",
+  )(function* (workspace, courseId, simplifications) {
+    const target = simplificationsPath(courseId);
+    const text = yield* encodeSimplifications({ version: 1, simplifications }).pipe(
+      Effect.mapError(toWriteError(path.join(workspace.dataDir, ...target))),
+    );
+    yield* pinCourseId(workspace, courseId);
+    yield* writeData(workspace, target, text);
+  });
+
   return LearnOverlayService.of({
     resolveWorkspace,
     progressFile,
@@ -702,6 +760,8 @@ const make = Effect.gen(function* () {
     writeJournalProposals,
     readMarginNotes,
     writeMarginNotes,
+    readSimplifications,
+    writeSimplifications,
   });
 });
 

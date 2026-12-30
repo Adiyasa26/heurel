@@ -153,6 +153,7 @@ import {
 } from "./learnTutor.logic";
 import { useLearnProfilePrompt } from "./useLearnProfilePrompt";
 import { useLearnNotes } from "./useLearnNotes";
+import { useLearnSimplifications } from "./useLearnSimplifications";
 import { readTutorExplicitModelSelection, useLearnTutor } from "./useLearnTutor";
 import { useLearnVersionDriftDeltaPack } from "./useLearnVersionDriftDeltaPack";
 import { captureLearnWindowSnapForCheck } from "./learnWindowSnap";
@@ -1046,15 +1047,22 @@ export function LearnPaneView({
       ? scopeThreadRef(environmentId, tutor.activeTutorThreadId)
       : null,
   )?.modelSelection;
+  const modelSelection =
+    activeTutorModelSelection ??
+    (environmentId !== null && projectId !== null
+      ? readTutorExplicitModelSelection(environmentId, projectId)
+      : undefined);
+  const simplifier = useLearnSimplifications({
+    environmentId,
+    workspaceRoot,
+    node: nodeDoc,
+    modelSelection,
+  });
   const notes = useLearnNotes({
     environmentId,
     workspaceRoot,
     node: nodeDoc,
-    modelSelection:
-      activeTutorModelSelection ??
-      (environmentId !== null && projectId !== null
-        ? readTutorExplicitModelSelection(environmentId, projectId)
-        : undefined),
+    modelSelection,
     modelLabel: undefined,
     continueInTutor:
       tutorEnabled && tutorNodeContext
@@ -1699,11 +1707,13 @@ export function LearnPaneView({
                                           cwd={workspaceRoot}
                                           environmentId={environmentId}
                                           notes={notes}
+                                          simplifier={simplifier}
                                         />
                                       ) : (
                                         <LearnMaterialCanvas
                                           node={nodeDoc}
                                           notes={notes}
+                                          simplifier={simplifier}
                                           zoomLevel={zoomLevel}
                                           cwd={workspaceRoot}
                                           environmentId={environmentId}

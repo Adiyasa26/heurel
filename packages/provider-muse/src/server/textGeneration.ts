@@ -33,6 +33,7 @@ import {
 import {
   buildLearnIntakePrompt,
   buildLearnMarginAnswerPrompt,
+  buildLearnSimplifyPrompt,
   isLearnIntakeConversation,
   buildLearnWarmupPrompt,
   buildLearnWizardPrompt,
@@ -40,6 +41,7 @@ import {
   normalizeLearnWizardRawOutput,
   validateLearnIntakeOutput,
   validateLearnMarginAnswer,
+  validateLearnSimplified,
   validateLearnWarmupHtml,
 } from "@heurel/provider-core/server/learnGenerationPrompts";
 import {
@@ -482,6 +484,21 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     );
     return yield* validateLearnMarginAnswer(generated);
   });
+  const simplifyLearnPassage: ProviderTextGeneration["simplifyLearnPassage"] = Effect.fn(
+    "MuseTextGeneration.simplifyLearnPassage",
+  )(function* (input) {
+    const generated = yield* runMuseJson({
+      operation: "simplifyLearnPassage",
+      ...buildLearnSimplifyPrompt(input),
+      modelSelection: input.modelSelection,
+    }).pipe(
+      timeoutResponse({
+        operation: "simplifyLearnPassage",
+        responseTimeout: input.responseTimeout,
+      }),
+    );
+    return yield* validateLearnSimplified(generated);
+  });
   return {
     generateCommitMessage,
     generatePrContent,
@@ -495,5 +512,6 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     reviewLearnPracticeSnapshot: () =>
       Effect.fail(visionUnsupported("reviewLearnPracticeSnapshot")),
     answerLearnMarginQuestion,
+    simplifyLearnPassage,
   } satisfies ProviderTextGeneration;
 });

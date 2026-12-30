@@ -29,6 +29,7 @@ const OpenCodeTextGenerationOperation = Schema.Literals([
   "generateLearnWizard",
   "reviewLearnPracticeSnapshot",
   "answerLearnMarginQuestion",
+  "simplifyLearnPassage",
 ]);
 
 const openCodeTextGenerationErrorContext = {
