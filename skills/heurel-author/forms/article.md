@@ -53,7 +53,13 @@ visualPrimitives:
     takeaway: About 100 times fewer, because each comparison halves the names that are left.
 ```
 
-`bars` items may add `denominator`. `points` items are `{ label, value }`, one per observation, with an optional `group` naming the series; put sample sizes in `sourceNote`. A figure holds at most 60 items across all groups, so plot summaries or a stated sample of larger data. `paired` items are `{ id, label, before, after }`, with `beforeLabel` and `afterLabel` on the figure. Use your lesson's real numbers, or set `schematic: true`.
+Use your lesson's real numbers, or set `schematic: true`. A figure that breaks one of these rules is not shown:
+
+- Write values as plain numbers and quote a symbol unit: `value: 12.5` with `unit: "%"`.
+- Give 1 to 60 items across all groups; plot summaries or a stated sample of larger data.
+- `bars` items are `{ label, value }` with an optional `group` and `denominator` (a whole number, at least 1). When values mix signs, explain it in `sourceNote`.
+- `points` items are `{ label, value }`, one per observation, with an optional `group` naming the series. Put sample sizes in `sourceNote`.
+- `paired` items are `{ id, label, before, after }` with a unique `id`, and `beforeLabel` and `afterLabel` on the figure. Write a missing end as `null`; at least one item needs both.
 
 ## Template
 
