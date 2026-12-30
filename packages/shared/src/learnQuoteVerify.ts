@@ -55,8 +55,8 @@ const stripMarkdown = (text: string): string =>
     );
 
 /** What may stand next to a word at the edge of a quote. A mark that is not listed can change it. */
-const MAY_PRECEDE_WORD = /(?:^|[\s"'¿¡([{|<>;:,.?*_#/`…–—•·-])$/u;
-const MAY_FOLLOW_WORD = /^(?:$|[\s"')\]}|<>;:,.?!*_/`…–—•·-])/u;
+const MAY_PRECEDE_WORD = /(?:^|[\s"'¿¡。、「」『』《》〈〉【】・،؛؟۔।॥([{|<>;:,.?*_#/`…–—•·-])$/u;
+const MAY_FOLLOW_WORD = /^(?:$|[\s"'。、「」『』《》〈〉【】・،؛؟۔।॥[()\]}|<>;:,.?!*_/`…–—•·-])/u;
 /** Places where a cut changes a word or a number although each neighbour is fine alone. */
 const BAD_CUTS: ReadonlyArray<readonly [left: RegExp, right: RegExp]> = [
   // "able" in "unable", "blocking" in "non-blocking", "can" in "can't"

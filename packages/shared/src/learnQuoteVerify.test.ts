@@ -34,6 +34,11 @@ describe("learnQuoteFinder", () => {
       "首先缓存会在每次请求之后被清空然后重新加载所有的数据内容",
       "缓存会在每次请求之后被清空然后重新加载所有的数据",
     ],
+    [
+      "a full stop of another script",
+      "キャッシュは消えます。Pythonは参照カウントでメモリを管理します。",
+      "Pythonは参照カウントでメモリを管理します。",
+    ],
     ["a short sentence without spaces", "水在一百度沸腾。冰在零度融化。", "水在一百度沸腾。"],
     [
       "a layout hyphen and one of its own",
