@@ -307,6 +307,15 @@ describe("LearnService", () => {
           recommendedPrerequisite: { slug: "type-narrowing" },
         });
 
+        // Most practice builds on an article, which has no check of its own.
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          "course/nodes/type-narrowing/material.md",
+          "# Type narrowing\nA guard proves the type.",
+        );
+        const onArticle = yield* learn.readNode({ workspaceRoot, nodeSlug: "unwrap-generics" });
+        expect(onArticle.failureEscalation?.recommendedPrerequisite?.slug).toBe("type-narrowing");
+
         yield* learn.dismissEscalation({ workspaceRoot, nodeSlug: "unwrap-generics", streak: 7 });
         // A window that still shows the first offer must not bring back the last one.
         const stale = yield* learn.dismissEscalation({
@@ -315,6 +324,8 @@ describe("LearnService", () => {
           streak: 3,
         });
         expect(isLearnFailureHelpOffered(stale.failureEscalation!)).toBe(false);
+        // Old failures can leave the history, which must not count as a new offer.
+        expect(isLearnFailureHelpOffered({ tier: "explain", dismissedAtStreak: 7 })).toBe(false);
 
         expect((yield* record("unwrap-generics", true)).failureEscalation).toBeUndefined();
         yield* record("unwrap-generics", false);

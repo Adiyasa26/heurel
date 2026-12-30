@@ -119,6 +119,7 @@ import {
   isLearnNodeDone,
   learnNodeCompletesOnRead,
   nextLearnHintLevel,
+  isLearnNodeOpenable,
   learnFailureTier,
   learnNodeDirectPrerequisites,
   normalizeLearnTarget,
@@ -1501,6 +1502,8 @@ const withoutEndedDismissals = (
 const REVIEW_ORDER: ReadonlyArray<LearnNodeStatus> = [
   "active",
   "assisted",
+  // An article: it has no check, so nothing shows that the learner knows it.
+  "stub",
   "verified",
   "owned",
   "locked",
@@ -1514,7 +1517,7 @@ const prerequisiteToReview = (state: Assembled, node: AssembledNode) => {
   return learnNodeDirectPrerequisites(node, state.bySlug)
     .flatMap((slug) => {
       const candidate = state.bySlug.get(slug);
-      return candidate === undefined || candidate.status === "stub" ? [] : [candidate];
+      return candidate === undefined || !isLearnNodeOpenable(candidate) ? [] : [candidate];
     })
     .toSorted(
       (left, right) =>
