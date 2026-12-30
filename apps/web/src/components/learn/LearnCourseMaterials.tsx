@@ -14,9 +14,14 @@ import {
   GlobeIcon,
   PlusIcon,
   RefreshCwIcon,
+  FilePenLineIcon,
   Trash2Icon,
 } from "lucide-react";
 import { useId, useRef, useState } from "react";
+import {
+  findLearnCourseWriting,
+  isLearnChapterWritingOpen,
+} from "@heurel/client-runtime/state/learn";
 import { pageSite } from "@heurel/shared/pageAddress";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { randomUUID } from "~/lib/utils";
@@ -54,7 +59,9 @@ import { LearnFileDialog } from "./LearnFileView";
 import { LearnMaterialMenu } from "./LearnMaterialMenu";
 import { learnMaterialProblem } from "./learnMaterialProblem";
 import { MaterialIcon, materialTooltip } from "./LearnTopicReferences";
+import { LearnSourceChangeReviewDialog } from "./LearnSourceChangeReviewDialog";
 import type { CourseMaterials, MaterialWork, WorkId } from "./useLearnCourseMaterials";
+import { useLearnWritingState } from "./useLearnLibrary";
 import { addLearnMaterial, removeLearnMaterial } from "./useLearnTopic";
 
 /** Your material and an open file, for a host with no place beside the lesson for them. */
@@ -101,12 +108,29 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
   const [removing, setRemoving] = useState<LearnMaterial | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [address, setAddress] = useState<string>();
+  const [reviewing, setReviewing] = useState<string>();
+  const { sourceReview } = state;
+  const writingState = useLearnWritingState(sourceReview ? state.environmentId : null);
   const replacement = useRef<HTMLInputElement>(null);
   const section = useRef<HTMLElement>(null);
 
   if (!materialClient || (!list && !state.failed)) return null;
   const { actions, owner, pageReader } = materialClient;
   const items = list?.materials.filter((item) => work.get(item.sourceId)?.kind !== "removed") ?? [];
+  const isWriting =
+    sourceReview !== undefined &&
+    isLearnChapterWritingOpen(
+      findLearnCourseWriting(writingState, {
+        courseUid: owner.courseUid,
+        workspaceRoot: sourceReview.workspaceRoot,
+      }),
+    );
+  const offerChanges = (added: Pick<LearnMaterial, "sourceId" | "kind">[]) => {
+    if (!sourceReview) return;
+    for (const item of added) {
+      if (item.kind === "file") changeWork(item.sourceId, { kind: "added" });
+    }
+  };
   const focusRow = (id: WorkId) => {
     const root = section.current;
     const row =
@@ -173,8 +197,38 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
       return { kind: "checked", result: response.data };
     });
   };
+  const suggestChanges = (item: LearnMaterial) => {
+    if (!sourceReview) return;
+    const { sourceId } = item;
+    const stop = new AbortController();
+    void change(sourceId, { kind: "suggesting", stop }, async () => {
+      const response = await sourceReview.suggest(sourceId, stop.signal);
+      await sourceReview.settle();
+      if (response.ok) {
+        if (!stop.signal.aborted && response.data.proposedPatches.length) setReviewing(sourceId);
+        return { kind: "suggested", result: response.data, decided: new Map() };
+      }
+      switch (response.requestProblem) {
+        case "course-writing":
+          return {
+            kind: "failed",
+            error: gt`The tutor is writing in this course. Try again when it finishes.`,
+          };
+        case "material-needs-consent":
+          return {
+            kind: "failed",
+            error: gt`This file may contain a password or key. Your tutor does not get it.`,
+          };
+        case "material-missing":
+          return { kind: "failed", error: gt`File is missing` };
+        case undefined:
+          return { kind: "failed", error: response.message };
+      }
+    });
+  };
   const addPage = (url: URL, replaces?: string) => {
     if (!pageReader) return;
+    const added: LearnMaterial[] = [];
     const page = { url: url.href, site: pageSite(url) };
     const sourceId = randomUUID();
     const stop = new AbortController();
@@ -204,13 +258,16 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
         return removed(replaces);
       } else if (result.error) {
         return { kind: "failed", page, error: result.error, problem: result.problem };
+      } else if ("item" in result && result.item) {
+        added.push(result.item);
       }
       return undefined;
-    });
+    }).then(() => offerChanges(added));
   };
   const add = (inputs: readonly (File | LearnLibraryCourse)[], replaces?: string) => {
     if (!inputs.length) return;
     const id = replaces ?? { add: randomUUID() };
+    const added: LearnMaterial[] = [];
     void change(id, { kind: "saving", progress: 1 }, async () => {
       const kept = items.filter((item) => item.sourceId !== replaces);
       for (const input of inputs) {
@@ -230,9 +287,10 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
         if (replaces && result.code === "not_found") return removed(replaces);
         if (!result.item) return { kind: "failed", error: result.error };
         kept.push(result.item);
+        added.push(result.item);
       }
       return undefined;
-    });
+    }).then(() => offerChanges(added));
   };
   const replace = (item: LearnMaterial) => {
     if (item.kind === "file" && replacement.current) {
@@ -253,14 +311,20 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
     </>
   );
   const mutate = (item: LearnMaterial, action: "allowMaterial" | "removeMaterial") => {
+    const allowed: LearnMaterial[] = [];
     void change(item.sourceId, { kind: "saving", progress: 1 }, async () => {
       const result = await actions[action]({ owner, sourceId: item.sourceId });
-      if (result.ok) return undefined;
+      if (result.ok) {
+        if (action === "allowMaterial") allowed.push(item);
+        return undefined;
+      }
       if (result.code === "not_found") return removed(item.sourceId);
       return { kind: "failed", error: learnMaterialProblem(gt, result.materialProblem) };
-    });
+    }).then(() => offerChanges(allowed));
   };
 
+  const reviewed = items.find((item) => item.sourceId === reviewing);
+  const reviewedWork = reviewed && work.get(reviewed.sourceId);
   const notice = (id: WorkId, task: MaterialWork, item?: LearnMaterial) => {
     const dismiss = () => {
       focusRow(id);
@@ -309,6 +373,102 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
             check={(replace) => readAgain(item, replace)}
           />
         );
+      case "added":
+        if (!item || item.needsConsent || !sourceReview) return null;
+        return (
+          <div role="status" className="flex flex-col items-start gap-1.5">
+            <p className="text-foreground">
+              <T>Your finished lessons don't use this yet.</T>
+            </p>
+            <div className="flex flex-wrap gap-1">
+              <Button size="xs-multiline" variant="outline" onClick={dismiss}>
+                <T>Keep as reference</T>
+              </Button>
+              <Button
+                size="xs-multiline"
+                variant="outline"
+                disabled={isWriting}
+                onClick={() => {
+                  focusRow(id);
+                  changeWork(id, { kind: "asking" });
+                }}
+              >
+                <FilePenLineIcon />
+                <T>Suggest changes</T>
+              </Button>
+            </div>
+          </div>
+        );
+      case "asking":
+        if (!item || !sourceReview) return null;
+        return (
+          <div role="status" className="flex flex-col items-start gap-1.5">
+            <p className="text-muted-foreground">
+              {sourceReview.modelLabel
+                ? gt`Sends this source and parts of your lessons to ${{ model: sourceReview.modelLabel }}. You approve each change. Your lessons, checks, and progress never change on their own.`
+                : gt`Sends this source and parts of your lessons to your AI provider. You approve each change. Your lessons, checks, and progress never change on their own.`}
+            </p>
+            <p className="text-muted-foreground">
+              <T>From a long source, only the first part is read.</T>
+            </p>
+            <div className="flex flex-wrap gap-1">
+              <Button size="xs" variant="ghost-muted" onClick={dismiss}>
+                <T>Cancel</T>
+              </Button>
+              <Button
+                size="xs-multiline"
+                disabled={isWriting || item.needsConsent || item.missing}
+                onClick={() => suggestChanges(item)}
+              >
+                <FilePenLineIcon />
+                <T>Suggest changes</T>
+              </Button>
+            </div>
+          </div>
+        );
+      case "suggesting":
+        return (
+          <div className="flex items-center gap-1.5">
+            <span role="status" className="min-w-0 flex-1">
+              <T>Comparing with your lessons…</T>
+            </span>
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => {
+                task.stop.abort();
+                dismiss();
+              }}
+            >
+              <T>Stop</T>
+            </Button>
+          </div>
+        );
+      case "suggested": {
+        const total = task.result.proposedPatches.length;
+        const left = total - task.decided.size;
+        return (
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <span role="status" className="min-w-0 flex-1">
+              {total === 0 ? (
+                <T>This source adds nothing new to your lessons.</T>
+              ) : left === 0 ? (
+                <T>You reviewed all the changes.</T>
+              ) : (
+                gt`Changes to review: ${{ count: left }}`
+              )}
+            </span>
+            {total > 0 && item && sourceReview && (
+              <Button size="xs" variant="outline" onClick={() => setReviewing(item.sourceId)}>
+                <T>Review</T>
+              </Button>
+            )}
+            <Button size="xs" variant="ghost-muted" onClick={dismiss}>
+              <T>Dismiss</T>
+            </Button>
+          </div>
+        );
+      }
       case "saving":
         return (
           <p role="status">
@@ -412,7 +572,8 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
             courseUpdating ||
             task?.kind === "saving" ||
             task?.kind === "reading" ||
-            task?.kind === "checking";
+            task?.kind === "checking" ||
+            task?.kind === "suggesting";
           return (
             <div
               data-source-id={item.sourceId}
@@ -483,6 +644,15 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
                       <MenuItem onClick={() => readAgain(item)}>
                         <GlobeIcon />
                         <T>Read again</T>
+                      </MenuItem>
+                    )}
+                    {item.kind === "file" && sourceReview && (
+                      <MenuItem
+                        disabled={isWriting || item.needsConsent || item.missing}
+                        onClick={() => changeWork(item.sourceId, { kind: "asking" })}
+                      >
+                        <FilePenLineIcon />
+                        <T>Suggest course changes…</T>
                       </MenuItem>
                     )}
                     {item.kind === "file" ? (
@@ -693,6 +863,19 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
           pick={(course) => {
             setPickerOpen(false);
             add([course]);
+          }}
+        />
+      )}
+      {reviewed && reviewedWork?.kind === "suggested" && sourceReview && (
+        <LearnSourceChangeReviewDialog
+          source={reviewed.name}
+          result={reviewedWork.result}
+          decided={reviewedWork.decided}
+          onDecided={(decided) => changeWork(reviewed.sourceId, { ...reviewedWork, decided })}
+          bridge={sourceReview}
+          close={() => {
+            setReviewing(undefined);
+            focusRow(reviewed.sourceId);
           }}
         />
       )}

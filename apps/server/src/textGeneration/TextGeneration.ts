@@ -35,6 +35,10 @@ export type {
   LearnSimplifyResult,
   LearnPracticeSnapshotReviewInput,
   LearnPracticeSnapshotReviewResult,
+  LearnSourceLesson,
+  LearnSourcePatchesGenerationInput,
+  LearnSourcePatchesGenerationResult,
+  LearnSourceSuggestion,
   LearnWarmupGenerationInput,
   LearnWarmupGenerationResult,
   LearnWizardGenerationInput,
@@ -66,7 +70,8 @@ type TextGenerationOp =
   | "generateLearnWizard"
   | "reviewLearnPracticeSnapshot"
   | "answerLearnMarginQuestion"
-  | "simplifyLearnPassage";
+  | "simplifyLearnPassage"
+  | "proposeLearnSourcePatches";
 
 const resolveInstance = (
   registry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
@@ -360,6 +365,17 @@ export const make = Effect.gen(function* () {
         (service, modelSelection) => service.simplifyLearnPassage({ ...input, modelSelection }),
       );
     }),
+    proposeLearnSourcePatches: Effect.fn("TextGeneration.proposeLearnSourcePatches")(
+      function (input) {
+        return generate(
+          "proposeLearnSourcePatches",
+          input.modelSelection,
+          null,
+          (service, modelSelection) =>
+            service.proposeLearnSourcePatches({ ...input, modelSelection }),
+        );
+      },
+    ),
     generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function (input) {
       return generate(
         "generateThreadTitle",

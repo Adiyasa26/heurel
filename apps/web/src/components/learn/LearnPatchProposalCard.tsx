@@ -16,13 +16,15 @@ import {
   Trash2Icon,
   Undo2Icon,
 } from "lucide-react";
-import { useState } from "react";
+import { use, useState } from "react";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { cn } from "~/lib/utils";
+import { LearnSources } from "./LearnSourceLink";
 
 interface LearnPatchProposalCardProps {
   readonly node: LearnNodeDocument;
@@ -64,7 +66,7 @@ function JournalKindBadge({ kind }: { readonly kind: LearnJournalEntryKind }) {
   }
 }
 
-function PatchOpBadge({ op }: { readonly op: LearnPatchRecord["op"]["op"] }) {
+export function PatchOpBadge({ op }: { readonly op: LearnPatchRecord["op"]["op"] }) {
   const gt = useGT();
   switch (op) {
     case "answer":
@@ -101,7 +103,35 @@ function PatchOpBadge({ op }: { readonly op: LearnPatchRecord["op"]["op"] }) {
   }
 }
 
-function PatchBodyPreview({ patch }: { readonly patch: LearnPatchRecord }) {
+/** Says which of the learner's files or pages a change came from. */
+function PatchSource({ sourceId }: { readonly sourceId: LearnPatchRecord["sourceId"] }) {
+  const list = use(LearnSources)?.list;
+  if (sourceId === undefined || !list) return null;
+  const source = list.materials.find((item) => item.sourceId === sourceId);
+  return (
+    <span className="min-w-0 truncate text-2xs text-muted-foreground">
+      {source ? (
+        <T>
+          From{" "}
+          <Var>
+            <bdi>{source.name}</bdi>
+          </Var>
+        </T>
+      ) : (
+        <T>Source removed</T>
+      )}
+    </span>
+  );
+}
+
+export function PatchBodyPreview({
+  patch,
+  full = false,
+}: {
+  readonly patch: LearnPatchRecord;
+  /** Shows long text whole, for a decision made without the lesson on the screen. */
+  readonly full?: boolean;
+}) {
   const { op, anchor } = patch;
 
   if (op.op === "rewrite") {
@@ -147,7 +177,12 @@ function PatchBodyPreview({ patch }: { readonly patch: LearnPatchRecord }) {
           <span className="font-medium text-foreground">{op.childTitle}</span>
           <span className="font-mono text-2xs text-muted-foreground">#{op.childSlug}</span>
         </div>
-        <div className="line-clamp-4 rounded-md border border-border/70 bg-muted/40 px-2.5 py-1.5 whitespace-pre-wrap text-foreground/85">
+        <div
+          className={cn(
+            "rounded-md border border-border/70 bg-muted/40 px-2.5 py-1.5 whitespace-pre-wrap text-foreground/85",
+            !full && "line-clamp-4",
+          )}
+        >
           {op.childMaterial}
         </div>
       </div>
@@ -158,7 +193,12 @@ function PatchBodyPreview({ patch }: { readonly patch: LearnPatchRecord }) {
     <div className="mt-2 flex flex-col gap-1 text-xs">
       <div className="font-medium text-foreground">{op.title}</div>
       {op.markdown ? (
-        <div className="line-clamp-4 rounded-md border border-border/70 bg-muted/40 px-2.5 py-1.5 whitespace-pre-wrap text-foreground/85">
+        <div
+          className={cn(
+            "rounded-md border border-border/70 bg-muted/40 px-2.5 py-1.5 whitespace-pre-wrap text-foreground/85",
+            !full && "line-clamp-4",
+          )}
+        >
           {op.markdown}
         </div>
       ) : null}
@@ -251,6 +291,7 @@ export function LearnPatchProposalCard({
                     <span className="min-w-0 text-xs font-medium text-foreground">
                       {patch.summary || gt`Proposed overlay update`}
                     </span>
+                    <PatchSource sourceId={patch.sourceId} />
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     {canResolvePatch ? (
@@ -389,6 +430,7 @@ export function LearnPatchProposalCard({
                             <span className="truncate text-xs font-medium">
                               {patch.summary || gt`Orphaned overlay patch`}
                             </span>
+                            <PatchSource sourceId={patch.sourceId} />
                           </div>
                           <div className="flex shrink-0 items-center gap-1.5">
                             {isReanchoring ? (
@@ -466,6 +508,7 @@ export function LearnPatchProposalCard({
                         <span className="truncate text-xs text-foreground">
                           {patch.summary || gt`Accepted overlay patch`}
                         </span>
+                        <PatchSource sourceId={patch.sourceId} />
                       </div>
                       <Button
                         disabled={!canResolvePatch || isBusy}

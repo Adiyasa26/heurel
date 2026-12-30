@@ -643,6 +643,8 @@ import {
   LearnSimplifyPassageInput,
   LearnSetSimplificationActiveInput,
   LearnDeleteSimplificationInput,
+  LearnSuggestChangesFromSourceInput,
+  LearnSuggestChangesFromSourceResult,
   LearnRegenerateTitleInput,
   LearnRegenerateTitleResult,
   LearnRenameCourseInput,
@@ -1000,6 +1002,7 @@ export const WS_METHODS = {
   learnSimplifyPassage: "learn.simplifyPassage",
   learnSetSimplificationActive: "learn.setSimplificationActive",
   learnDeleteSimplification: "learn.deleteSimplification",
+  learnSuggestChangesFromSource: "learn.suggestChangesFromSource",
 
   sourceControlLookupRepository: "sourceControl.lookupRepository",
   sourceControlCloneRepository: "sourceControl.cloneRepository",
@@ -2426,6 +2429,12 @@ const WsLearnDeleteSimplificationRpc = Rpc.make(WS_METHODS.learnDeleteSimplifica
   error: LearnRpcFailure,
 });
 
+const WsLearnSuggestChangesFromSourceRpc = Rpc.make(WS_METHODS.learnSuggestChangesFromSource, {
+  payload: LearnSuggestChangesFromSourceInput,
+  success: LearnSuggestChangesFromSourceResult,
+  error: LearnRpcFailure,
+});
+
 const IssueTrackerRpcError = Schema.Union([
   IssueTrackerConnectionError,
   EnvironmentAuthorizationError,
@@ -3606,6 +3615,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnSimplifyPassageRpc,
   WsLearnSetSimplificationActiveRpc,
   WsLearnDeleteSimplificationRpc,
+  WsLearnSuggestChangesFromSourceRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,

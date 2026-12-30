@@ -1,7 +1,11 @@
 import * as Schema from "effect/Schema";
 
 import { LearnSources } from "./LearnSourceLink";
-import { type CourseMaterials, useLearnCourseMaterials } from "./useLearnCourseMaterials";
+import {
+  type CourseMaterials,
+  type CourseSourceReviewBridge,
+  useLearnCourseMaterials,
+} from "./useLearnCourseMaterials";
 import { LearnMaterialDialogs } from "./LearnCourseMaterials";
 import { LearnConnectedCoursesControl } from "./LearnConnectedCoursesControl";
 import { type LearnLessonRef, learnLessonRef } from "@heurel/client-runtime/state/learn";
@@ -1409,6 +1413,39 @@ export function LearnWorkspaceView({
       useLearnStudioStore.getState().setDetailsOpen(true);
     }
   };
+  const sourceReview: CourseSourceReviewBridge | undefined =
+    workspaceRoot !== null &&
+    tree?.nodes.some((node) => node.readiness !== "planned") &&
+    environmentCapabilities?.learnSourceReview === true &&
+    permissions.canSuggestSourceChanges
+      ? {
+          workspaceRoot,
+          modelLabel: practiceTutorModelLabel,
+          canResolve: permissions.canResolvePatch,
+          lessonTitle: (nodeSlug) =>
+            tree.nodes.find((node) => node.slug === nodeSlug)?.title ?? nodeSlug,
+          suggest: (sourceId, signal) =>
+            client.suggestChangesFromSource(
+              {
+                workspaceRoot,
+                courseId: tree.courseId,
+                sourceId,
+                ...(practiceTutorModelSelection
+                  ? { modelSelection: practiceTutorModelSelection }
+                  : {}),
+              },
+              signal,
+            ),
+          resolve: (patchId, action) =>
+            client.resolvePatch({ workspaceRoot, courseId: tree.courseId, patchId, action }),
+          settle: async () => {
+            const next = await client.getTree({ workspaceRoot, courseId: tree.courseId });
+            if (!next.ok || !isCurrentCourse()) return;
+            applyTree(next.data);
+            await refreshActiveNodeAfterClusterChange(next.data);
+          },
+        }
+      : undefined;
   const materials = useLearnCourseMaterials(environmentId, tree, {
     open: effectiveDetailsOpen,
     show: () => {
@@ -1418,6 +1455,7 @@ export function LearnWorkspaceView({
     },
     onList: useLearnStudioStore((state) => state.keepListedFiles),
     openFile: threadsAvailable && !handsOnPreviewOpen ? openFile : undefined,
+    sourceReview,
   });
   const files = liveLearnFiles(openFiles, environmentId, materials.courseUid, materials.list);
   const activeFile = files.find((file) => file.key === shownFile) ?? null;

@@ -106,6 +106,8 @@ import type {
   LearnVerifyObservationResult,
   LearnWriteNextChapterInput,
   LearnWriteNextChapterResult,
+  LearnSuggestChangesFromSourceInput,
+  LearnSuggestChangesFromSourceResult,
 } from "@heurel/contracts/learn";
 import type {
   LearnObservationRequestEvent,
@@ -497,6 +499,10 @@ const learnEnvironment = {
     label: "environment-data:learn:deleteSimplification",
     tag: WS_METHODS.learnDeleteSimplification,
   }),
+  suggestChangesFromSource: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:suggestChangesFromSource",
+    tag: WS_METHODS.learnSuggestChangesFromSource,
+  }),
 };
 
 /** Library Home's snapshot query atom, keyed `{ environmentId, input: {} }`. */
@@ -673,6 +679,7 @@ export interface LearnStudioPermissions extends LearnPermissions {
   readonly canReadSimplifications: boolean;
   readonly canSimplify: boolean;
   readonly canSwitchSimplification: boolean;
+  readonly canSuggestSourceChanges: boolean;
 }
 
 export function useLearnPermissions(environmentId: EnvironmentId | null): LearnStudioPermissions {
@@ -748,6 +755,9 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
   const canSwitchSimplification = useAtomValue(
     learnEnvironment.setSimplificationActive.permissionAtom(environmentId),
   );
+  const canSuggestSourceChanges = useAtomValue(
+    learnEnvironment.suggestChangesFromSource.permissionAtom(environmentId),
+  );
   return {
     canProposePatch,
     canResolvePatch,
@@ -783,6 +793,7 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
     canReadSimplifications,
     canSimplify,
     canSwitchSimplification,
+    canSuggestSourceChanges,
   };
 }
 
@@ -893,7 +904,7 @@ export type LearnCallResult<A> =
       readonly chapterProblem?: LearnChapterProblem | undefined;
       /** Why the learner profile could not be saved. */
       readonly profileProblem?: LearnProfileProblem | undefined;
-      /** Why a note or a question beside the text was refused. */
+      /** Why a note, a question beside the text, or a use of the course's material was refused. */
       readonly requestProblem?: LearnRequestProblem | undefined;
     };
 
@@ -1053,6 +1064,11 @@ export interface LearnStudioRpcClient extends LearnRpcClient {
   readonly deleteSimplification: (
     input: LearnDeleteSimplificationInput,
   ) => Promise<LearnCallResult<void>>;
+  /** Resolves once a model has read the source. Stopping it also stops the server. */
+  readonly suggestChangesFromSource: (
+    input: LearnSuggestChangesFromSourceInput,
+    signal?: AbortSignal,
+  ) => Promise<LearnCallResult<LearnSuggestChangesFromSourceResult>>;
 }
 
 export interface LearnLibraryRpcClient {
@@ -1396,6 +1412,9 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
   const runDeleteSimplification = useAtomCommand(learnEnvironment.deleteSimplification, {
     reportFailure: false,
   });
+  const runSuggestChangesFromSource = useAtomCommand(learnEnvironment.suggestChangesFromSource, {
+    reportFailure: false,
+  });
 
   const requireEnvironment = <A>(): LearnCallResult<A> => ({
     ok: false,
@@ -1698,6 +1717,17 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
         m,
         await runDeleteSimplification({ environmentId, input }),
         m(msg("Failed to remove the simpler text.")),
+      );
+    },
+    suggestChangesFromSource: async (input, signal) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runSuggestChangesFromSource(
+          { environmentId, input },
+          signal === undefined ? undefined : { signal },
+        ),
+        m(msg("Failed to get suggestions from this source.")),
       );
     },
     getUnlockCheck: async (input) => {

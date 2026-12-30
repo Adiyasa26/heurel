@@ -45,6 +45,11 @@ import {
   validateLearnWarmupHtml,
 } from "@heurel/provider-core/server/learnGenerationPrompts";
 import {
+  buildLearnSourcePatchesPrompt,
+  LearnSourcePatchesLenientRawOutput,
+  normalizeLearnSourcePatches,
+} from "@heurel/provider-core/server/learnSourcePrompts";
+import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
@@ -499,6 +504,23 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     );
     return yield* validateLearnSimplified(generated);
   });
+
+  const proposeLearnSourcePatches: ProviderTextGeneration["proposeLearnSourcePatches"] = Effect.fn(
+    "MuseTextGeneration.proposeLearnSourcePatches",
+  )(function* (input) {
+    const generated = yield* runMuseJson({
+      operation: "proposeLearnSourcePatches",
+      prompt: buildLearnSourcePatchesPrompt(input).prompt,
+      outputSchema: LearnSourcePatchesLenientRawOutput,
+      modelSelection: input.modelSelection,
+    }).pipe(
+      timeoutResponse({
+        operation: "proposeLearnSourcePatches",
+        responseTimeout: input.responseTimeout,
+      }),
+    );
+    return normalizeLearnSourcePatches(generated);
+  });
   return {
     generateCommitMessage,
     generatePrContent,
@@ -513,5 +535,6 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
       Effect.fail(visionUnsupported("reviewLearnPracticeSnapshot")),
     answerLearnMarginQuestion,
     simplifyLearnPassage,
+    proposeLearnSourcePatches,
   } satisfies ProviderTextGeneration;
 });

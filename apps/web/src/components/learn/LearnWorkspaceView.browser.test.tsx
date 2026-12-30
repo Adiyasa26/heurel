@@ -190,6 +190,7 @@ vi.mock(import("../../rpc/learn"), async (original) => {
       canCancelCapstoneChallenge: true,
       canChooseResults: true,
       canReviewPracticeSnapshot: true,
+      canSuggestSourceChanges: true,
     }),
   };
 });

@@ -282,6 +282,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.learnSetSimplificationActive]: "learn",
   [WS_METHODS.learnDeleteSimplification]: "learn",
   [WS_METHODS.learnReviewPracticeSnapshot]: "learn",
+  [WS_METHODS.learnSuggestChangesFromSource]: "learn",
   [WS_METHODS.sourceControlLookupRepository]: "source-control",
   [WS_METHODS.sourceControlCloneRepository]: "source-control",
   [WS_METHODS.sourceControlPublishRepository]: "source-control",

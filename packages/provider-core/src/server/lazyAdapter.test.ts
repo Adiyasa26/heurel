@@ -301,6 +301,7 @@ it.effect(
             reviewLearnPracticeSnapshot: () => unsupported("reviewLearnPracticeSnapshot"),
             answerLearnMarginQuestion: () => unsupported("answerLearnMarginQuestion"),
             simplifyLearnPassage: () => unsupported("simplifyLearnPassage"),
+            proposeLearnSourcePatches: () => unsupported("proposeLearnSourcePatches"),
           } satisfies ProviderTextGeneration;
         }),
       }).pipe(

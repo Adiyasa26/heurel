@@ -38,6 +38,7 @@ import {
   type LearnKnowledgeRelationship,
   type LearnListResultsInput,
   type LearnMarkReadInput,
+  type LearnMaterialId,
   type LearnMistakeCategory,
   type LearnMistakeEntry,
   type LearnNodeAssessmentCapability,
@@ -47,6 +48,7 @@ import {
   type LearnNodeReadiness,
   type LearnNodeRole,
   type LearnNodeStatus,
+  type LearnPatchOp,
   type LearnPatchRecord,
   type LearnPreflightInput,
   type LearnPreflightResult,
@@ -66,6 +68,7 @@ import {
   type LearnRoutesSnapshot,
   type LearnRunCheckInput,
   type LearnSavedRoute,
+  type LearnSelectionAnchor,
   type LearnSessionHandoff,
   type LearnSetDepthInput,
   type LearnStartTwinRepInput,
@@ -218,6 +221,36 @@ const withoutTwinRepStart = ({ startedAt: _startedAt, ...twinRep }: LearnTwinRep
 // MCP needs the verdict of this call even when mastery keeps an earlier pass.
 type CheckDocument = LearnNodeDocument & { readonly attempt?: LearnCheckResult | undefined };
 
+type PatchOp<Op extends LearnPatchOp["op"]> = Extract<LearnPatchOp, { readonly op: Op }>;
+
+/** A proposal made from an untrusted source: prose only, so it can never bring a command. */
+export interface LearnSourcePatch {
+  readonly nodeSlug: string;
+  readonly op:
+    | PatchOp<"insert">
+    | PatchOp<"rewrite">
+    | (Omit<PatchOp<"attach">, "kind" | "checkSpec"> & {
+        readonly kind: "example" | "reference";
+        readonly checkSpec?: never;
+      })
+    | (Omit<PatchOp<"split">, "checkSpec"> & { readonly checkSpec?: never });
+  readonly anchor?: LearnSelectionAnchor | undefined;
+  readonly summary: string;
+}
+
+export interface LearnLessonTexts {
+  /** The course folder's real path. */
+  readonly workspaceRoot: string;
+  readonly courseId: string;
+  readonly lessons: ReadonlyArray<{
+    readonly slug: string;
+    readonly title: string;
+    readonly material: string;
+    readonly lessonId: string | undefined;
+  }>;
+  readonly usedSlugs: ReadonlySet<string>;
+}
+
 export class LearnService extends Context.Service<
   LearnService,
   {
@@ -249,6 +282,21 @@ export class LearnService extends Context.Service<
     readonly proposePatch: (
       input: LearnProposePatchInput,
     ) => Effect.Effect<LearnPatchRecord, LearnError>;
+    /**
+     * Saves pending proposals from one of the course's sources in one write. The course can have
+     * changed since they were made: what names a lesson without text or a taken slug is left out.
+     */
+    readonly proposePatches: (input: {
+      readonly workspaceRoot: string;
+      readonly courseId?: string | undefined;
+      readonly sourceId: LearnMaterialId;
+      readonly patches: ReadonlyArray<LearnSourcePatch>;
+    }) => Effect.Effect<ReadonlyArray<LearnPatchRecord>, LearnError>;
+    /** The written lessons as the learner sees them, with accepted patches, and every used slug. */
+    readonly readLessonTexts: (input: {
+      readonly workspaceRoot: string;
+      readonly courseId?: string | undefined;
+    }) => Effect.Effect<LearnLessonTexts, LearnError>;
     readonly resolvePatch: (
       input: LearnResolvePatchInput,
     ) => Effect.Effect<LearnNodeDocument, LearnError>;
@@ -2682,6 +2730,71 @@ const make = Effect.gen(function* () {
     };
     yield* overlay.writePatches(state.workspace, state.courseId, [...state.patches, record]);
     return record;
+  }, locked);
+
+  /** The slugs a new side lesson cannot take, those of pending proposals too. */
+  const usedSlugs = (state: Assembled) =>
+    new Set([
+      ...state.bySlug.keys(),
+      ...state.patches.flatMap(({ op, status }) =>
+        op.op === "split" && status === "pending" ? [op.childSlug] : [],
+      ),
+    ]);
+
+  const readLessonTexts: LearnService["Service"]["readLessonTexts"] = Effect.fn(
+    "LearnService.readLessonTexts",
+  )(function* (input) {
+    const state = yield* loadForChange(input);
+    return {
+      workspaceRoot: state.workspace.root,
+      courseId: state.courseId,
+      lessons: state.nodes.flatMap(({ projection, slug, title }) =>
+        projection.material.trim() === ""
+          ? []
+          : [
+              {
+                slug,
+                title,
+                material: projection.material,
+                lessonId: state.results.lessonIds.get(slug),
+              },
+            ],
+      ),
+      usedSlugs: usedSlugs(state),
+    };
+  });
+
+  const proposePatches: LearnService["Service"]["proposePatches"] = Effect.fn(
+    "LearnService.proposePatches",
+  )(function* ({ patches, sourceId, ...input }) {
+    const state = yield* loadForChange(input);
+    const taken = usedSlugs(state);
+    const createdAt = yield* now;
+    const records: LearnPatchRecord[] = [];
+    for (const { anchor, nodeSlug, op, summary } of patches) {
+      const node = state.bySlug.get(nodeSlug);
+      if (node === undefined || node.projection.material.trim() === "") continue;
+      if (op.op === "split") {
+        if (taken.has(op.childSlug)) continue;
+        taken.add(op.childSlug);
+      }
+      records.push({
+        id: `patch-${yield* random.uuidV4()}`,
+        courseId: state.courseId,
+        nodeSlug,
+        op,
+        ...(anchor === undefined ? {} : { anchor }),
+        status: "pending",
+        summary,
+        sourceId,
+        createdAt,
+        updatedAt: createdAt,
+      });
+    }
+    if (records.length > 0) {
+      yield* overlay.writePatches(state.workspace, state.courseId, [...state.patches, ...records]);
+    }
+    return records;
   }, locked);
 
   const resolvePatch: LearnService["Service"]["resolvePatch"] = Effect.fn(
@@ -5150,6 +5263,8 @@ const make = Effect.gen(function* () {
     readNode,
     readNoteCourse,
     proposePatch,
+    proposePatches,
+    readLessonTexts,
     resolvePatch,
     requestHint,
     startTwinRep,

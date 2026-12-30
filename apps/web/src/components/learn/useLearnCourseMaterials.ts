@@ -3,13 +3,19 @@ import type {
   LearnMaterial,
   LearnMaterialList,
   LearnMaterialProblem,
+  LearnNodeDocument,
   LearnRefreshMaterialResult,
+  LearnSuggestChangesFromSourceResult,
   LearnTreeSnapshot,
 } from "@heurel/contracts/learn";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { learnHasMaterial } from "@heurel/client-runtime/learn-topic-text";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { useLearnLibraryPermissions, useLearnLibraryRpcClient } from "~/rpc/learn";
+import {
+  type LearnCallResult,
+  useLearnLibraryPermissions,
+  useLearnLibraryRpcClient,
+} from "~/rpc/learn";
 import { learnMaterialFile, type LearnOpenFile, liveLearnFiles } from "./learnPane.logic";
 import { useLearnMaterialUpload, useLearnPageReader } from "./useLearnLibrary";
 
@@ -22,7 +28,18 @@ export type MaterialWork =
   | { kind: "reading"; page: CoursePage; stop: AbortController }
   | { kind: "saving"; progress: number }
   | { kind: "failed"; error: string; page?: CoursePage; problem?: LearnMaterialProblem | undefined }
+  | { kind: "added" }
+  | { kind: "asking" }
+  | { kind: "suggesting"; stop: AbortController }
+  | {
+      kind: "suggested";
+      result: LearnSuggestChangesFromSourceResult;
+      decided: ReadonlyMap<string, SourceChangeDecision>;
+    }
   | { kind: "removed"; page: boolean };
+
+export type SourceChangeDecision = "accepted" | "discarded";
+export type SourceChangeAction = "accept" | "discard" | "revert";
 
 // A replacement belongs to the old row. Each addition gets a separate key until it is saved.
 export type WorkId = string | { add: string };
@@ -38,6 +55,24 @@ export interface CourseMaterialsConnectedBridge {
   readonly onMutated: () => void;
 }
 
+/** Set for a course with written lessons, on a server that can suggest changes from a source. */
+export interface CourseSourceReviewBridge {
+  readonly workspaceRoot: string;
+  readonly modelLabel: string | undefined;
+  readonly canResolve: boolean;
+  readonly lessonTitle: (nodeSlug: string) => string;
+  readonly suggest: (
+    sourceId: string,
+    signal: AbortSignal,
+  ) => Promise<LearnCallResult<LearnSuggestChangesFromSourceResult>>;
+  readonly resolve: (
+    patchId: string,
+    action: SourceChangeAction,
+  ) => Promise<LearnCallResult<LearnNodeDocument>>;
+  /** Reads the course again after its proposals changed. */
+  readonly settle: () => Promise<void>;
+}
+
 export function useLearnCourseMaterials(
   environmentId: EnvironmentId | null,
   tree: LearnTreeSnapshot | null,
@@ -48,6 +83,7 @@ export function useLearnCourseMaterials(
     openFile: ((file: LearnOpenFile) => void) | undefined;
     onList: (courseUid: string, list: LearnMaterialList) => void;
     connectedCourses?: CourseMaterialsConnectedBridge | undefined;
+    sourceReview?: CourseSourceReviewBridge | undefined;
   },
 ) {
   const actions = useLearnLibraryRpcClient(environmentId);
@@ -159,6 +195,7 @@ export function useLearnCourseMaterials(
     failed: current !== undefined && !list,
     refresh,
     connectedCourses: details?.connectedCourses,
+    sourceReview: details?.sourceReview,
     hasMaterial: learnHasMaterial(list, tree),
     focus,
     clearFocus: () => setFocus(null),

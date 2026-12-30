@@ -223,6 +223,22 @@ export interface LearnMarginAnswerInput {
   readonly responseTimeout?: `${number} ${Duration.Unit}` | undefined;
 }
 
+export interface LearnSourceLesson {
+  readonly slug: string;
+  readonly title: string;
+  readonly material: string;
+}
+
+export interface LearnSourcePatchesGenerationInput {
+  readonly cwd: string;
+  /** "File 2": never the learner's own file name. */
+  readonly sourceLabel: string;
+  readonly sourceText: string;
+  readonly lessons: ReadonlyArray<LearnSourceLesson>;
+  readonly modelSelection: ModelSelection;
+  readonly responseTimeout?: `${number} ${Duration.Unit}` | undefined;
+}
+
 export interface LearnMarginAnswerResult {
   readonly answer: string;
 }
@@ -247,6 +263,34 @@ export interface LearnSimplifyInput {
 export interface LearnSimplifyResult {
   readonly simplifiedMarkdown: string;
   readonly hardTerms: ReadonlyArray<LearnHardTerm>;
+}
+
+/** Prose only: no shape here can hold a command or a check. */
+export type LearnSourceSuggestion = { readonly lesson: string; readonly summary: string } & (
+  | {
+      readonly op: "insert";
+      readonly quote: string;
+      readonly position: "before" | "after";
+      readonly markdown: string;
+    }
+  | { readonly op: "rewrite"; readonly quote: string; readonly markdown: string }
+  | {
+      readonly op: "attach";
+      readonly kind: "example" | "reference";
+      readonly title: string;
+      readonly markdown: string;
+    }
+  | {
+      readonly op: "split";
+      readonly childSlug: string;
+      readonly title: string;
+      readonly markdown: string;
+    }
+);
+
+export interface LearnSourcePatchesGenerationResult {
+  readonly summary: string;
+  readonly suggestions: ReadonlyArray<LearnSourceSuggestion>;
 }
 
 export interface ProviderTextGeneration {
@@ -297,4 +341,7 @@ export interface ProviderTextGeneration {
   readonly simplifyLearnPassage: (
     input: LearnSimplifyInput,
   ) => Effect.Effect<LearnSimplifyResult, TextGenerationError>;
+  readonly proposeLearnSourcePatches: (
+    input: LearnSourcePatchesGenerationInput,
+  ) => Effect.Effect<LearnSourcePatchesGenerationResult, TextGenerationError>;
 }
