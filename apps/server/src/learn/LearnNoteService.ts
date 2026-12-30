@@ -207,6 +207,24 @@ const make = Effect.gen(function* () {
   });
 
   /**
+   * Changes the notes of a course. It reads the course inside the lock, because another call can
+   * have given it its uid, or it can have been separated or deleted, since the caller looked.
+   */
+  const changing = <A>(
+    ref: Parameters<typeof learn.readNoteCourse>[0],
+    use: (
+      course: LearnService.LearnNoteCourse,
+      stored: StoredNotes,
+    ) => Effect.Effect<A, LearnError>,
+  ) =>
+    locked(
+      Effect.gen(function* () {
+        const course = yield* learn.readNoteCourse(ref, { forChange: true });
+        return yield* use(course, yield* read(course));
+      }),
+    );
+
+  /**
    * Saves `note` in the file that its privacy asks for, then takes it out of the other one. In
    * this order a crash between the two loses nothing, and {@link settle} finishes the move.
    */
@@ -226,17 +244,21 @@ const make = Effect.gen(function* () {
       notes.filter(({ id }) => id !== note.id);
     const courseUid =
       course.courseUid ?? (note.isPrivate ? yield* course.ensureCourseUid : undefined);
+    const storedOwn =
+      course.courseUid === undefined && courseUid !== undefined
+        ? yield* privateNotes.read(courseUid)
+        : stored.own;
     yield* Effect.uninterruptible(
       Effect.gen(function* () {
         if (note.isPrivate && courseUid !== undefined) {
-          yield* privateNotes.write(courseUid, put(stored.own));
+          yield* privateNotes.write(courseUid, put(storedOwn));
           const shared = drop(stored.shared);
           if (shared.length < stored.shared.length) yield* writeShared(course, shared);
           return;
         }
         yield* writeShared(course, put(stored.shared));
-        const own = drop(stored.own);
-        if (courseUid !== undefined && own.length < stored.own.length) {
+        const own = drop(storedOwn);
+        if (courseUid !== undefined && own.length < storedOwn.length) {
           yield* privateNotes.write(courseUid, own);
         }
       }),
@@ -247,27 +269,32 @@ const make = Effect.gen(function* () {
   const laterThan = (note: LearnNoteRecord) =>
     Effect.map(now, (at) => (at > note.updatedAt ? at : note.updatedAt));
 
-  const change = Effect.fnUntraced(function* (
-    course: LearnService.LearnNoteCourse,
-    noteId: string,
-    edit: (note: LearnNoteRecord) => Effect.Effect<LearnNoteRecord, LearnError>,
-  ) {
-    return yield* locked(
-      Effect.gen(function* () {
-        const stored = yield* read(course);
-        const before = yield* requireNote(course, stored, noteId);
-        const after = { ...(yield* edit(before)), updatedAt: yield* laterThan(before) };
+  const change = (
+    input: Parameters<typeof learn.readNoteCourse>[0] & { readonly noteId: string },
+    edit: (
+      note: LearnNoteRecord,
+      course: LearnService.LearnNoteCourse,
+    ) => Effect.Effect<LearnNoteRecord, LearnError>,
+  ) =>
+    changing(
+      input,
+      Effect.fnUntraced(function* (course, stored) {
+        const before = yield* requireNote(course, stored, input.noteId);
+        const after = { ...(yield* edit(before, course)), updatedAt: yield* laterThan(before) };
         yield* store(course, stored, after);
         return follow(course, after);
       }),
     );
-  });
 
   const listNotes: LearnNoteService["Service"]["listNotes"] = Effect.fn(
     "LearnNoteService.listNotes",
   )(function* (input) {
-    const course = yield* learn.readNoteCourse(input);
-    const { own, shared } = yield* locked(read(course));
+    const { course, own, shared } = yield* locked(
+      Effect.gen(function* () {
+        const course = yield* learn.readNoteCourse(input);
+        return { course, ...(yield* read(course)) };
+      }),
+    );
     return [...shared, ...own]
       .map((note) => follow(course, note))
       .filter((note) => input.nodeSlug === undefined || note.nodeSlug === input.nodeSlug)
@@ -289,9 +316,12 @@ const make = Effect.gen(function* () {
   const askMarginQuestion: LearnNoteService["Service"]["askMarginQuestion"] = Effect.fn(
     "LearnNoteService.askMarginQuestion",
   )(function* (input) {
-    const course = yield* learn.readNoteCourse(input, { forChange: true });
     const { noteId } = input;
-    const findThread = Effect.fnUntraced(function* (stored: StoredNotes, id: string) {
+    const findThread = Effect.fnUntraced(function* (
+      course: LearnService.LearnNoteCourse,
+      stored: StoredNotes,
+      id: string,
+    ) {
       const note = yield* requireNote(course, stored, id);
       if (note.kind !== "margin-qa") return yield* new LearnNoteNotFoundError({ noteId: id });
       if (note.turns.length >= LEARN_MARGIN_MAX_TURNS) {
@@ -299,8 +329,13 @@ const make = Effect.gen(function* () {
       }
       return note;
     });
-    const thread =
-      noteId === undefined ? undefined : yield* findThread(yield* locked(read(course)), noteId);
+    const { course, thread } = yield* changing(
+      input,
+      Effect.fnUntraced(function* (course, stored) {
+        const thread = noteId === undefined ? undefined : yield* findThread(course, stored, noteId);
+        return { course, thread };
+      }),
+    );
     const lesson = yield* findLesson(course, thread ?? input);
     const anchor = thread?.anchor ?? input.anchor;
     const range = yield* requireRange(lesson, anchor);
@@ -328,11 +363,12 @@ const make = Effect.gen(function* () {
       answer: generated.answer,
       createdAt,
     };
-    return yield* locked(
-      Effect.gen(function* () {
-        const stored = yield* read(course);
+    return yield* changing(
+      input,
+      Effect.fnUntraced(function* (course, stored) {
         // The learner can have deleted the thread or made it private while the model answered.
-        const current = noteId === undefined ? undefined : yield* findThread(stored, noteId);
+        const current =
+          noteId === undefined ? undefined : yield* findThread(course, stored, noteId);
         const note: LearnMarginQaNote =
           current === undefined
             ? {
@@ -361,39 +397,42 @@ const make = Effect.gen(function* () {
   const createNote: LearnNoteService["Service"]["createNote"] = Effect.fn(
     "LearnNoteService.createNote",
   )(function* (input) {
-    const course = yield* learn.readNoteCourse(input, { forChange: true });
-    const lesson =
-      input.nodeSlug === undefined
-        ? undefined
-        : yield* findLesson(course, { nodeSlug: input.nodeSlug, lessonId: input.lessonId });
-    if (input.anchor !== undefined) {
-      if (lesson === undefined) {
-        return yield* new LearnInvalidRequestError({ reason: "anchor-unresolved" });
-      }
-      yield* requireRange(lesson, input.anchor);
-    }
-    const createdAt = yield* now;
-    const note: LearnManualNote = {
-      id: `note-${yield* random.uuidV4()}`,
-      kind: "note",
-      courseId: course.courseId,
-      ...(lesson === undefined ? {} : { nodeSlug: lesson.slug }),
-      ...(lesson?.lessonId === undefined ? {} : { lessonId: lesson.lessonId }),
-      ...(input.anchor === undefined ? {} : { anchor: input.anchor }),
-      body: input.body,
-      isPrivate: input.isPrivate,
-      createdAt,
-      updatedAt: createdAt,
-    };
-    yield* locked(Effect.flatMap(read(course), (stored) => store(course, stored, note)));
-    return note;
+    return yield* changing(
+      input,
+      Effect.fnUntraced(function* (course, stored) {
+        const lesson =
+          input.nodeSlug === undefined
+            ? undefined
+            : yield* findLesson(course, { nodeSlug: input.nodeSlug, lessonId: input.lessonId });
+        if (input.anchor !== undefined) {
+          if (lesson === undefined) {
+            return yield* new LearnInvalidRequestError({ reason: "anchor-unresolved" });
+          }
+          yield* requireRange(lesson, input.anchor);
+        }
+        const createdAt = yield* now;
+        const note: LearnManualNote = {
+          id: `note-${yield* random.uuidV4()}`,
+          kind: "note",
+          courseId: course.courseId,
+          ...(lesson === undefined ? {} : { nodeSlug: lesson.slug }),
+          ...(lesson?.lessonId === undefined ? {} : { lessonId: lesson.lessonId }),
+          ...(input.anchor === undefined ? {} : { anchor: input.anchor }),
+          body: input.body,
+          isPrivate: input.isPrivate,
+          createdAt,
+          updatedAt: createdAt,
+        };
+        yield* store(course, stored, note);
+        return note;
+      }),
+    );
   });
 
   const updateNote: LearnNoteService["Service"]["updateNote"] = Effect.fn(
     "LearnNoteService.updateNote",
   )(function* (input) {
-    const course = yield* learn.readNoteCourse(input, { forChange: true });
-    return yield* change(course, input.noteId, (note) =>
+    return yield* change(input, (note) =>
       note.kind === "note"
         ? Effect.succeed({ ...note, body: input.body })
         : Effect.fail(new LearnNoteNotFoundError({ noteId: note.id })),
@@ -403,20 +442,15 @@ const make = Effect.gen(function* () {
   const setNotePrivacy: LearnNoteService["Service"]["setNotePrivacy"] = Effect.fn(
     "LearnNoteService.setNotePrivacy",
   )(function* (input) {
-    const course = yield* learn.readNoteCourse(input, { forChange: true });
-    return yield* change(course, input.noteId, (note) =>
-      Effect.succeed({ ...note, isPrivate: input.isPrivate }),
-    );
+    return yield* change(input, (note) => Effect.succeed({ ...note, isPrivate: input.isPrivate }));
   });
 
   const reanchorNote: LearnNoteService["Service"]["reanchorNote"] = Effect.fn(
     "LearnNoteService.reanchorNote",
   )(function* (input) {
-    const course = yield* learn.readNoteCourse(input, { forChange: true });
     return yield* change(
-      course,
-      input.noteId,
-      Effect.fnUntraced(function* (note) {
+      input,
+      Effect.fnUntraced(function* (note, course) {
         if (note.nodeSlug === undefined) {
           return yield* new LearnInvalidRequestError({ reason: "anchor-unresolved" });
         }
@@ -433,10 +467,9 @@ const make = Effect.gen(function* () {
   const deleteNote: LearnNoteService["Service"]["deleteNote"] = Effect.fn(
     "LearnNoteService.deleteNote",
   )(function* (input) {
-    const course = yield* learn.readNoteCourse(input, { forChange: true });
-    yield* locked(
-      Effect.gen(function* () {
-        const stored = yield* read(course);
+    yield* changing(
+      input,
+      Effect.fnUntraced(function* (course, stored) {
         const note = yield* requireNote(course, stored, input.noteId);
         const without = (notes: ReadonlyArray<LearnNoteRecord>) =>
           notes.filter(({ id }) => id !== note.id);

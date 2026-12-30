@@ -1,3 +1,4 @@
+import { parseLearnBeats } from "@heurel/shared/learnBeats";
 import { resolveLearnSelectionAnchor } from "@heurel/shared/learnTree";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -149,5 +150,21 @@ describe("locateLearnAnchors", () => {
     expect(anchor.start).toBe(material.lastIndexOf("early"));
     expect(shownAt(page, locateLearnAnchors(material, page, [anchor], second)[0])).toBe("early");
     expect(locateLearnAnchors(material, "Buy early.", [anchor], first)).toEqual([null]);
+  });
+
+  it("anchors a word that the beat's stage holds too", () => {
+    const material = [
+      "The owner waits.",
+      "+++",
+      "```stage code ts",
+      "let owner = value;",
+      "```",
+      "The owner holds the text.",
+    ].join("\r\n");
+    const beat = parseLearnBeats(material).beats[1]!;
+    const page = "The owner holds the text.";
+    const anchor = buildLearnSelectionAnchor(material, select(page, "owner"), { within: beat })!;
+    expect(anchor.start).toBe(material.lastIndexOf("owner"));
+    expect(shownAt(page, locateLearnAnchors(material, page, [anchor], beat)[0])).toBe("owner");
   });
 });

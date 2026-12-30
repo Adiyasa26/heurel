@@ -49,6 +49,8 @@ export interface LearnNotes {
   /** The note that waits for a new passage. */
   readonly reattachId: string | null;
   readonly setReattachId: (id: string | null) => void;
+  /** Why the last try to attach that note failed. */
+  readonly reattachProblem: LearnNoteOutcome;
   readonly ask: (question: Omit<LearnOpenQuestion, "id" | "problem">) => void;
   readonly dropQuestion: (id: string) => void;
   readonly create: (input: {
@@ -58,7 +60,7 @@ export interface LearnNotes {
   }) => Promise<LearnNoteOutcome>;
   readonly update: (noteId: string, body: string) => Promise<LearnNoteOutcome>;
   readonly setPrivate: (noteId: string, isPrivate: boolean) => Promise<LearnNoteOutcome>;
-  readonly reattach: (noteId: string, anchor: LearnSelectionAnchor) => Promise<LearnNoteOutcome>;
+  readonly reattach: (noteId: string, anchor: LearnSelectionAnchor) => Promise<void>;
   readonly remove: (noteId: string) => Promise<LearnNoteOutcome>;
   readonly continueInTutor: ((note: LearnMarginQaNote) => void) | undefined;
 }
@@ -120,12 +122,14 @@ export function useLearnNotes({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false);
   const [reattachId, setReattachId] = useState<string | null>(null);
+  const [reattachProblem, setReattachProblem] = useState<LearnNoteOutcome>(null);
   const [prevKey, setPrevKey] = useState(key);
   if (prevKey !== key) {
     setPrevKey(key);
     setActiveId(null);
     setListOpen(false);
     setReattachId(null);
+    setReattachProblem(null);
   }
 
   const list = useStableCallback(async (isCurrent: () => boolean) => {
@@ -220,7 +224,11 @@ export function useLearnNotes({
     listOpen,
     setListOpen,
     reattachId,
-    setReattachId,
+    setReattachId: (id) => {
+      setReattachId(id);
+      setReattachProblem(null);
+    },
+    reattachProblem,
     ask,
     dropQuestion: (id) =>
       setQuestions((current) => current.filter((question) => question.id !== id)),
@@ -233,12 +241,13 @@ export function useLearnNotes({
     setPrivate: async (noteId, isPrivate) =>
       settle(await client.setNotePrivacy({ ...course, noteId, isPrivate })),
     reattach: async (noteId, anchor) => {
+      setReattachProblem(null);
       const outcome = settle(await client.reanchorNote({ ...course, noteId, anchor }));
+      setReattachProblem(outcome);
       if (outcome === null) {
         setReattachId(null);
         setActiveId(noteId);
       }
-      return outcome;
     },
     remove: async (noteId) => {
       const result = await client.deleteNote({ ...course, noteId });

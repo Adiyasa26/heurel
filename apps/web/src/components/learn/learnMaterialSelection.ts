@@ -1,9 +1,9 @@
 import {
   buildLearnSelectionAnchor,
+  type LearnShownPart,
   locateLearnAnchors,
 } from "@heurel/client-runtime/learn-selection";
 import type { LearnSelectionAnchor } from "@heurel/contracts/learn";
-import type { LearnTextRange } from "@heurel/shared/learnTree";
 import { mathWrapperOf } from "@heurel/shared/markdownClipboard";
 
 import { createAssistantTextSelector } from "~/lib/assistantTextSelection";
@@ -127,7 +127,7 @@ export function captureLearnSelection(
   selection: Selection | null,
   material: string,
   /** The part of the material that a source shows, when that is not all of it. */
-  partOf?: (source: HTMLElement) => LearnTextRange | undefined,
+  partOf?: (source: HTMLElement) => LearnShownPart | undefined,
 ): LearnMaterialSelection | null {
   if (selection === null || selection.isCollapsed || selection.rangeCount !== 1) return null;
   const range = selection.getRangeAt(0).cloneRange();
@@ -191,7 +191,7 @@ export function findLearnAnchorRanges(
   source: HTMLElement,
   material: string,
   anchors: ReadonlyArray<LearnSelectionAnchor>,
-  within?: LearnTextRange,
+  within?: LearnShownPart,
 ): ReadonlyArray<Range | null> {
   const { chunks, text } = readMaterialSourceText(source);
   return locateLearnAnchors(material, text, anchors, within).map((place) => {

@@ -107,6 +107,22 @@ const problemOf = <A, R>(effect: Effect.Effect<A, Parameters<typeof toLearnRpcEr
   Effect.map(Effect.flip(effect), (error) => toLearnRpcError(error).requestProblem);
 
 describe("LearnNoteService", () => {
+  it.effect("keeps every private note that is saved at the same time in a new course", () =>
+    Effect.gen(function* () {
+      const { layer, workspaceRoot } = yield* setup;
+      yield* Effect.gen(function* () {
+        const notes = yield* LearnNoteService.LearnNoteService;
+        const bodies = ["one", "two", "three"];
+        yield* Effect.forEach(
+          bodies,
+          (body) => notes.createNote({ workspaceRoot, nodeSlug: OPEN, body, isPrivate: true }),
+          { concurrency: "unbounded" },
+        );
+        expect(yield* notes.listNotes({ workspaceRoot })).toHaveLength(bodies.length);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("keeps a private note out of the course folder, through moves and a crash", () =>
     Effect.gen(function* () {
       const { layer, stateDir, textIn, workspaceRoot, write } = yield* setup;

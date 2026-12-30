@@ -10,7 +10,7 @@ import {
   Trash2Icon,
   XIcon,
 } from "lucide-react";
-import { useState, type ReactNode, type Ref } from "react";
+import { useRef, useState, type ReactNode, type Ref } from "react";
 
 import { markdownPlainText } from "~/components/chat/timelineMinimapItems";
 import { Button } from "~/components/ui/button";
@@ -60,9 +60,12 @@ function Quote({ children }: { readonly children: string }) {
 
 /** A question that waits for its answer, or that can be asked again. */
 function OpenQuestion({
+  isPrivate,
   notes,
   question,
 }: {
+  /** What the card is now, which can have changed since the question was asked. */
+  readonly isPrivate: boolean;
   readonly notes: LearnNotes;
   readonly question: LearnOpenQuestion;
 }) {
@@ -85,18 +88,18 @@ function OpenQuestion({
       label={gt`Your question`}
       placeholder={gt`Ask about this passage`}
       defaultText={question.question}
-      defaultPrivate={question.isPrivate}
+      defaultPrivate={isPrivate}
       canChoosePrivacy={question.noteId === undefined}
       modelLabel={notes.modelLabel}
       problem={question.problem}
       onCancel={() => notes.dropQuestion(question.id)}
-      onAsk={(text, isPrivate) => {
+      onAsk={(text, asPrivate) => {
         notes.dropQuestion(question.id);
         notes.ask({
           noteId: question.noteId,
           anchor: question.anchor,
           question: text,
-          isPrivate,
+          isPrivate: asPrivate,
         });
       }}
     />
@@ -116,7 +119,7 @@ export function LearnQuestionCard({
   return (
     <CardFrame ref={ref} noteId={question.id} active={notes.activeId === question.id}>
       <div className="p-3">
-        <OpenQuestion notes={notes} question={question} />
+        <OpenQuestion notes={notes} question={question} isPrivate={question.isPrivate} />
       </div>
     </CardFrame>
   );
@@ -143,7 +146,20 @@ export function LearnNoteCard({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<LearnNoteOutcome>(null);
-  const { guard, notice } = usePrivateAskNotice(notes.modelLabel);
+  const { guard, notice } = usePrivateAskNotice(notes.modelLabel, () => {
+    if (note.kind === "margin-qa") notes.continueInTutor?.(note);
+  });
+  // Opening and closing swap the button that had the focus for another one.
+  const movesFocus = useRef(false);
+  const takeFocus = (button: HTMLButtonElement | null) => {
+    if (button === null || !movesFocus.current) return;
+    movesFocus.current = false;
+    button.focus({ preventScroll: true });
+  };
+  const open = (id: string | null) => {
+    movesFocus.current = true;
+    notes.setActiveId(id);
+  };
   const active = notes.activeId === note.id;
   const followUps = notes.questions.filter(({ noteId }) => noteId === note.id);
   const title = note.kind === "note" ? note.body : note.turns[0]!.question;
@@ -162,10 +178,11 @@ export function LearnNoteCard({
     return (
       <CardFrame ref={ref} noteId={note.id} active={false}>
         <button
+          ref={takeFocus}
           type="button"
           aria-expanded={false}
           className="flex w-full min-w-0 flex-col gap-0.5 rounded-xl px-3 py-2 text-start outline-none hover:bg-control-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-          onClick={() => notes.setActiveId(note.id)}
+          onClick={() => open(note.id)}
         >
           <span className="flex w-full min-w-0 items-start gap-1.5">
             <span dir="auto" className="line-clamp-2 min-w-0 flex-1 font-medium wrap-anywhere">
@@ -200,11 +217,12 @@ export function LearnNoteCard({
           {note.kind === "note" ? <T>Your note</T> : <T>Question about this passage</T>}
         </span>
         <Button
+          ref={takeFocus}
           type="button"
           size="icon-xs"
           variant="ghost-muted"
           aria-label={gt`Close card`}
-          onClick={() => notes.setActiveId(null)}
+          onClick={() => open(null)}
         >
           <XIcon aria-hidden="true" />
         </Button>
@@ -247,7 +265,12 @@ export function LearnNoteCard({
           </p>
         )}
         {followUps.map((question) => (
-          <OpenQuestion key={question.id} notes={notes} question={question} />
+          <OpenQuestion
+            key={question.id}
+            notes={notes}
+            question={question}
+            isPrivate={note.isPrivate}
+          />
         ))}
         {note.kind !== "margin-qa" || note.orphaned || followUps.length > 0 ? null : note.turns
             .length >= LEARN_MARGIN_MAX_TURNS ? (

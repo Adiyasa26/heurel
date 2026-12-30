@@ -1,7 +1,7 @@
 import { layoutLearnMarginCards } from "@heurel/client-runtime/learn-margin-layout";
+import type { LearnShownPart } from "@heurel/client-runtime/learn-selection";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { LearnNoteRecord, LearnSelectionAnchor } from "@heurel/contracts/learn";
-import type { LearnTextRange } from "@heurel/shared/learnTree";
 import { part, plural, T, useGT } from "gt-react";
 import { CrosshairIcon, MessageSquareTextIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
@@ -119,6 +119,11 @@ export function LearnReattachBanner({ notes }: { readonly notes: LearnNotes }) {
       </AlertTitle>
       <AlertDescription>
         <T>Select the text it belongs to, then choose "Attach here".</T>
+        {notes.reattachProblem === null ? null : (
+          <p role="alert" className="text-destructive-foreground">
+            {notes.reattachProblem.message}
+          </p>
+        )}
       </AlertDescription>
       <AlertAction>
         <Button size="xs" variant="outline" onClick={() => notes.setReattachId(null)}>
@@ -164,7 +169,7 @@ export function LearnMarginNotes({
   readonly cwd: string;
   readonly environmentId: EnvironmentId | null;
   /** The part of the material that a source element shows, when that is not all of it. */
-  readonly partOf?: ((source: HTMLElement) => LearnTextRange | undefined) | undefined;
+  readonly partOf?: ((source: HTMLElement) => LearnShownPart | undefined) | undefined;
   /** Shows a part of the lesson that is not on the page yet. */
   readonly onReveal?: ((anchor: LearnSelectionAnchor) => void) | undefined;
 }) {

@@ -13,51 +13,50 @@ import type { LearnNoteOutcome, LearnNoteProblem } from "./useLearnNotes";
 const PRIVATE_ASK_NOTICE_KEY = "heurel:learn-private-ask-notice-seen";
 
 /**
- * Tells the learner once what asking AI does with a private card. `guard` runs the action, or keeps
- * it until the learner agrees to the `notice`.
+ * Tells the learner once what asking AI does with a private card. `guard` runs the action, or shows
+ * the `notice`. Agreeing to it runs `onAgree`, which reads what the card holds at that moment.
  */
-export function usePrivateAskNotice(modelLabel: string | undefined) {
+export function usePrivateAskNotice(modelLabel: string | undefined, onAgree: () => void) {
   const [seen, setSeen] = useLocalStorage(PRIVATE_ASK_NOTICE_KEY, false, Schema.Boolean);
-  const [waiting, setWaiting] = useState<{ readonly run: () => void } | null>(null);
+  const [waiting, setWaiting] = useState(false);
   return {
     guard: (isPrivate: boolean, run: () => void) => {
-      if (isPrivate && !seen) setWaiting({ run });
+      if (isPrivate && !seen) setWaiting(true);
       else run();
     },
-    notice:
-      waiting === null ? null : (
-        <div role="alert" className="flex flex-col gap-2 rounded-lg bg-muted/60 p-2.5 text-xs">
-          <p className="text-muted-foreground">
-            {modelLabel === undefined ? (
-              <T>
-                This card is private, but asking AI sends its text and the passage to the AI you
-                chose.
-              </T>
-            ) : (
-              <T>
-                This card is private, but asking AI sends its text and the passage to{" "}
-                <Var>{modelLabel}</Var>.
-              </T>
-            )}
-          </p>
-          <div className="flex justify-end gap-1.5">
-            <Button type="button" size="xs" variant="ghost" onClick={() => setWaiting(null)}>
-              <T>Cancel</T>
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              onClick={() => {
-                setSeen(true);
-                setWaiting(null);
-                waiting.run();
-              }}
-            >
-              <T>Ask anyway</T>
-            </Button>
-          </div>
+    notice: !waiting ? null : (
+      <div role="alert" className="flex flex-col gap-2 rounded-lg bg-muted/60 p-2.5 text-xs">
+        <p className="text-muted-foreground">
+          {modelLabel === undefined ? (
+            <T>
+              This card is private, but asking AI sends its text and the passage to the AI you
+              chose.
+            </T>
+          ) : (
+            <T>
+              This card is private, but asking AI sends its text and the passage to{" "}
+              <Var>{modelLabel}</Var>.
+            </T>
+          )}
+        </p>
+        <div className="flex justify-end gap-1.5">
+          <Button type="button" size="xs" variant="ghost" onClick={() => setWaiting(false)}>
+            <T>Cancel</T>
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            onClick={() => {
+              setSeen(true);
+              setWaiting(false);
+              onAgree();
+            }}
+          >
+            <T>Ask anyway</T>
+          </Button>
         </div>
-      ),
+      </div>
+    ),
   };
 }
 
@@ -123,14 +122,16 @@ export function LearnNoteForm({
   const isPrivate = canChoosePrivacy ? chosenPrivate : defaultPrivate;
   const [saving, setSaving] = useState(false);
   const [saveProblem, setSaveProblem] = useState<LearnNoteOutcome>(null);
-  const { guard, notice } = usePrivateAskNotice(modelLabel);
   const problem = saveProblem ?? givenProblem;
   const trimmed = text.trim();
   const canAsk = trimmed !== "" && trimmed.length <= LEARN_MARGIN_QUESTION_MAX_CHARS;
 
+  const send = (asPrivate = isPrivate) => {
+    if (onAsk && canAsk && !saving) onAsk(trimmed, asPrivate);
+  };
+  const { guard, notice } = usePrivateAskNotice(modelLabel, send);
   const ask = (asPrivate = isPrivate) => {
-    if (!onAsk || !canAsk || saving) return;
-    guard(asPrivate, () => onAsk(trimmed, asPrivate));
+    if (canAsk) guard(asPrivate, () => send(asPrivate));
   };
   const save = async (asPrivate = isPrivate) => {
     if (!onSave || trimmed === "" || saving) return;

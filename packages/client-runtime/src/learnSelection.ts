@@ -243,6 +243,22 @@ function matchCopy(page: string, from: number, to: number, source: string): numb
   return alikeOnPage.length === alike.length ? alike[alikeOnPage.indexOf(from)]! : null;
 }
 
+/** The part of a lesson's Markdown that a page shows, such as one beat. */
+export interface LearnShownPart extends LearnTextRange {
+  /** Ranges of the lesson inside this part that the page leaves out, such as a beat's stage. */
+  readonly hidden?: ReadonlyArray<LearnTextRange> | undefined;
+}
+
+/** What the page shows of the lesson. Blanks keep the offsets where something is left out. */
+function readPart(material: string, { end, hidden = [], start }: LearnShownPart): ShownText {
+  let text = material;
+  for (const part of hidden) {
+    const blank = text.slice(part.start, part.end).replace(/[^\r\n]/g, " ");
+    text = text.slice(0, part.start) + blank + text.slice(part.end);
+  }
+  return readMarkdown(text.slice(start, end));
+}
+
 const visible = (text: string) => text.replace(/\s/g, "");
 
 /**
@@ -263,15 +279,14 @@ export function buildLearnSelectionAnchor(
     within = { start: 0, end: material.length },
   }: {
     readonly purpose?: "edit" | "note";
-    /** The part of the material that the page shows, such as one beat. */
-    readonly within?: LearnTextRange | undefined;
+    readonly within?: LearnShownPart | undefined;
   } = {},
 ): LearnSelectionAnchor | null {
   const pageFrom = visible(page.text.slice(0, page.start)).length;
   const length = visible(page.text.slice(page.start, page.end)).length;
   if (length === 0) return null;
 
-  const shown = readMarkdown(material.slice(within.start, within.end));
+  const shown = readPart(material, within);
   const from = matchCopy(visible(page.text), pageFrom, pageFrom + length, shown.chars.join(""));
   if (from === null) return null;
   const to = from + length;
@@ -314,10 +329,10 @@ export function locateLearnAnchors(
   material: string,
   pageText: string,
   anchors: ReadonlyArray<LearnSelectionAnchor>,
-  within: LearnTextRange = { start: 0, end: material.length },
+  within: LearnShownPart = { start: 0, end: material.length },
 ): ReadonlyArray<LearnTextRange | null> {
   if (anchors.length === 0) return [];
-  const shown = readMarkdown(material.slice(within.start, within.end));
+  const shown = readPart(material, within);
   const source = shown.chars.join("");
   const page = visible(pageText);
   const offsets: number[] = [];

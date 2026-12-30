@@ -142,6 +142,8 @@ export function LearnBeatLesson({
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
     const target = event.target;
+    // The sheet with the cards is a child here, but not a part of the lesson on the page.
+    if (!(target instanceof Node) || !event.currentTarget.contains(target)) return;
     if (
       isEditableFocused(target) ||
       (target instanceof Element && target.closest("button, a, iframe, [role='button']") !== null)

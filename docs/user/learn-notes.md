@@ -14,7 +14,7 @@ Turn on **Private to me** to keep a card out of the course folder. Heurel then s
 
 - **Asking still sends the text.** When you ask on a private card, its text and the lesson text go to the AI you chose, and to no other one. Heurel tells you this before the first time.
 - **Sending a card to the tutor chat** shares it with your tutor, also when it is private.
-- **Copying a course folder** does not copy your private cards. Deleting the course from Heurel removes them.
+- **Copying a course folder** to another computer does not take your private cards along. Deleting the course from Heurel removes them.
 - **Passwords and keys**: Heurel does not save a card that seems to hold one, unless the card is private.
 
 ## When the lesson changes

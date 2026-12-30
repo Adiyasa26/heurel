@@ -1,4 +1,4 @@
-import type { LearnTextRange } from "@heurel/shared/learnTree";
+import type { LearnShownPart } from "@heurel/client-runtime/learn-selection";
 import { useGT } from "gt-react";
 import {
   useEffect,
@@ -48,7 +48,7 @@ export function useLearnSelectionToolbar({
   readonly enabled: boolean;
   readonly material: string;
   /** The part of the material that a source element shows, when that is not all of it. */
-  readonly partOf?: ((source: HTMLElement) => LearnTextRange | undefined) | undefined;
+  readonly partOf?: ((source: HTMLElement) => LearnShownPart | undefined) | undefined;
   /** A selection made under one key is gone under the next. */
   readonly scopeKey: string;
 }): LearnSelectionToolbarState {
