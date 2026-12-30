@@ -287,6 +287,10 @@ const make = Effect.gen(function* () {
         yield* privateNotes.write(courseUid, settled.own);
       }
       if (settled.shared.length < stored.shared.length) yield* writeShared(course, settled.shared);
+      yield* overlay.dropMarginNoteCopies(course.workspace, course.courseId, [
+        ...settled.shared,
+        ...settled.own,
+      ]);
       if (leftovers.length === 0) return;
       if (wholeness.includes(false)) {
         return yield* new LearnInvalidRequestError({ reason: "journal-entry-not-whole" });

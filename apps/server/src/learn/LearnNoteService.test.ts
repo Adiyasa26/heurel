@@ -168,6 +168,39 @@ describe("LearnNoteService", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.effect("removes a note that an older course id still has, and no other note there", () =>
+    Effect.gen(function* () {
+      const { layer, textIn, workspaceRoot, write } = yield* setup;
+      yield* Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const notes = yield* LearnNoteService.LearnNoteService;
+        const overlayOf = (courseId: string) =>
+          `.heurel-learn/overlay/${courseId}/margin-notes.json`;
+        const create = (body: string) =>
+          notes.createNote({ workspaceRoot, nodeSlug: OPEN, body, isPrivate: false });
+        const first = yield* create("I mix this up with safety stock");
+        const shared = yield* fs.readFileString(
+          path.join(workspaceRoot, overlayOf("stock-basics")),
+        );
+        yield* notes.setNotePrivacy({ workspaceRoot, noteId: first.id, isPrivate: true });
+        // As a course that was separated before Heurel removed these copies.
+        yield* write(overlayOf("older-id"), shared);
+        const onlyThere = { ...first, id: "note-only-there", body: "Nobody else has this" };
+        yield* write(
+          overlayOf("oldest-id"),
+          JSON.stringify({ version: 1, notes: [first, onlyThere] }),
+        );
+
+        yield* notes.listNotes({ workspaceRoot });
+
+        const inFolder = yield* textIn(workspaceRoot);
+        expect(inFolder).not.toContain(first.body);
+        expect(inFolder).toContain(onlyThere.body);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("moves a journal entry out of the course folder and back, whole", () =>
     Effect.gen(function* () {
       const { layer, stateDir, textIn, workspaceRoot, write } = yield* setup;

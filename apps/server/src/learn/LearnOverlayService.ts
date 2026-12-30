@@ -303,7 +303,6 @@ export class LearnOverlayService extends Context.Service<
       courseId: string,
       proposals: ReadonlyArray<LearnJournalProposal>,
     ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
-    /** The notes that a tutor may read. Private ones are never in this folder. */
     /**
      * Leaves only the pending ones of `courseId`. Nothing shows those that {@link copyCourseData}
      * left under an older id, and answering the copy does not answer them.
@@ -312,11 +311,21 @@ export class LearnOverlayService extends Context.Service<
       workspace: LearnWorkspace,
       courseId: string,
     ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
+    /** The notes that a tutor may read. Private ones are never in this folder. */
     readonly readMarginNotes: (
       workspace: LearnWorkspace,
       courseId: string,
     ) => Effect.Effect<ReadonlyArray<LearnNoteRecord>, LearnStorageError | LearnPathEscapeError>;
     readonly writeMarginNotes: (
+      workspace: LearnWorkspace,
+      courseId: string,
+      notes: ReadonlyArray<LearnNoteRecord>,
+    ) => Effect.Effect<void, LearnStorageError | LearnPathEscapeError>;
+    /**
+     * Removes the copies of `notes` that {@link copyCourseData} left under an older id. A note that
+     * only the older id has, or has with a later change, stays.
+     */
+    readonly dropMarginNoteCopies: (
       workspace: LearnWorkspace,
       courseId: string,
       notes: ReadonlyArray<LearnNoteRecord>,
@@ -728,18 +737,23 @@ const make = Effect.gen(function* () {
     yield* writeData(workspace, journalProposalsPath(courseId), text);
   });
 
+  /** Every course id that has overlay files here: the current one and those from before Separate. */
+  const listOverlayCourseIds = Effect.fnUntraced(function* (workspace: LearnWorkspace) {
+    const directory = path.join(workspace.dataDir, "overlay");
+    const names = yield* fileSystem.readDirectory(directory).pipe(
+      Effect.catchTags({
+        PlatformError: (cause) =>
+          isNotFound(cause)
+            ? Effect.succeed<ReadonlyArray<string>>([])
+            : Effect.fail(new LearnStorageError({ operation: "read", path: directory, cause })),
+      }),
+    );
+    return names.filter(isLearnCourseId);
+  });
+
   const dropAnsweredJournalProposals: LearnOverlayService["Service"]["dropAnsweredJournalProposals"] =
     Effect.fn("LearnOverlayService.dropAnsweredJournalProposals")(function* (workspace, currentId) {
-      const directory = path.join(workspace.dataDir, "overlay");
-      const courseIds = yield* fileSystem.readDirectory(directory).pipe(
-        Effect.catchTags({
-          PlatformError: (cause) =>
-            isNotFound(cause)
-              ? Effect.succeed<ReadonlyArray<string>>([])
-              : Effect.fail(new LearnStorageError({ operation: "read", path: directory, cause })),
-        }),
-      );
-      for (const courseId of courseIds.filter(isLearnCourseId)) {
+      for (const courseId of yield* listOverlayCourseIds(workspace)) {
         const segments = journalProposalsPath(courseId);
         const text = yield* readData(workspace, segments);
         if (text === undefined) continue;
@@ -776,6 +790,26 @@ const make = Effect.gen(function* () {
     );
     yield* pinCourseId(workspace, courseId);
     yield* writeData(workspace, target, text);
+  });
+
+  const dropMarginNoteCopies: LearnOverlayService["Service"]["dropMarginNoteCopies"] = Effect.fn(
+    "LearnOverlayService.dropMarginNoteCopies",
+  )(function* (workspace, currentId, notes) {
+    const changedAt = new Map(notes.map(({ id, updatedAt }) => [id, updatedAt]));
+    for (const courseId of yield* listOverlayCourseIds(workspace)) {
+      if (courseId === currentId) continue;
+      const older = yield* readMarginNotes(workspace, courseId);
+      const kept = older.filter(({ id, updatedAt }) => updatedAt > (changedAt.get(id) ?? ""));
+      if (kept.length === older.length) continue;
+      const segments = marginNotesPath(courseId);
+      const file = path.join(workspace.dataDir, ...segments);
+      if (kept.length === 0) {
+        yield* fileSystem.remove(file).pipe(Effect.mapError(toWriteError(file)));
+        continue;
+      }
+      const text = yield* formatLearnNotes(kept).pipe(Effect.mapError(toWriteError(file)));
+      yield* writeData(workspace, segments, text);
+    }
   });
 
   const readSimplifications: LearnOverlayService["Service"]["readSimplifications"] = Effect.fn(
@@ -819,6 +853,7 @@ const make = Effect.gen(function* () {
     dropAnsweredJournalProposals,
     readMarginNotes,
     writeMarginNotes,
+    dropMarginNoteCopies,
     readSimplifications,
     writeSimplifications,
   });
