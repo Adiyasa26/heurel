@@ -463,9 +463,9 @@ visualPrimitives:
     takeaway: About 100 times fewer, because each comparison halves the names that are left.
 \`\`\`
 
-Use your lesson's real numbers, or set \`schematic: true\`. A figure that breaks one of these rules is not shown:
+Use your lesson's real numbers, or set \`schematic: true\`. A figure that breaks one of these rules is hidden or fails the compile report:
 
-- Write values as plain numbers and quote a symbol unit: \`value: 12.5\` with \`unit: "%"\`.
+- Write values as plain numbers, and quote a symbol unit and any \`id\` or \`label\` that is a number: \`value: 12.5\`, \`unit: "%"\`, \`label: "2026"\`.
 - Give 1 to 60 items across all groups; plot summaries or a stated sample of larger data.
 - \`bars\` items are \`{ label, value }\` with an optional \`group\` and \`denominator\` (a whole number, at least 1). When values mix signs, explain it in \`sourceNote\`.
 - \`points\` items are \`{ label, value }\`, one per observation, with an optional \`group\` naming the series. Put sample sizes in \`sourceNote\`.
