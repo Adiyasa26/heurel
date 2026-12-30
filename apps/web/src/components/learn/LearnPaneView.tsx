@@ -8,6 +8,7 @@ import {
   isLearnNoteInLesson,
   openLearnSourceCitation,
 } from "./learnCitation.logic";
+import { useIsLearnPlaceLeft } from "./useIsLearnPlaceLeft";
 import { LearnSources } from "./LearnSourceLink";
 import { useLearnCourseMaterials } from "./useLearnCourseMaterials";
 import { LearnMaterialDialogs } from "./LearnCourseMaterials";
@@ -334,6 +335,9 @@ export function LearnPaneView({
     setPrevActivityCourseKey(activityCourseKey);
     setActivityTarget(null);
   }
+  const [noteTarget, setNoteTarget] = useState<
+    (LearnNoteTarget & { readonly slug: string }) | null
+  >(null);
   const [mobilePane, setMobilePane] = useState<LearnMobilePane>("lesson");
   const [splitRatio, setSplitRatio] = useState(readLearnStudioRatio);
   const revealRequestSeq = useRef(0);
@@ -438,6 +442,7 @@ export function LearnPaneView({
     clearQuickHelpOnNodeChange(slug);
     applyTreeView({ activeSlug: slug });
     setReanchoringPatch(null);
+    setNoteTarget(null);
     setActionError(null);
     onNodeChange?.(slug);
     if (typeof window !== "undefined" && window.innerWidth < 768) {
@@ -1098,28 +1103,36 @@ export function LearnPaneView({
     node: nodeDoc,
     modelSelection,
   });
-  const [noteTarget, setNoteTarget] = useState<
-    (LearnNoteTarget & { readonly slug: string }) | null
-  >(null);
+  const startOpening = useIsLearnPlaceLeft(
+    JSON.stringify([environmentId, workspaceRoot, tree?.courseId, activeSlug]),
+  );
+  const openCitedLesson = (slug: string, target: LearnNoteTarget | null) => {
+    setMobilePane("lesson");
+    // Only the full text has the passages and the notes.
+    if (zoomLevel !== "material") setZoom("material");
+    selectNode(slug);
+    if (target !== null) setNoteTarget({ ...target, slug });
+  };
   const openCitation: OpenLearnCitation = async (citation) => {
-    if (!tree || !workspaceRoot) return false;
+    if (!tree || !workspaceRoot) return "failed";
+    const isLeft = startOpening();
     if (citation.kind === "source") return openLearnSourceCitation(materials, citation);
     if (citation.kind === "lesson") {
       const { passage, slug } = citation;
-      if (!tree.nodes.some((node) => node.slug === slug)) return false;
-      selectNode(slug);
-      setNoteTarget(passage === undefined ? null : { passage, slug });
-      return true;
+      if (!tree.nodes.some((node) => node.slug === slug)) return "missing";
+      openCitedLesson(slug, passage === undefined ? null : { passage });
+      return "opened";
     }
     const note = await findLearnCitedNote(
       client,
       { workspaceRoot, courseId: tree.courseId },
       citation.noteId,
     );
-    if (note === undefined || !isLearnNoteInLesson(note)) return false;
-    selectNode(note.nodeSlug);
-    setNoteTarget({ noteId: note.id, reattach: false, slug: note.nodeSlug });
-    return true;
+    if (isLeft()) return "opened";
+    if (typeof note === "string") return note;
+    if (!isLearnNoteInLesson(note)) return "missing";
+    openCitedLesson(note.nodeSlug, { noteId: note.id, reattach: false });
+    return "opened";
   };
   const notes = useLearnNotes({
     environmentId,

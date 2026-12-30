@@ -2,10 +2,11 @@ import type { LearnCitation } from "@heurel/shared/learnCitations";
 import { T } from "gt-react";
 import { createContext, use, useState } from "react";
 
+import type { LearnCitationOutcome } from "./learnCitation.logic";
 import { LEARN_LINK_CLASS } from "./LearnSourceLink";
 
-/** Opens a place in the course on screen. False when the course does not have it. */
-export type OpenLearnCitation = (citation: LearnCitation) => Promise<boolean>;
+/** Opens a place in the course on screen. */
+export type OpenLearnCitation = (citation: LearnCitation) => Promise<LearnCitationOutcome>;
 
 export const LearnCitationOpenContext = createContext<OpenLearnCitation | null>(null);
 
@@ -18,7 +19,7 @@ export function LearnCitationLink({
   readonly label: string;
 }) {
   const open = use(LearnCitationOpenContext);
-  const [isMissing, setIsMissing] = useState(false);
+  const [outcome, setOutcome] = useState<LearnCitationOutcome>("opened");
   if (open === null) return <span>{label}</span>;
   return (
     <>
@@ -26,14 +27,18 @@ export function LearnCitationLink({
         type="button"
         className={LEARN_LINK_CLASS}
         data-markdown-copy={label}
-        onClick={() => void open(citation).then((opened) => setIsMissing(!opened))}
+        onClick={() => void open(citation).then(setOutcome)}
       >
         <bdi>{label}</bdi>
       </button>
-      {isMissing ? (
+      {outcome !== "opened" ? (
         <span role="status" className="text-xs text-muted-foreground">
           {" "}
-          <T>That place isn't in this course anymore.</T>
+          {outcome === "missing" ? (
+            <T>That place isn't in this course anymore.</T>
+          ) : (
+            <T>That place could not be opened. Try again.</T>
+          )}
         </span>
       ) : null}
     </>

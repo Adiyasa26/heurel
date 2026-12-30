@@ -6,6 +6,7 @@ import {
   isLearnNoteInLesson,
   openLearnSourceCitation,
 } from "./learnCitation.logic";
+import { useIsLearnPlaceLeft } from "./useIsLearnPlaceLeft";
 import { LearnSources } from "./LearnSourceLink";
 import {
   type CourseMaterials,
@@ -2110,31 +2111,48 @@ export function LearnWorkspaceView({
     useLearnStudioStore.getState().setLessonOpen(false);
     onViewChange?.("notebook");
   };
+  const startOpening = useIsLearnPlaceLeft(
+    JSON.stringify([environmentId, workspaceRoot, tree?.courseId, selectedSlug, view]),
+  );
+  /** On a narrow window the tutor covers the page that a link opens. */
+  const uncoverPage = () => {
+    if (shouldUseRightPanelSheet) useLearnStudioStore.getState().setTutorOpen(false);
+  };
   const openCitation: OpenLearnCitation = async (citation) => {
-    if (!tree || workspaceRoot === null) return false;
-    if (citation.kind === "source") return openLearnSourceCitation(materials, citation);
+    if (!tree || workspaceRoot === null) return "failed";
+    const isLeft = startOpening();
+    if (citation.kind === "source") {
+      const show = (sourceId: string) => {
+        uncoverPage();
+        materials.show(sourceId);
+      };
+      return openLearnSourceCitation({ ...materials, show }, citation);
+    }
     if (citation.kind === "lesson") {
       const { passage, slug } = citation;
-      if (!tree.nodes.some((node) => node.slug === slug)) return false;
+      if (!tree.nodes.some((node) => node.slug === slug)) return "missing";
+      uncoverPage();
       openLesson(slug);
       if (passage !== undefined) setNoteTarget({ passage, slug });
-      return true;
+      return "opened";
     }
     const note = await findLearnCitedNote(
       client,
       { workspaceRoot, courseId: tree.courseId },
       citation.noteId,
     );
-    if (note === undefined) return false;
+    if (isLeft()) return "opened";
+    if (typeof note === "string") return note;
+    if (!isLearnNoteInLesson(note) && notebook === null) return "missing";
+    uncoverPage();
     if (isLearnNoteInLesson(note)) {
       openLesson(note.nodeSlug);
       setNoteTarget({ noteId: note.id, reattach: false, slug: note.nodeSlug });
-      return true;
+      return "opened";
     }
-    if (notebook === null) return false;
     setNotebookPlace({ ...LEARN_NOTEBOOK_START, noteId: note.id });
     openNotebook();
-    return true;
+    return "opened";
   };
   const changeCourseView = (next: "path" | "graph") => {
     if (notebookShown) {

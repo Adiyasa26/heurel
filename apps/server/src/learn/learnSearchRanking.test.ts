@@ -7,6 +7,7 @@ describe("searchLearnItems", () => {
     { value: "intro", title: "Welcome", text: "This course is about the market and the market." },
     { value: "dividend", title: "Income", text: `${"Some words. ".repeat(80)}A dividend is paid.` },
     { value: "title", title: "Dividends", text: "Cash for owners." },
+    { value: "ko", title: "주문", text: "시장에서 주식을 삽니다." },
     { value: "ja", title: "注文", text: "指値注文は価格を決めます。" },
   ];
   const find = (query: string) =>
@@ -16,6 +17,8 @@ describe("searchLearnItems", () => {
     expect(find("the dividend")).toHaveLength(2);
     expect(find("dividend").toSorted()).toEqual(["dividend", "title"]);
     expect(find("価格")).toEqual(["ja"]);
+    expect(find("주식")).toEqual(["ko"]);
+    expect(find("end")).toEqual([]);
     expect(find("bond")).toEqual([]);
     expect(find("?!")).toEqual([]);
   });

@@ -17,15 +17,41 @@ const MIN_PREFIX_CHARS = 4;
 const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
 const fold = (text: string) => text.normalize("NFKC").toLowerCase();
 
-function* wordsOf(text: string) {
-  for (const { index, isWordLike, segment } of segmenter.segment(text)) {
-    if (isWordLike === true) yield { index, word: fold(segment) };
-  }
-}
+const WORD_CHAR = /[\p{L}\p{N}\p{M}_]/u;
+const UNSPACED =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+const HANGUL = /\p{Script=Hangul}/u;
 
-/** "deliver" also finds "delivery", but counts half. */
-const matchOf = (word: string, term: string) =>
-  word === term ? 1 : term.length >= MIN_PREFIX_CHARS && word.startsWith(term) ? 0.5 : 0;
+const termsOf = (query: string) => {
+  const words = Array.from(segmenter.segment(fold(query)))
+    .filter(({ isWordLike }) => isWordLike === true)
+    .map(({ segment }) => segment);
+  return [...new Set(words)].map((word) => ({
+    word,
+    // Scripts without spaces show no edges of a word, so there every place counts.
+    hasEdges: !UNSPACED.test(word),
+    // "deliver" also finds "delivery". Korean adds its particles to words of any length.
+    matchesPrefix: word.length >= MIN_PREFIX_CHARS || HANGUL.test(word),
+  }));
+};
+type Term = ReturnType<typeof termsOf>[number];
+
+/**
+ * How often a term is in folded text, a longer word counting half, and where it is first. It looks
+ * for the term instead of cutting the text into words, which would hold up the server for seconds.
+ */
+const countTerm = (text: string, { hasEdges, matchesPrefix, word }: Term) => {
+  let count = 0;
+  let first = -1;
+  for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + word.length)) {
+    if (hasEdges && WORD_CHAR.test(text.charAt(at - 1))) continue;
+    const isWhole = !hasEdges || !WORD_CHAR.test(text.charAt(at + word.length));
+    if (!isWhole && !matchesPrefix) continue;
+    count += isWhole ? 1 : 0.5;
+    if (first === -1) first = at;
+  }
+  return { count, first };
+};
 
 const snippetAround = (text: string, at: number, max: number) => {
   const start = text.length <= max ? 0 : Math.max(0, Math.min(at - max / 3, text.length - max));
@@ -44,57 +70,41 @@ export function searchLearnItems<T>(
   query: string,
   { limit, snippetChars }: { readonly limit: number; readonly snippetChars: number },
 ): ReadonlyArray<LearnSearchHit<T>> {
-  const terms = [...new Set(Array.from(wordsOf(query), ({ word }) => word))];
+  const terms = termsOf(query);
   if (terms.length === 0) return [];
   const phrase = fold(query.trim());
-  const read = items.map((item) => {
-    const counts = terms.map(() => 0);
-    let first: number | undefined;
-    let length = 0;
-    for (const { index, word } of wordsOf(item.text)) {
-      length += 1;
-      for (const [term, name] of terms.entries()) {
-        const match = matchOf(word, name);
-        if (match === 0) continue;
-        counts[term]! += match;
-        first ??= index;
-      }
-    }
-    for (const { word } of wordsOf(item.title)) {
-      for (const [term, name] of terms.entries()) {
-        counts[term]! += matchOf(word, name) * TITLE_WEIGHT;
-      }
-    }
-    return { item, counts, first, length };
+  const having = terms.map(() => 0);
+  const found = items.flatMap((item) => {
+    const text = fold(item.text);
+    const title = fold(item.title);
+    let first = -1;
+    const counts = terms.map((term, index) => {
+      const inText = countTerm(text, term);
+      if (inText.first !== -1 && (first === -1 || inText.first < first)) first = inText.first;
+      const count = inText.count + countTerm(title, term).count * TITLE_WEIGHT;
+      if (count > 0) having[index]! += 1;
+      return count;
+    });
+    if (counts.every((count) => count === 0)) return [];
+    const phraseAt = terms.length > 1 ? text.indexOf(phrase) : -1;
+    return [{ item, counts, at: phraseAt === -1 ? Math.max(first, 0) : phraseAt, phraseAt }];
   });
-  const averageLength = read.reduce((sum, { length }) => sum + length, 0) / (read.length || 1) || 1;
-  const rarity = terms.map((_, term) => {
-    const having = read.filter(({ counts }) => counts[term]! > 0).length;
-    return Math.log(1 + (read.length - having + 0.5) / (having + 0.5));
-  });
-  return read
-    .flatMap(({ counts, first, item, length }) => {
+  const averageLength =
+    items.reduce((sum, { text }) => sum + text.length, 0) / (items.length || 1) || 1;
+  const rarity = having.map((count) => Math.log(1 + (items.length - count + 0.5) / (count + 0.5)));
+  return found
+    .map(({ at, counts, item, phraseAt }) => {
+      const length = 0.25 + (0.75 * item.text.length) / averageLength;
       const words = counts.reduce(
-        (sum, count, term) =>
-          sum +
-          (rarity[term]! * count * 2.2) / (count + 1.2 * (0.25 + (0.75 * length) / averageLength)),
+        (sum, count, term) => sum + (rarity[term]! * count * 2.2) / (count + 1.2 * length),
         0,
       );
-      if (words === 0) return [];
-      const phraseAt = terms.length > 1 ? fold(item.text).indexOf(phrase) : -1;
-      return [
-        {
-          score: words + (phraseAt === -1 ? 0 : PHRASE_BONUS),
-          value: item.value,
-          snippet: snippetAround(
-            item.text,
-            phraseAt === -1 ? (first ?? 0) : phraseAt,
-            snippetChars,
-          ),
-        },
-      ];
+      return { at, item, score: words + (phraseAt === -1 ? 0 : PHRASE_BONUS) };
     })
     .toSorted((left, right) => right.score - left.score)
     .slice(0, limit)
-    .map(({ snippet, value }) => ({ value, snippet }));
+    .map(({ at, item }) => ({
+      value: item.value,
+      snippet: snippetAround(item.text, at, snippetChars),
+    }));
 }

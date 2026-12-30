@@ -5,6 +5,8 @@ import {
 } from "@heurel/contracts/learn";
 import * as Schema from "effect/Schema";
 
+import { isLearnBeatSeparator } from "./learnBeats.ts";
+
 export const LEARN_CITATION_PROTOCOL = "heurel-learn";
 
 /** A place in the course of the chat that links to it. */
@@ -13,7 +15,7 @@ export type LearnCitation =
   | { readonly kind: "note"; readonly noteId: string }
   | { readonly kind: "source"; readonly sourceId: string; readonly page?: number };
 
-const HREF = /^heurel-learn:\/\/(lesson|note|source)\/([\w.~%-]{1,200})(?:\?p=([1-9]\d{0,5}))?$/;
+const HREF = /^heurel-learn:\/\/(lesson|note|source)\/([\w.~%-]{1,800})(?:\?p=([1-9]\d{0,5}))?$/;
 const isMaterialId = Schema.is(LearnMaterialId);
 
 export function parseLearnCitationHref(href: string): LearnCitation | null {
@@ -29,8 +31,20 @@ export function parseLearnCitationHref(href: string): LearnCitation | null {
     if (!isMaterialId(id)) return null;
     return { kind, sourceId: id, ...(place === undefined ? {} : { page: place }) };
   }
-  return id.length <= 128 && place === undefined ? { kind: "note", noteId: id } : null;
+  if (place !== undefined) return null;
+  try {
+    return { kind: "note", noteId: decodeURIComponent(id) };
+  } catch {
+    return null;
+  }
 }
+
+/** A learner can write any id in the journal file, and Markdown ends a link at its bracket. */
+const encodeNoteId = (id: string) =>
+  encodeURIComponent(id).replace(
+    /[!'()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
 
 export function formatLearnCitationHref(citation: LearnCitation): string {
   const at = (place: number | undefined) => (place === undefined ? "" : `?p=${place}`);
@@ -38,7 +52,7 @@ export function formatLearnCitationHref(citation: LearnCitation): string {
     case "lesson":
       return `${LEARN_CITATION_PROTOCOL}://lesson/${citation.slug}${at(citation.passage)}`;
     case "note":
-      return `${LEARN_CITATION_PROTOCOL}://note/${citation.noteId}`;
+      return `${LEARN_CITATION_PROTOCOL}://note/${encodeNoteId(citation.noteId)}`;
     case "source":
       return `${LEARN_CITATION_PROTOCOL}://source/${citation.sourceId}${at(citation.page)}`;
   }
@@ -107,7 +121,7 @@ export function learnPassages(material: string): ReadonlyArray<LearnPassage> {
       trail.push({ level, text });
       continue;
     }
-    if (line.trim() === "" || NO_PROSE.test(line.trim())) {
+    if (line.trim() === "" || isLearnBeatSeparator(line) || NO_PROSE.test(line.trim())) {
       close();
       continue;
     }

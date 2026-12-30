@@ -3056,14 +3056,18 @@ describe("LearnWorkspaceView", () => {
       ...NODE,
       zoomContent: { ...NODE.zoomContent, material },
     });
+    const notebookData = Promise.withResolvers<void>();
     rpc.canUseNotebook = true;
     rpc.client = {
       ...client,
       listNotes: async () => ({ ok: true, data: [] }),
-      getNotebook: async () => ({
-        ok: true,
-        data: { courseId: NODE.courseId, courseTitle: "Blender", items: [journal] },
-      }),
+      getNotebook: async () => {
+        await notebookData.promise;
+        return {
+          ok: true,
+          data: { courseId: NODE.courseId, courseTitle: "Blender", items: [journal] },
+        };
+      },
     };
     tutor.canUseTutor = true;
     const reply = [
@@ -3079,7 +3083,12 @@ describe("LearnWorkspaceView", () => {
     await userEvent.click(page.getByRole("button", { name: "Pick thread" }));
     const chat = page.getByTestId("learn-chat-room");
     const reader = page.getByTestId("learn-lesson-reader");
+    // The answer for the note comes after the learner chose something else.
+    await userEvent.click(chat.getByRole("button", { name: "Your goal" }));
     await userEvent.click(chat.getByRole("button", { name: "The rule" }));
+    await expect.element(reader.getByText(passage)).toBeInViewport();
+    notebookData.resolve();
+    await notebookData.promise;
     await expect.element(reader.getByText(passage)).toBeInViewport();
 
     await userEvent.click(chat.getByRole("button", { name: "Your goal" }));
@@ -3092,6 +3101,12 @@ describe("LearnWorkspaceView", () => {
       .element(chat.getByRole("status"))
       .toHaveTextContent("That place isn't in this course anymore.");
     await expect.element(notebook).toBeVisible();
+
+    // On a narrow window the tutor would cover the lesson.
+    await page.viewport(800, 900);
+    await userEvent.click(chat.getByRole("button", { name: "The rule" }));
+    await expect.element(chat).not.toBeInTheDocument();
+    await expect.element(reader.getByText(passage)).toBeInViewport();
   });
 
   it("starts a course from chosen notes, and uses a private one only after a yes", async () => {

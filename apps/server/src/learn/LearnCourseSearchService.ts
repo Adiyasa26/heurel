@@ -5,7 +5,7 @@ import {
   type LearnCitation,
   learnPassages,
 } from "@heurel/shared/learnCitations";
-import { learnMaterialLabel } from "@heurel/shared/learnMaterials";
+import { clipText, learnMaterialLabel } from "@heurel/shared/learnMaterials";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -73,9 +73,7 @@ function* piecesOf(text: string) {
 
 /** A label inside a Markdown link, on one line. */
 const linkLabel = (label: string) =>
-  label
-    .slice(0, LABEL_CHARS)
-    .replace(/[\uD800-\uDBFF]$/, "")
+  clipText(label, LABEL_CHARS)
     .replace(/\s+/g, " ")
     .replace(/[\\[\]<>`*_]/g, "\\$&");
 
@@ -208,7 +206,7 @@ const make = Effect.gen(function* () {
       NOTICE,
       ...hits.map(({ snippet, value: { about, citation, label } }) => {
         const link = `[${linkLabel(label)}](${formatLearnCitationHref(citation)})`;
-        const place = about ? ` (${about.slice(0, LABEL_CHARS * 2)})` : "";
+        const place = about ? ` (${clipText(about, LABEL_CHARS * 2)})` : "";
         return `${link}${place}\n${snippet}`;
       }),
     ].join("\n\n");
