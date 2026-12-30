@@ -1080,6 +1080,8 @@ export const LearnTreeNodeSummary = Schema.Struct({
   status: LearnNodeStatus,
   role: Schema.optional(LearnNodeRole),
   hasCheck: Schema.Boolean,
+  /** Only the desktop app can run this check: it reads the window of the app being learned. */
+  needsWindowCheck: Schema.optional(Schema.Boolean),
   isOverlaySplit: Schema.Boolean,
   pendingProposalCount: NonNegativeInt,
   orphanedPatchCount: NonNegativeInt,

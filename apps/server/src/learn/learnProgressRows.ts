@@ -312,6 +312,7 @@ export const createTables = (
 const buildLessonLookup = (lessons: ReadonlyArray<LearnLesson>) => {
   const slugById = new Map<string, string>();
   const idBySlug = new Map<string, string>();
+  const removedIds = new Set(lessons.flatMap((lesson) => (lesson.removed ? [lesson.id] : [])));
   for (const lesson of lessons.toSorted((a, b) => Number(a.removed) - Number(b.removed))) {
     if (idBySlug.has(lesson.slug)) continue;
     idBySlug.set(lesson.slug, lesson.id);
@@ -319,6 +320,7 @@ const buildLessonLookup = (lessons: ReadonlyArray<LearnLesson>) => {
   }
   return {
     slugOf: (id: string) => slugById.get(id),
+    isRemoved: (id: string) => removedIds.has(id),
     idOf: (slug: string) => {
       const id = idBySlug.get(slug);
       if (id === undefined) throw new Error("Progress names a lesson that the map does not have.");
@@ -557,11 +559,13 @@ const encodePretest = (
   };
 };
 
+/** An unfinished challenge needs its final project on the map; a finished course stays finished. */
 const decodeCapstoneChallenge = (lookup: LessonLookup, raw: unknown): JsonObject | undefined => {
   if (typeof raw !== "object" || raw === null) return undefined;
   const { capstoneLessonId, ...rest } = raw as JsonObject;
-  const capstoneSlug =
-    typeof capstoneLessonId === "string" ? lookup.slugOf(capstoneLessonId) : undefined;
+  if (typeof capstoneLessonId !== "string") return undefined;
+  if (rest.finishedAt === undefined && lookup.isRemoved(capstoneLessonId)) return undefined;
+  const capstoneSlug = lookup.slugOf(capstoneLessonId);
   return capstoneSlug === undefined ? undefined : { ...rest, capstoneSlug };
 };
 

@@ -1100,8 +1100,8 @@ const openCapstoneChecks = (
     challenge.finishedAt !== undefined
     ? []
     : learnCapstoneMissingChecks(
-        // A lesson that only a tutor judges can never be mastered, so it is not asked for.
-        nodes.map((node) => ({ ...node, hasCheck: hasExecutableCheck(node) })),
+        // Only a check that can give mastery is asked for, else the course could never finish.
+        nodes.map((node) => ({ ...node, hasCheck: canCertifyMastery(node) })),
         capstone,
       );
 };
@@ -1582,11 +1582,14 @@ const hasExecutableCheck = (node: AssembledNode) =>
   node.fileCheck !== undefined ||
   (node.visualCheck !== undefined && node.visualCheck.predicates.length > 0);
 
+const canCertifyMastery = (node: AssembledNode) =>
+  isLearnReadinessCertifiable(node.masteryReadiness) && hasExecutableCheck(node);
+
 const canStartCapstoneEarly = (node: AssembledNode) =>
-  node.role === "capstone" &&
-  node.status !== "owned" &&
-  isLearnReadinessCertifiable(node.masteryReadiness) &&
-  hasExecutableCheck(node);
+  node.role === "capstone" && node.status !== "owned" && canCertifyMastery(node);
+
+const needsWindowCheck = (node: AssembledNode) =>
+  hasExecutableCheck(node) && node.checkSpec === undefined && node.fileCheck === undefined;
 
 const assessmentCapability = (
   state: Assembled,
@@ -2399,6 +2402,7 @@ const make = Effect.gen(function* () {
         status: node.status,
         ...(node.role === undefined ? {} : { role: node.role }),
         hasCheck: doc.hasCheck,
+        ...(needsWindowCheck(node) ? { needsWindowCheck: true } : {}),
         isOverlaySplit: node.isOverlaySplit,
         pendingProposalCount: doc.pendingProposals.length,
         orphanedPatchCount: doc.orphanedPatches.length,
@@ -3229,8 +3233,13 @@ const make = Effect.gen(function* () {
           result.ranAt,
           ({ current, node: latest, progress }) => {
             const challenge = before.progress.capstoneChallenge;
-            // The learner went back to the lessons while the check ran.
-            if (challenge?.capstoneSlug === slug && latest.status === "locked") {
+            const latestStart = progress.capstoneChallenge?.startedAt;
+            // The learner went back to the lessons while the check ran, and maybe started again.
+            if (
+              challenge?.capstoneSlug === slug &&
+              (latest.status === "locked" ||
+                (latestStart !== undefined && latestStart !== challenge.startedAt))
+            ) {
               return Result.fail(
                 new LearnInvalidRequestError({ reason: "node-locked", nodeSlug: latest.slug }),
               );

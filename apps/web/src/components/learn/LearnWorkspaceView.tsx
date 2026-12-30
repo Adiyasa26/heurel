@@ -552,6 +552,12 @@ export function LearnWorkspaceView({
     tree === null
       ? []
       : learnFollowedRouteSlugs(followedSavedRoute ? tree : { nodes: tree.nodes }, routeGoalSlug);
+  // A route the learner chose goes on after an early final project; the recommended one ends with it.
+  const routeChosen =
+    followedSavedRoute !== null ||
+    (tree !== null &&
+      routeGoalSlug !== null &&
+      routeGoalSlug !== resolveLearnRecommendedGoal(tree.nodes, tree.recommendedGoal));
   const [loadingTree, setLoadingTree] = useState(false);
   const [nodeDocs, setNodeDocs] = useState<Readonly<Record<string, LearnNodeDocument>>>({});
   const [error, setError] = useState<string | null>(null);
@@ -2234,7 +2240,7 @@ export function LearnWorkspaceView({
       : undefined;
   const lessonNextSlug =
     tree && lessonShown && selected
-      ? learnContinueSlug(tree, {
+      ? learnContinueSlug(routeChosen && routeSlugs.length > 0 ? { nodes: tree.nodes } : tree, {
           routeSlugs,
           from: selected.slug,
           // The practice and Reread cards already offer these.
@@ -3135,6 +3141,7 @@ export function LearnWorkspaceView({
                   onOpenNode={openLesson}
                   routeGoalSlug={routeGoalSlug}
                   routeSlugs={mapMode === "path" ? mapSteps : []}
+                  routeChosen={routeChosen}
                   onRouteGoalChange={changeRouteGoal}
                   arrival={mapArrival}
                   onOpenDetails={openDetails}
@@ -3324,6 +3331,7 @@ export function LearnWorkspaceView({
                 }}
                 previewingRecommendation={mapMode === "path" && recommendedGoal !== null}
                 routeSlugs={mapMode === "path" ? mapSteps : followedRouteSlugs}
+                routeChosen={routeChosen}
                 courseWriting={courseWriting}
                 announceWriting={false}
                 onShowDueReviews={() => {

@@ -5,6 +5,7 @@ import { CheckIcon, ChevronsRightIcon } from "lucide-react";
 
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { isElectron } from "~/env";
 
 import { learnNodeKindMeta } from "./learnNodeMeta";
 import { summarizeLearnSkillTree } from "./learnSkillTree.logic";
@@ -24,6 +25,14 @@ interface LearnFinalProjectBannerProps {
 
 const rowClass =
   "flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border/60 bg-card/85 px-5 text-xs";
+
+function DesktopCheckNote({ node }: { readonly node: LearnTreeSnapshot["nodes"][number] }) {
+  return node.needsWindowCheck === true && !isElectron ? (
+    <p className="text-muted-foreground">
+      <T>Checking this needs the Heurel desktop app.</T>
+    </p>
+  ) : null;
+}
 
 /** The final project's place above the map: going straight to it, its open checks, and the end. */
 export function LearnFinalProjectBanner({
@@ -79,6 +88,7 @@ export function LearnFinalProjectBanner({
                   <p className="truncate text-muted-foreground">
                     {chapter ? `${kind} · ${chapter}` : kind}
                   </p>
+                  <DesktopCheckNote node={node} />
                 </div>
                 <Button
                   size="xs"
@@ -117,11 +127,14 @@ export function LearnFinalProjectBanner({
   if (challenged !== undefined && tree.capstoneChallenge?.completedAt === undefined) {
     return (
       <div data-testid="learn-final-project-started" className={`${rowClass} py-1.5`}>
-        <p className="min-w-0 text-muted-foreground">
-          <T>
-            The final project is open: <Var name="title">{challenged.title}</Var>
-          </T>
-        </p>
+        <div className="min-w-0">
+          <p className="text-muted-foreground">
+            <T>
+              The final project is open: <Var name="title">{challenged.title}</Var>
+            </T>
+          </p>
+          <DesktopCheckNote node={challenged} />
+        </div>
         <div className="flex shrink-0 items-center gap-2">
           <Button size="xs" variant="outline" onClick={() => onOpenLesson(challenged.slug)}>
             <T>Open the final project</T>
@@ -143,7 +156,7 @@ export function LearnFinalProjectBanner({
       size="xs"
       variant={notNow ? "outline" : "default"}
       data-testid="learn-final-project-start"
-      disabled={busy}
+      disabled={busy || (capstone.needsWindowCheck === true && !isElectron)}
       onClick={() => onStart(capstone.slug)}
     >
       <T>Try the final project</T>
@@ -152,9 +165,12 @@ export function LearnFinalProjectBanner({
   if (notNow) {
     return (
       <div data-testid="learn-final-project-strip" className={`${rowClass} py-1`}>
-        <p className="text-muted-foreground">
-          <T>Already know this?</T>
-        </p>
+        <div>
+          <p className="text-muted-foreground">
+            <T>Already know this?</T>
+          </p>
+          <DesktopCheckNote node={capstone} />
+        </div>
         {start}
       </div>
     );
@@ -171,6 +187,7 @@ export function LearnFinalProjectBanner({
             lessons stay open if you want them later.
           </T>
         </p>
+        <DesktopCheckNote node={capstone} />
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {start}

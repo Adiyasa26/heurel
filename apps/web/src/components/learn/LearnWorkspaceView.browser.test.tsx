@@ -6670,7 +6670,16 @@ describe("LearnWorkspaceView Hands-On session", () => {
       },
     });
     const token = (name: string) => page.getByRole("button", { name, exact: true });
-    rpc.client = createClient(passed(["boolean"]), NODE);
+    const remaining = passed(["boolean"]);
+    rpc.client = createClient(
+      {
+        ...remaining,
+        nodes: remaining.nodes.map((node) =>
+          node.slug === "boolean" ? { ...node, needsWindowCheck: true } : node,
+        ),
+      },
+      NODE,
+    );
     {
       await using _screen = await render(<Workspace workspaceRoot="/workspace/final-checks" />, {
         router: "/learn",
@@ -6679,6 +6688,9 @@ describe("LearnWorkspaceView Hands-On session", () => {
         .element(
           page.getByRole("heading", { name: "Final project passed! Finish 1 remaining check" }),
         )
+        .toBeVisible();
+      await expect
+        .element(page.getByText("Checking this needs the Heurel desktop app."))
         .toBeVisible();
       await expect.element(token("Bevel & Weighted Normals, Skipped")).toBeVisible();
       await expect.element(token("Clean Boolean Cutouts, Active · not started")).toBeVisible();

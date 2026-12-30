@@ -226,6 +226,8 @@ export interface CourseDetailsCardProps {
   /** The displayed path can preview a recommendation before the learner chooses it. */
   readonly previewingRecommendation?: boolean;
   readonly routeSlugs: ReadonlyArray<string>;
+  /** The learner chose this route, so it goes on after an early final project. */
+  readonly routeChosen?: boolean | undefined;
   /** A course still being written in chapters; null once every lesson is written. */
   readonly courseWriting?: LearnCourseWriting | null | undefined;
   /** Set false when the enclosing workspace renders the single course-level live region. */
@@ -291,6 +293,7 @@ export function CourseDetailsCard({
   previewingRecommendation = false,
   onRouteGoalChange,
   routeSlugs,
+  routeChosen = false,
   onShowDueReviews,
   onOpenPretest,
   handsOn,
@@ -325,6 +328,7 @@ export function CourseDetailsCard({
                 tree={tree}
                 onOpenLesson={onOpenLesson}
                 routeSlugs={previewingRecommendation ? [] : routeSlugs}
+                routeChosen={routeChosen}
                 onRouteGoalChange={onRouteGoalChange}
                 onShowDueReviews={onShowDueReviews}
                 onOpenPretest={onOpenPretest}
@@ -448,6 +452,7 @@ function ProjectSection({
   tree,
   onOpenLesson,
   routeSlugs,
+  routeChosen,
   onRouteGoalChange,
   onShowDueReviews,
   onOpenPretest,
@@ -465,6 +470,7 @@ function ProjectSection({
   | "onOpenPretest"
 > & {
   readonly routeSlugs: ReadonlyArray<string>;
+  readonly routeChosen: boolean;
   readonly courseWriting: LearnCourseWriting | null;
   readonly announceWriting: boolean;
   readonly separated: boolean;
@@ -486,7 +492,9 @@ function ProjectSection({
   const recommendedSteps =
     recommendedGoal === null ? [] : nodesOf(buildLearnRouteSlugs(tree.nodes, recommendedGoal));
   const recommendedLeft = recommendedSteps.filter((node) => !isLearnNodeDone(node));
-  const nextSlug = learnContinueSlug(tree, { routeSlugs: routing ? routeSlugs : undefined });
+  const nextSlug = learnContinueSlug(routing && routeChosen ? { nodes: tree.nodes } : tree, {
+    routeSlugs: routing ? routeSlugs : undefined,
+  });
   const next = nextSlug === null ? undefined : bySlug.get(nextSlug);
   const handoffNode = tree.lastSessionHandoff
     ? bySlug.get(tree.lastSessionHandoff.nodeSlug)

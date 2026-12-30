@@ -299,6 +299,21 @@ describe("LearnService", () => {
             missingCheckSlugs: ["discriminated-unions"],
           });
 
+          let removed: Record<string, unknown> | undefined;
+          yield* editMap(workspaceRoot, ({ nodes }) => {
+            removed = nodes.splice(1, 1)[0];
+          });
+          // A save must not finish the course, or lose the pass, while the project is off the map.
+          yield* learn.markRead({ workspaceRoot, nodeSlug: "type-narrowing" });
+          const without = yield* learn.getTree({ workspaceRoot });
+          expect(without.capstoneChallenge).toBeUndefined();
+          expect(without.courseCompletion?.status).toBe("in-progress");
+          yield* editMap(workspaceRoot, ({ nodes }) => {
+            nodes.push(removed!);
+          });
+          const restored = yield* learn.getTree({ workspaceRoot });
+          expect(restored.courseCompletion).toEqual(passed.courseCompletion);
+
           const fileSystem = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
           const nodesDir = path.join(workspaceRoot, "course", "nodes");
@@ -5081,7 +5096,12 @@ describe("LearnService evidence ledger", () => {
 });
 
 describe("lessons that get another name", () => {
-  type MapLesson = { readonly slug: string; readonly id?: string | undefined };
+  type MapLesson = {
+    readonly slug: string;
+    readonly id?: string | undefined;
+    readonly role?: string;
+    readonly prerequisites?: ReadonlyArray<string>;
+  };
   const writeMap = (workspaceRoot: string, nodes: ReadonlyArray<MapLesson>) =>
     writeWorkspaceFile(
       workspaceRoot,
@@ -5230,6 +5250,29 @@ describe("lessons that get another name", () => {
         expect(
           yield* learn.runCheck({ ...removed, nodeSlug: "loops" }).pipe(Effect.flip),
         ).toMatchObject({ _tag: "LearnNodeNotFoundError" });
+
+        // A check from an earlier try at the final project says nothing about the try open now.
+        const retried = yield* prepare;
+        yield* writeMap(retried.workspaceRoot, [
+          { slug: "loops" },
+          { slug: "other", role: "capstone", prerequisites: ["loops"] },
+        ]);
+        const finalProject = { workspaceRoot: retried.workspaceRoot, capstoneSlug: "other" };
+        yield* learn.startCapstoneChallenge(finalProject);
+        duringCheck(
+          learn
+            .cancelCapstoneChallenge(finalProject)
+            .pipe(
+              Effect.andThen(TestClock.adjust("1 minute")),
+              Effect.andThen(learn.startCapstoneChallenge(finalProject)),
+            ),
+        );
+        expect(
+          yield* learn
+            .runCheck({ workspaceRoot: retried.workspaceRoot, nodeSlug: "other" })
+            .pipe(Effect.flip),
+        ).toMatchObject({ reason: "node-locked" });
+        expect((yield* lessonOf(retried.workspaceRoot, "other")).status).toBe("active");
 
         const replaced = yield* prepare;
         duringCheck(

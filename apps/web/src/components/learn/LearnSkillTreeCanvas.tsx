@@ -281,6 +281,8 @@ export interface LearnSkillTreeCanvasProps {
   readonly routeGoalSlug?: string | null;
   /** A followed saved route's steps, numbered in the learner's order instead of the goal's. */
   readonly routeSlugs?: ReadonlyArray<string> | undefined;
+  /** The learner chose this route, so it goes on after an early final project. */
+  readonly routeChosen?: boolean | undefined;
   /** Leaves the guided path for the full graph. */
   readonly onRouteGoalChange?: ((slug: string | null) => void) | undefined;
   /** The node the learner just came back from (or was directed to), panned into view once. */
@@ -326,6 +328,7 @@ export function LearnSkillTreeCanvas({
   onModeChange,
   routeGoalSlug: pathGoal = null,
   routeSlugs,
+  routeChosen = false,
   onRouteGoalChange,
   arrival = null,
 }: LearnSkillTreeCanvasProps) {
@@ -487,7 +490,7 @@ export function LearnSkillTreeCanvas({
           routeGoalSlug,
           routeSlugs,
           recommendedGoal: tree.recommendedGoal,
-          courseCompletion: tree.courseCompletion,
+          courseCompletion: routeChosen ? undefined : tree.courseCompletion,
         },
     graph ? graphView.geometry : undefined,
   );
