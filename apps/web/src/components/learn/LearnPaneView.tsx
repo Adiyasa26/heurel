@@ -742,10 +742,9 @@ export function LearnPaneView({
       return;
     }
     showUpdatedLesson(result.data);
-    // Taking out the lesson on the screen answers with the lesson it belonged to.
+    // When the lesson on the screen is gone, the answer holds the lesson it belonged to.
     if (
-      action === "revert" &&
-      patchId === nodeDoc.splitPatchId &&
+      result.data.slug !== nodeDoc.slug &&
       treeViewRef.current.activeSlug === nodeDoc.slug &&
       treeViewRef.current.tree?.courseId === nodeDoc.courseId
     ) {

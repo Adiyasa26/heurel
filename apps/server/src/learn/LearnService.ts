@@ -2979,7 +2979,8 @@ const make = Effect.gen(function* () {
     "LearnService.resolvePatch",
   )(function* (input) {
     const state = yield* loadForChange(input);
-    const patch = state.patches.find((candidate) => candidate.id === input.patchId);
+    // As the learner sees it: the lesson can have changed since the status was saved.
+    const patch = markOrphans(state).find((candidate) => candidate.id === input.patchId);
     if (patch === undefined) {
       return yield* new LearnPatchNotFoundError({
         courseId: state.courseId,
@@ -3005,7 +3006,7 @@ const make = Effect.gen(function* () {
         next = { ...patch, status: "accepted", updatedAt };
         break;
       case "discard":
-        if (patch.status !== "pending") return yield* conflict;
+        if (patch.status !== "pending" && patch.status !== "orphaned") return yield* conflict;
         next = { ...patch, status: "discarded", updatedAt };
         break;
       case "revert":
@@ -3034,9 +3035,23 @@ const make = Effect.gen(function* () {
     const settled = markOrphans(withFiles(state, { patches }));
     yield* overlay.writePatches(state.workspace, state.courseId, settled);
     const final = withFiles(state, { patches: settled });
+    // An extra lesson goes with its suggestion, so answer with the lesson that it came from. It can
+    // be gone since an earlier save, and then only its suggestion still names that lesson.
+    const parents = new Map<string, string | undefined>([
+      ...state.patches.flatMap(({ nodeSlug, op }) =>
+        op.op === "split" ? [[op.childSlug, nodeSlug] as const] : [],
+      ),
+      ...state.nodes.map((node) => [node.slug, node.parentSlug] as const),
+    ]);
+    let slug: string | undefined = final.currentSlug(patch.nodeSlug);
+    while (slug !== undefined && !final.bySlug.has(slug)) {
+      const missing: string = slug;
+      slug = parents.get(missing);
+      parents.delete(missing);
+    }
     return yield* buildDocument(
       final,
-      yield* requireNode(final, final.currentSlug(patch.nodeSlug)),
+      yield* requireNode(final, slug ?? patch.nodeSlug),
       updatedAt,
     );
   }, locked);

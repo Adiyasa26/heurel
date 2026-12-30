@@ -1076,6 +1076,56 @@ describe("LearnService", () => {
         expect(reverted.zoomContent.material).not.toContain("**Answer**");
 
         expect(yield* readCourse(workspaceRoot)).toEqual(course);
+
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          `course/nodes/${nodeSlug}/material.md`,
+          "# Another text\n",
+        );
+        const moved = yield* learn.readNode({ workspaceRoot, nodeSlug });
+        expect(moved.orphanedPatches.map((patch) => patch.id)).toEqual([lost.id]);
+        const discarded = yield* learn.resolvePatch({
+          workspaceRoot,
+          patchId: lost.id,
+          action: "discard",
+        });
+        expect(discarded.orphanedPatches).toEqual([]);
+        expect(
+          yield* learn
+            .resolvePatch({ workspaceRoot, patchId: split.id, action: "discard" })
+            .pipe(Effect.flip),
+        ).toMatchObject({ _tag: "LearnPatchConflictError" });
+
+        // The same save finds that the extra lesson lost its own place.
+        const extraLesson = yield* suggestLesson("short-lived", {
+          anchor: anchorOn("# Another text\n", "Another"),
+        });
+        yield* learn.resolvePatch({ workspaceRoot, patchId: extraLesson.id, action: "accept" });
+        const inExtra = yield* Effect.forEach(["one", "two"], (replacement) =>
+          learn
+            .proposePatch({
+              workspaceRoot,
+              nodeSlug: "short-lived",
+              op: { op: "rewrite", replacement },
+              anchor: { text: "not there", start: 0, end: 9, prefix: "", suffix: "" },
+              summary: "Lost anchor",
+            })
+            .pipe(
+              Effect.tap(({ id }) =>
+                learn.resolvePatch({ workspaceRoot, patchId: id, action: "accept" }),
+              ),
+            ),
+        );
+        yield* writeWorkspaceFile(
+          workspaceRoot,
+          `course/nodes/${nodeSlug}/material.md`,
+          "# Rewritten\n",
+        );
+        for (const { id: patchId } of inExtra) {
+          const parent = yield* learn.resolvePatch({ workspaceRoot, patchId, action: "discard" });
+          expect(parent.slug).toBe(nodeSlug);
+          expect(parent.orphanedPatches.map((patch) => patch.id)).toEqual([extraLesson.id]);
+        }
       }).pipe(Effect.provide(layerTest)),
   );
 
