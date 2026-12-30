@@ -171,10 +171,14 @@ it.effect("asks whether a page changed, and takes 304 for an answer only then", 
     });
     const page = yield* site.openIfChanged("http://site.test/page", { lastModified: "last week" });
     expect(page?.validators).toEqual({ etag: '"2"', lastModified: "yesterday" });
-    expect(yield* site.openIfChanged("http://site.test/moved", page!.validators!)).toBeUndefined();
+    expect(yield* site.openIfChanged("http://site.test/page", page!.validators!)).toBeUndefined();
+    // The validators can belong to the page that the redirect led to before.
+    const moved = yield* site.openIfChanged("http://site.test/moved", page!.validators!);
+    expect(moved?.validators).toEqual({});
     expect(conditions).toEqual([
       [undefined, "last week"],
       ['"2"', undefined],
+      [undefined, undefined],
     ]);
     expect(yield* site.problem("http://site.test/odd")).toBe("site-down");
     expect(yield* Effect.flip(site.openIfChanged("http://site.test/odd", {}))).toMatchObject({

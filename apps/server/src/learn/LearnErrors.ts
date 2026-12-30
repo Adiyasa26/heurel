@@ -636,7 +636,7 @@ export class LearnGenerationError extends Schema.TaggedError<LearnGenerationErro
     if (this.operation === "checkFreshness") {
       switch (this.reason) {
         case "provider_unavailable":
-          return "Some pages changed, but no AI provider is available to compare them with your lessons. Enable a provider in Settings.";
+          return "Something this course was written from has changed, but no AI provider is available to compare it with your lessons. Enable a provider in Settings.";
         case "timeout":
           return "Checking your lessons took too long. Try again.";
         case "rate_limited":
@@ -644,7 +644,7 @@ export class LearnGenerationError extends Schema.TaggedError<LearnGenerationErro
         case "invalid_output":
         case "vision_unsupported":
         case "failed":
-          return "Some pages changed, but your lessons could not be checked. Try again.";
+          return "Something this course was written from has changed, but your lessons could not be checked. Try again.";
       }
     }
     if (this.operation === "proposeSourcePatches") {

@@ -69,7 +69,10 @@ export class PublicPage extends Context.Service<
   PublicPage,
   {
     readonly open: (address: URL) => Effect.Effect<FetchedPage, PublicPageError>;
-    /** Undefined when the website says that the page is still the one with these validators. */
+    /**
+     * Undefined when the website says that the page is still the one with these validators. A page
+     * behind a redirect is always read: the redirect can lead to another page by now.
+     */
     readonly openIfChanged: (
       address: URL,
       known: PageValidators,
@@ -282,8 +285,9 @@ const make = Effect.fnUntraced(function* (network: {
     return yield* Effect.gen(function* () {
       let url = address;
       for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-        const answer = yield* visit(url, conditions);
-        if (!(answer instanceof URL)) return answer;
+        const answer = yield* visit(url, hop === 0 ? conditions : {});
+        if (answer === undefined) return undefined;
+        if (!(answer instanceof URL)) return hop === 0 ? answer : { ...answer, validators: {} };
         url = answer;
       }
       // Mostly a website that waits for a cookie to come back.

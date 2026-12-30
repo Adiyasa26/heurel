@@ -7,10 +7,14 @@ import type {
   LearnMaterial,
   LearnTarget,
 } from "@heurel/contracts/learn";
+import {
+  fitLearnChanges,
+  LEARN_CHANGE_PART_MAX_CHARS,
+} from "@heurel/provider-core/server/learnFreshnessPrompts";
 import type { LearnOutdatedLessonsInput } from "@heurel/provider-core/server/textGeneration";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
 import { learnMaterialLabel } from "@heurel/shared/learnMaterials";
-import { buildLearnVersionDeltaPack } from "@heurel/shared/learnVersionDrift";
+import { versionMatchesLearnRange } from "@heurel/shared/learnVersionDrift";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -41,13 +45,15 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const MANUAL_COOLDOWN = 10 * MINUTE;
 const COURSE_INTERVAL = 30 * DAY;
+const FAILURES_UNTIL_MAX_WAIT = 6;
 const RESPONSE_TIMEOUT = "90 seconds" as const;
 const CHANGED_SOURCE_LIMIT = 3;
 const SOURCE_TITLE_MAX_CHARS = 200;
+const APP_TEXT_MAX_CHARS = 80;
 
 /**
  * Whether what a course was written from has changed since. Looking at the pages is free; a model
- * is asked only about a change that it has not seen yet. No lesson ever changes because of it.
+ * is asked only about the parts of a change that it has not seen yet. No lesson ever changes because of it.
  */
 export class LearnFreshnessService extends Context.Service<
   LearnFreshnessService,
@@ -66,6 +72,12 @@ type SourceState = LearnFreshnessFile["sourceState"][string];
 type Apps = NonNullable<LearnCheckFreshnessInput["discoveredApps"]>;
 type Counts = Omit<LearnCheckFreshnessResult, "freshness">;
 
+interface Part {
+  readonly isNew: boolean;
+  readonly text: string;
+  readonly hash: string;
+}
+
 type Look =
   | { readonly kind: "unreadable" }
   | { readonly kind: "same"; readonly state: SourceState }
@@ -73,25 +85,34 @@ type Look =
       readonly kind: "changed";
       readonly state: SourceState;
       readonly title: string;
-      readonly change: LearnOutdatedLessonsInput["changes"][number];
+      readonly ref: string;
+      /** What no model has seen yet. */
+      readonly parts: ReadonlyArray<Part>;
     };
 
-const linesOf = (text: string) =>
+const LONG_PART = new RegExp(`.{1,${LEARN_CHANGE_PART_MAX_CHARS}}`, "gu");
+/** Sentences, so that a small edit does not count a whole paragraph as changed. */
+const partsOf = (text: string) =>
   new Set(
     text
-      .split("\n")
-      .map((line) => line.replace(/\s+/g, " ").trim())
-      .filter((line) => line !== ""),
+      .split(/\n|(?<=[.!?])\s+|(?<=[。！？])/)
+      .flatMap((part) => part.replace(/\s+/g, " ").trim().match(LONG_PART) ?? []),
   );
 
-/** The lines that only one of the two texts has, or undefined when they say the same. */
+/** The parts that only one of the two texts has, an old one next to a new one. */
 const compareTexts = (before: string, after: string) => {
-  const old = linesOf(before);
-  const current = linesOf(after);
-  const removed = [...old].filter((line) => !current.has(line)).join("\n");
-  const added = [...current].filter((line) => !old.has(line)).join("\n");
-  return removed === "" && added === "" ? undefined : { removed, added };
+  const old = partsOf(before);
+  const current = partsOf(after);
+  const removed = [...old].filter((part) => !current.has(part));
+  const added = [...current].filter((part) => !old.has(part));
+  return Array.from({ length: Math.max(removed.length, added.length) }, (_, index) => [
+    ...removed.slice(index, index + 1).map((text) => ({ isNew: false, text })),
+    ...added.slice(index, index + 1).map((text) => ({ isNew: true, text })),
+  ]).flat();
 };
+
+const textOf = (parts: ReadonlyArray<Part>, isNew: boolean) =>
+  parts.flatMap((part) => (part.isNew === isNew ? [part.text] : [])).join("\n");
 
 const headingsOf = (material: string) =>
   Array.from(
@@ -103,7 +124,7 @@ const toFreshness = (
   file: LearnFreshnessFile | undefined,
   { currentSlug, usedSlugs }: Pick<LearnService.LearnLessonTexts, "currentSlug" | "usedSlugs">,
 ): LearnFreshness => ({
-  ...(file === undefined ? {} : { checkedAt: file.checkedAt }),
+  ...(file?.checkedAt === undefined ? {} : { checkedAt: file.checkedAt }),
   isDismissed: file?.dismissedAt !== undefined,
   flaggedLessons: (file?.flaggedLessons ?? []).flatMap((lesson) => {
     const slug = currentSlug(lesson.slug);
@@ -161,6 +182,13 @@ const make = Effect.gen(function* () {
       Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
     );
 
+  const withHashes = (parts: ReadonlyArray<Omit<Part, "hash">>) =>
+    Effect.forEach(parts, (part) =>
+      hashOf(`${part.isNew ? "+" : "-"}${part.text}`).pipe(
+        Effect.map((hash): Part => ({ ...part, hash: hash.slice(0, 16) })),
+      ),
+    );
+
   const lookAtPage = Effect.fnUntraced(function* (
     courseUid: string,
     item: LearnMaterial,
@@ -178,53 +206,73 @@ const make = Effect.gen(function* () {
         : ({ kind: "same", state: known } satisfies Look);
     }
     const { etag, lastModified } = page.validators;
-    const state: SourceState = {
+    const textHash = yield* hashOf(page.text);
+    const seen: SourceState = {
       ...(etag === undefined ? {} : { etag }),
       ...(lastModified === undefined ? {} : { lastModified }),
-      textHash: yield* hashOf(page.text),
+      ...(known?.askedAt === undefined ? {} : { askedAt: known.askedAt }),
+      ...(known?.askedParts === undefined ? {} : { askedParts: known.askedParts }),
+      textHash,
     };
-    if (known?.textHash === state.textHash) return { kind: "same", state } satisfies Look;
+    if (known?.textHash === textHash) return { kind: "same", state: seen } satisfies Look;
     // The learner allowed the text that was saved, not what the page says today.
     if (hasLikelySecret(Buffer.from(page.text))) return { kind: "unreadable" } satisfies Look;
     const saved = yield* materials.read(owner, item.sourceId);
     if (saved === undefined) return { kind: "unreadable" } satisfies Look;
-    const difference = compareTexts(saved, page.text);
-    if (difference === undefined) return { kind: "same", state } satisfies Look;
+    const difference = yield* withHashes(compareTexts(saved, page.text));
+    const asked = new Set(known?.askedParts);
+    const state = {
+      ...seen,
+      // One that the page took back counts as new when it returns.
+      askedParts: difference.flatMap(({ hash }) => (asked.has(hash) ? [hash] : [])),
+    };
+    const parts = difference.filter(({ hash }) => !asked.has(hash));
+    if (parts.length === 0) return { kind: "same", state } satisfies Look;
     return {
       kind: "changed",
       state,
       title: item.name,
-      change: { ref: learnMaterialLabel(item), ...difference },
+      ref: learnMaterialLabel(item),
+      parts,
     } satisfies Look;
   });
 
+  /** Undefined when nobody knows the version, or whether the lessons were written for it. */
   const lookAtApp = Effect.fnUntraced(function* (
     target: LearnTarget | undefined,
     known: LearnFreshnessFile["sourceState"],
   ) {
-    const appId = target?.appId;
-    if (target === undefined || appId === undefined) return undefined;
-    const app = lastApps.get(appId);
+    if (target?.appId === undefined || target.versionRange === undefined) return undefined;
+    const app = lastApps.get(target.appId);
     if (app?.version === undefined) return undefined;
-    const key = `app:${appId}`;
-    const drift = buildLearnVersionDeltaPack({ target, discoveredApp: app });
-    if (drift === undefined) return undefined;
-    const state = { textHash: yield* hashOf(drift) };
-    if (known[key]?.textHash === state.textHash)
-      return { key, look: { kind: "same", state } as const };
-    const name = target.displayName ?? app.displayName;
+    const isMatch = versionMatchesLearnRange(app.version, target.versionRange, {
+      appId: target.appId,
+    });
+    if (isMatch === undefined) return undefined;
+    const key = `app:${target.appId}`;
+    const state: SourceState = {
+      textHash: yield* hashOf(`${target.versionRange}\n${app.version}`),
+    };
+    if (isMatch || known[key]?.textHash === state.textHash) {
+      return { key, look: { kind: "same", state } satisfies Look };
+    }
+    const [name, range, version] = [
+      target.displayName ?? app.displayName,
+      target.versionRange,
+      app.version,
+    ].map((text) => text.slice(0, APP_TEXT_MAX_CHARS).trim());
     return {
       key,
       look: {
         kind: "changed",
         state,
-        title: `${name} ${app.version}`,
-        change: {
-          ref: "App",
-          removed: `The lessons were written for ${name} ${target.versionRange ?? ""}.`,
-          added: `The learner now uses ${name} ${app.version}.`,
-        },
-      } as const,
+        title: `${name} ${version}`,
+        ref: "App",
+        parts: yield* withHashes([
+          { isNew: false, text: `The lessons were written for ${name} ${range}.` },
+          { isNew: true, text: `The learner now uses ${name} ${version}.` },
+        ]),
+      } satisfies Look,
     };
   });
 
@@ -273,15 +321,25 @@ const make = Effect.gen(function* () {
     );
     const app = yield* lookAtApp(tree.target, known);
     const all = [...(app === undefined ? [] : [[app.key, app.look] as const]), ...looks];
-    const changed = all.flatMap(([key, look]) => (look.kind === "changed" ? [{ key, look }] : []));
-    const asked = changed.slice(0, CHANGED_SOURCE_LIMIT);
+    // The ones that waited longest first, or a page that always changes would keep others out.
+    const lastAskedAt = (key: string) => Date.parse(known[key]?.askedAt ?? "1970-01-01");
+    const changed = all
+      .flatMap(([key, look]) => (look.kind === "changed" ? [{ key, look }] : []))
+      .toSorted((a, b) => lastAskedAt(a.key) - lastAskedAt(b.key));
+    const candidates = changed.slice(0, CHANGED_SOURCE_LIMIT);
+    const fitting = fitLearnChanges(candidates.map(({ look }) => look.parts));
+    const asked = candidates.map((entry, index) => ({ ...entry, sent: fitting[index] ?? [] }));
+    const unreadablePages = [...looks.values()].filter(({ kind }) => kind === "unreadable").length;
     const counts: Counts = {
       pages: pages.length,
-      unreadablePages: [...looks.values()].filter(({ kind }) => kind === "unreadable").length,
-      postponedPages: changed.length - asked.length,
+      unreadablePages,
+      postponedPages:
+        changed.length - asked.filter(({ look, sent }) => sent.length === look.parts.length).length,
+      comparedSources: all.length - unreadablePages,
     };
-    const isLookedAt = app !== undefined || counts.unreadablePages < pages.length;
-    if (!isLookedAt) return { counts, freshness: toFreshness(before, course), isDone: false };
+    if (counts.comparedSources === 0) {
+      return { counts, freshness: toFreshness(before, course), isDone: false };
+    }
 
     let flagged: LearnFreshnessFile["flaggedLessons"] = [];
     if (asked.length > 0) {
@@ -290,7 +348,11 @@ const make = Effect.gen(function* () {
       }
       const headings = new Map(course.lessons.map((it) => [it.slug, headingsOf(it.material)]));
       const answer = yield* askModel({
-        changes: asked.map(({ look }) => look.change),
+        changes: asked.map(({ look, sent }) => ({
+          ref: look.ref,
+          removed: textOf(sent, false),
+          added: textOf(sent, true),
+        })),
         lessons: tree.nodes.map(({ slug, title }) => ({
           slug,
           title,
@@ -300,7 +362,7 @@ const make = Effect.gen(function* () {
       flagged = answer.flaggedLessons.flatMap(({ reason, slug, source }) => {
         const node = tree.nodes.find((entry) => entry.slug === slug);
         if (node === undefined) return [];
-        const from = asked.find(({ look }) => look.change.ref === source)?.look.title;
+        const from = asked.find(({ look }) => look.ref === source)?.look.title;
         return [
           {
             slug: node.slug,
@@ -313,14 +375,16 @@ const make = Effect.gen(function* () {
       });
     }
 
-    const askedKeys = new Set(asked.map(({ key }) => key));
-    const seen = Object.fromEntries(
-      all.flatMap(([key, look]) =>
-        look.kind === "same" || (look.kind === "changed" && askedKeys.has(key))
-          ? [[key, look.state]]
-          : [],
-      ),
-    );
+    const checkedAt = DateTime.formatIso(yield* DateTime.now);
+    const seen = Object.fromEntries<SourceState>([
+      ...all.flatMap(([key, look]) => (look.kind === "same" ? [[key, look.state] as const] : [])),
+      ...asked.map(({ key, look, sent }) => {
+        const askedParts = [...(look.state.askedParts ?? []), ...sent.map(({ hash }) => hash)];
+        // Without a hash or validators, the page is read again for the parts that did not fit.
+        const state = sent.length === look.parts.length ? look.state : {};
+        return [key, { ...state, askedParts, askedAt: checkedAt }] as const;
+      }),
+    ]);
     const isStillThere = (key: string) => key.startsWith("app:") || looks.has(key);
     const file = yield* writes.withLock(
       courseUid,
@@ -331,7 +395,7 @@ const make = Effect.gen(function* () {
         const stillOpen = current?.dismissedAt === undefined ? old : [];
         const next: LearnFreshnessFile = {
           version: 1,
-          checkedAt: DateTime.formatIso(yield* DateTime.now),
+          checkedAt,
           sourceState: {
             ...Object.fromEntries(Object.entries(known).filter(([key]) => isStillThere(key))),
             ...seen,
@@ -374,7 +438,7 @@ const make = Effect.gen(function* () {
     const entry = yield* findEntry(workspaceRoot);
     if (entry === undefined) {
       const freshness = yield* get(input);
-      return { freshness, pages: 0, unreadablePages: 0, postponedPages: 0 };
+      return { freshness, pages: 0, unreadablePages: 0, postponedPages: 0, comparedSources: 0 };
     }
     return yield* checks.withLock(
       entry.courseUid,
@@ -413,6 +477,28 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => false),
   );
 
+  /** Kept on disk as well: the desktop app restarts often, and the pages can be gone for good. */
+  const noteFailure = Effect.fnUntraced(function* (courseUid: string, workspaceRoot: string) {
+    const now = yield* DateTime.now;
+    failedAt.set(courseUid, now.epochMilliseconds);
+    yield* writes
+      .withLock(
+        courseUid,
+        Effect.gen(function* () {
+          const course = yield* open({ workspaceRoot });
+          const file = yield* overlay.readFreshness(course.workspace);
+          yield* overlay.writeFreshness(course.workspace, course.courseId, {
+            version: 1,
+            sourceState: {},
+            flaggedLessons: [],
+            ...file,
+            failure: { at: DateTime.formatIso(now), count: (file?.failure?.count ?? 0) + 1 },
+          });
+        }),
+      )
+      .pipe(Effect.ignore);
+  });
+
   const checkDue: LearnFreshnessService["Service"]["checkDue"] = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     if (now < nextSweepAt || !(yield* isOn)) return;
@@ -421,21 +507,31 @@ const make = Effect.gen(function* () {
       overlay.resolveWorkspace(entry.workspaceRoot).pipe(
         Effect.flatMap(overlay.readFreshness),
         // A folder that is gone or cannot be read is not checked.
-        Effect.map((file) => [
-          { entry, checkedAt: file === undefined ? 0 : Date.parse(file.checkedAt) },
-        ]),
+        Effect.map((file) => {
+          const checkedAt = file?.checkedAt === undefined ? 0 : Date.parse(file.checkedAt);
+          if (file?.failure === undefined) {
+            return [{ entry, triedAt: checkedAt, dueAt: checkedAt + COURSE_INTERVAL }];
+          }
+          const triedAt = Date.parse(file.failure.at);
+          // 1, 2, 4, 8 and 16 days, and then as long as after a check that worked.
+          const wait =
+            file.failure.count < FAILURES_UNTIL_MAX_WAIT
+              ? DAY * 2 ** (file.failure.count - 1)
+              : COURSE_INTERVAL;
+          return [{ entry, triedAt, dueAt: triedAt + wait }];
+        }),
         Effect.orElseSucceed(() => []),
       ),
-    ).pipe(Effect.map((list) => list.flat().toSorted((a, b) => a.checkedAt - b.checkedAt)));
+    ).pipe(Effect.map((list) => list.flat().toSorted((a, b) => a.triedAt - b.triedAt)));
     // Also after a restart, there is one check an hour at most.
-    const newest = Math.max(0, ...courses.map(({ checkedAt }) => checkedAt));
+    const newest = Math.max(0, ...courses.map(({ triedAt }) => triedAt));
     if (now - newest < HOUR) {
       nextSweepAt = newest + HOUR;
       return;
     }
-    for (const { checkedAt, entry } of courses) {
+    for (const { dueAt, entry } of courses) {
       const { archivedAt, courseUid, workspaceRoot } = entry;
-      if (archivedAt !== undefined || now - checkedAt < COURSE_INTERVAL) continue;
+      if (archivedAt !== undefined || now < dueAt) continue;
       if (now - (failedAt.get(courseUid) ?? -DAY) < DAY) continue;
       if (yield* isBusy(entry)) continue;
       const result = yield* checks
@@ -445,10 +541,10 @@ const make = Effect.gen(function* () {
         const { counts, isDone } = result.success;
         // A course without web pages costs nothing, so the next one can have its turn.
         if (!isDone && counts.pages === 0) continue;
-        if (!isDone) failedAt.set(courseUid, now);
+        if (!isDone && (yield* isOn)) yield* noteFailure(courseUid, workspaceRoot);
         return;
       }
-      failedAt.set(courseUid, now);
+      yield* noteFailure(courseUid, workspaceRoot);
       yield* Effect.logWarning("Learn could not check a course for outdated lessons", {
         error: result.failure._tag,
       });

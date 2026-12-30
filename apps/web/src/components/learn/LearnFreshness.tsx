@@ -154,7 +154,7 @@ export function LearnUpdateCheck({
   if (!canStart && lessons.length === 0) return null;
   const result = check?.kind === "checked" ? check.result : undefined;
   const isAnswered =
-    result !== undefined && (result.pages === 0 || result.unreadablePages < result.pages);
+    result !== undefined && result.comparedSources > 0 && result.postponedPages === 0;
   return (
     <div data-testid="learn-update-check" className="flex flex-col items-start gap-1.5 pt-1">
       {lessons.length > 0 && (
@@ -174,6 +174,11 @@ export function LearnUpdateCheck({
         {isAnswered && lessons.length === 0 && (
           <p>
             <T>No lesson looks out of date.</T>
+          </p>
+        )}
+        {result?.comparedSources === 0 && (
+          <p>
+            <T>Nothing could be compared this time.</T>
           </p>
         )}
         {result && result.unreadablePages > 0 && (

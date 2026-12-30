@@ -3487,7 +3487,10 @@ export type LearnOutdatedLesson = typeof LearnOutdatedLesson.Type;
 /** `freshness.json` in the course's private data folder. */
 export const LearnFreshnessFile = Schema.Struct({
   version: Schema.Literal(1),
-  checkedAt: IsoDateTime,
+  /** The last check that worked. */
+  checkedAt: Schema.optional(IsoDateTime),
+  /** The checks that failed since then: each one makes the next wait longer. */
+  failure: Schema.optional(Schema.Struct({ at: IsoDateTime, count: NonNegativeInt })),
   /** The learner put the lessons below aside. A check that finds more takes it away. */
   dismissedAt: Schema.optional(IsoDateTime),
   /** What each page said last time, by `sourceId`, and which version of the app was seen. */
@@ -3496,7 +3499,11 @@ export const LearnFreshnessFile = Schema.Struct({
     Schema.Struct({
       etag: Schema.optional(Schema.String),
       lastModified: Schema.optional(Schema.String),
-      textHash: Schema.String,
+      /** Missing while a part of the change still has to be sent to a model. */
+      textHash: Schema.optional(Schema.String),
+      askedAt: Schema.optional(IsoDateTime),
+      /** Hashes of the changed parts that a model has seen. */
+      askedParts: Schema.optional(Schema.Array(Schema.String)),
     }),
   ),
   flaggedLessons: Schema.Array(LearnOutdatedLesson),
@@ -3535,8 +3542,10 @@ export const LearnCheckFreshnessResult = Schema.Struct({
   pages: NonNegativeInt,
   /** Pages that could not be read this time. */
   unreadablePages: NonNegativeInt,
-  /** Pages that changed, but wait for the next check. */
+  /** Pages with a change that waits, in part or as a whole, for the next check. */
   postponedPages: NonNegativeInt,
+  /** Pages and apps that could be compared with what the course was written from. */
+  comparedSources: NonNegativeInt,
 });
 export type LearnCheckFreshnessResult = typeof LearnCheckFreshnessResult.Type;
 

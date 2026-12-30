@@ -56,12 +56,13 @@ export function useLearnFreshness(bridge: LearnFreshnessBridge | undefined) {
   const gt = useGT();
   const [state, setState] = useState<CourseFreshness>();
   const [reviewing, setReviewing] = useState<string>();
-  /** Counts what the server was told, so an older read does not bring back what is gone. */
-  const version = useRef(0);
+  /** Counts what the server was told per course, so an older read does not bring back what is gone. */
+  const versions = useRef(new Map<string, number>());
   const courseKey = bridge?.courseKey;
   const openKey = useRef(courseKey);
   const current = state?.courseKey === courseKey ? state : undefined;
 
+  const versionOf = (key: string) => versions.current.get(key) ?? 0;
   const update = (key: string, next: Partial<Omit<CourseFreshness, "courseKey">>) =>
     setState((known) => ({ ...(known?.courseKey === key ? known : {}), ...next, courseKey: key }));
   /** Another course can be open by now, and this one is read again when the learner returns. */
@@ -70,9 +71,9 @@ export function useLearnFreshness(bridge: LearnFreshnessBridge | undefined) {
 
   const read = useEffectEvent(async (key: string) => {
     if (bridge === undefined) return;
-    const startedAt = version.current;
+    const startedAt = versionOf(key);
     const response = await bridge.read();
-    if (response.ok && version.current === startedAt && openKey.current === key) {
+    if (response.ok && versionOf(key) === startedAt && openKey.current === key) {
       update(key, { freshness: response.data });
     }
   });
@@ -101,7 +102,7 @@ export function useLearnFreshness(bridge: LearnFreshnessBridge | undefined) {
     checkNow: async () => {
       update(key, { check: { kind: "checking" } });
       const response = await bridge.check(await findCourseApp(bridge.target));
-      version.current += 1;
+      versions.current.set(key, versionOf(key) + 1);
       if (response.ok) {
         settle(key, {
           freshness: response.data.freshness,
@@ -118,7 +119,7 @@ export function useLearnFreshness(bridge: LearnFreshnessBridge | undefined) {
     /** Resolves to whether it was saved. */
     dismiss: async () => {
       const response = await bridge.dismiss();
-      version.current += 1;
+      versions.current.set(key, versionOf(key) + 1);
       settle(
         key,
         response.ok

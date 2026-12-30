@@ -987,8 +987,8 @@ describe("course material", () => {
   it("checks for updates, shows what may be out of date, and puts it aside", async () => {
     let freshness: LearnFreshness = { isDismissed: false, flaggedLessons: [] };
     const answers = [
-      { pages: 2, unreadablePages: 2, postponedPages: 0 },
-      { pages: 2, unreadablePages: 0, postponedPages: 1 },
+      { pages: 2, unreadablePages: 2, postponedPages: 0, comparedSources: 0 },
+      { pages: 2, unreadablePages: 0, postponedPages: 1, comparedSources: 2 },
     ];
     const check = vi.fn<LearnFreshnessBridge["check"]>(async () => {
       const counts = answers.shift()!;
@@ -1032,6 +1032,7 @@ describe("course material", () => {
     const banner = page.getByTestId("learn-freshness-banner");
     await userEvent.click(button("Check for updates now"));
     await expect.element(page.getByText("Pages that could not be read: 2")).toBeVisible();
+    await expect.element(page.getByText("Nothing could be compared this time.")).toBeVisible();
     await expect.element(page.getByText("No lesson looks out of date.")).not.toBeInTheDocument();
     await expect.element(banner).not.toBeInTheDocument();
 

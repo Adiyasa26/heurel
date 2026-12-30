@@ -6,6 +6,7 @@ import type { LearnMaterial } from "@heurel/contracts/learn";
 import { ProviderInstanceId } from "@heurel/contracts/providerInstance";
 import {
   buildLearnOutdatedLessonsPrompt,
+  fitLearnChanges,
   LEARN_FRESHNESS_PROMPT_MAX_CHARS,
 } from "@heurel/provider-core/server/learnFreshnessPrompts";
 import type {
@@ -187,10 +188,20 @@ describe("LearnFreshnessService", () => {
         expect(yield* service.dismiss(input)).toMatchObject({ isDismissed: true, flaggedLessons });
         yield* TestClock.adjust("11 minutes");
         expect((yield* service.checkNow(input)).freshness.isDismissed).toBe(true);
+        // Only the new part is sent, so a counter does not bring back what the learner put aside.
+        const answer = course.answer.flaggedLessons;
+        course.answer.flaggedLessons = [];
+        course.now.set("page-1", `${CHANGED}12 comments\n`);
+        yield* TestClock.adjust("11 minutes");
+        expect((yield* service.checkNow(input)).freshness.isDismissed).toBe(true);
+        expect(course.requests[1]?.changes).toEqual([
+          { ref: "File 1", removed: "", added: "12 comments" },
+        ]);
+        course.answer.flaggedLessons = answer;
         course.now.set("page-1", `${CHANGED}Frames have grids.\n`);
         yield* TestClock.adjust("11 minutes");
         expect((yield* service.checkNow(input)).freshness.isDismissed).toBe(false);
-        expect(course.requests).toHaveLength(2);
+        expect(course.requests).toHaveLength(3);
       }).pipe(Effect.provide(course.layer));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
@@ -207,8 +218,9 @@ describe("LearnFreshnessService", () => {
         const service = yield* course.open();
         expect(yield* service.checkNow({ workspaceRoot: course.workspaceRoot })).toMatchObject({
           pages: 0,
+          comparedSources: 0,
         });
-        yield* service.checkNow(input);
+        expect(yield* service.checkNow(input)).toMatchObject({ comparedSources: 1 });
         yield* TestClock.adjust("11 minutes");
         yield* service.checkNow(input);
         expect(course.requests.map(({ changes }) => changes)).toEqual([
@@ -252,11 +264,37 @@ describe("LearnFreshnessService", () => {
           postponedPages: 1,
         });
         yield* TestClock.adjust("11 minutes");
+        // Pages that change every time do not keep out the one that waits.
+        for (const number of [1, 2, 3]) course.now.set(`page-${number}`, `${CHANGED}12:00\n`);
         yield* service.checkNow(input);
         expect(course.requests.map(({ changes }) => changes.map(({ ref }) => ref))).toEqual([
           ["File 1", "File 2", "File 3"],
-          ["File 4"],
+          ["File 4", "File 1", "File 2"],
         ]);
+      }).pipe(Effect.provide(course.layer));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("sends a change that is too long for one prompt over several checks", () =>
+    Effect.gen(function* () {
+      const course = yield* makeCourse();
+      const facts = Array.from({ length: 60 }, (_, index) => `Fact ${index} ${"x".repeat(60)}.`);
+      course.now.set("page-1", `${SAVED}${facts.join(" ")}\n`);
+      const input = { workspaceRoot: course.workspaceRoot };
+      yield* Effect.gen(function* () {
+        const service = yield* course.open();
+        const waiting: number[] = [];
+        for (let round = 0; round < 4; round += 1) {
+          waiting.push((yield* service.checkNow(input)).postponedPages);
+          yield* TestClock.adjust("11 minutes");
+        }
+        expect(waiting).toEqual([1, 1, 0, 0]);
+        expect(course.looks.slice(1, 3)).not.toContainEqual(
+          expect.objectContaining({ etag: '"1"' }),
+        );
+        const sent = course.requests.flatMap(({ changes }) => changes.map(({ added }) => added));
+        expect(sent).toHaveLength(3);
+        expect(sent.join("\n")).toBe(facts.join("\n"));
       }).pipe(Effect.provide(course.layer));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
@@ -298,17 +336,30 @@ describe("LearnFreshnessService", () => {
           yield* service.checkDue;
           expect(on.looks).toHaveLength(3);
           expect(on.requests).toHaveLength(1);
+
+          // Pages that are gone for good are asked for less and less often.
+          on.now.set("page-1", "gone");
+          yield* TestClock.adjust("31 days");
+          for (let day = 0; day < 60; day += 1) {
+            yield* service.checkDue;
+            yield* TestClock.adjust("1 day");
+          }
+          expect(on.looks).toHaveLength(9);
         }).pipe(Effect.provide(on.layer));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it("keeps the whole prompt small, with the lessons that a change is about", () => {
+    const parts = fitLearnChanges(
+      [1, 2, 3].map(() => Array.from({ length: 400 }, () => ({ text: "<change> Constraints." }))),
+    );
+    const changes = parts.map((list, index) => ({
+      ref: `File ${index + 1}`,
+      removed: "",
+      added: list.map(({ text }) => text).join("\n"),
+    }));
     const { prompt } = buildLearnOutdatedLessonsPrompt({
-      changes: [1, 2, 3].map((number) => ({
-        ref: `File ${number}`,
-        removed: "Constraints pin a layer. ".repeat(400),
-        added: "Constraints became anchors. ".repeat(400),
-      })),
+      changes,
       lessons: Array.from({ length: 200 }, (_, index) => ({
         slug: `lesson-${index}`,
         title: index === 199 ? "Constraints" : `Another topic ${index}`,
@@ -319,5 +370,7 @@ describe("LearnFreshnessService", () => {
     expect(prompt).toContain("lesson-199: Constraints");
     expect(prompt).toContain('<change name="File 3">');
     expect(prompt.endsWith("</change>")).toBe(true);
+    // What fits is not cut.
+    expect(prompt.split("&lt;change> Constraints.").length - 1).toBe(parts.flat().length);
   });
 });
