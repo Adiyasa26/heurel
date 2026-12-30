@@ -1973,7 +1973,10 @@ export function LearnWorkspaceView({
     workspaceRoot,
     courseId: tree?.courseId,
     reading: !lessonOpen,
-    revision: (tree?.journal ?? []).map(({ id }) => id).join(),
+    revision: [
+      ...(tree?.journal ?? []).map(({ id }) => id),
+      ...(tree?.nodes ?? []).map(({ slug }) => slug),
+    ].join(),
     onChanged: (note) => {
       notes?.reload();
       if (note?.kind === "journal" && tree) void refreshTree(tree.courseId);

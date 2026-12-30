@@ -13,6 +13,8 @@ export interface LearnNotebookModel {
   /** Undefined until the first list is here. */
   readonly items: ReadonlyArray<LearnNoteRecord> | undefined;
   readonly loadError: string | null;
+  /** Private text is still in the course folder, because Heurel could not clean it up. */
+  readonly isMoveUnfinished: boolean;
   readonly reload: () => void;
   readonly create: (input: {
     readonly nodeSlug: LearnSlug | undefined;
@@ -57,6 +59,7 @@ export function useLearnNotebook({
   const [loaded, setLoaded] = useState<{
     readonly key: string;
     readonly items: ReadonlyArray<LearnNoteRecord>;
+    readonly isMoveUnfinished: boolean;
   } | null>(null);
   const [failure, setFailure] = useState<{ readonly key: string; readonly message: string } | null>(
     null,
@@ -69,7 +72,8 @@ export function useLearnNotebook({
     if (!isCurrent()) return;
     if (result.ok) {
       setFailure(null);
-      setLoaded({ key, items: result.data.items });
+      const { isMoveUnfinished = false, items } = result.data;
+      setLoaded({ key, items, isMoveUnfinished });
     } else setFailure({ key, message: result.message });
   });
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- reads the notes from the server, again after a visit to a lesson and after each change, because the server sorts them
@@ -103,8 +107,10 @@ export function useLearnNotebook({
     return null;
   };
 
+  const current = loaded?.key === key ? loaded : undefined;
   return {
-    items: loaded !== null && loaded.key === key ? loaded.items : undefined,
+    items: current?.items,
+    isMoveUnfinished: current?.isMoveUnfinished === true,
     loadError: failure !== null && failure.key === key ? failure.message : null,
     reload,
     create: async ({ body, isPrivate, nodeSlug }) =>

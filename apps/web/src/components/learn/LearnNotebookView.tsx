@@ -96,17 +96,15 @@ export function LearnNotebookView({
 }: LearnNotebookViewProps) {
   const gt = useGT();
   const [adding, setAdding] = useState(false);
+  // The form takes the place of the button that opened it, so that button gets the focus back.
+  const [hasAdded, setHasAdded] = useState(false);
   const { items } = notebook;
   const { filter, folded, query } = place;
 
   if (items === undefined) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-        {notebook.loadError === null ? (
-          <Spinner size="sm" />
-        ) : (
-          <LoadProblem notebook={notebook} message={notebook.loadError} />
-        )}
+        {notebook.loadError === null ? <Spinner size="sm" /> : <LoadProblem notebook={notebook} />}
       </div>
     );
   }
@@ -176,18 +174,39 @@ export function LearnNotebookView({
           </h2>
           {shown.length > 0 ? <CopyNotes tree={tree} notes={shown} /> : null}
           {items.length > 0 && !adding ? (
-            <Button type="button" size="sm" onClick={() => setAdding(true)}>
+            <Button type="button" size="sm" autoFocus={hasAdded} onClick={() => setAdding(true)}>
               <PlusIcon aria-hidden="true" />
               <T>Add note</T>
             </Button>
           ) : null}
         </div>
 
-        {notebook.loadError !== null ? (
-          <LoadProblem notebook={notebook} message={notebook.loadError} />
+        {notebook.loadError !== null ? <LoadProblem notebook={notebook} /> : null}
+        {notebook.isMoveUnfinished ? (
+          <div
+            role="alert"
+            className="mt-4 flex items-center gap-2 rounded-lg bg-muted/60 p-2.5 text-xs"
+          >
+            <span className="me-auto">
+              <T>
+                Some of your private text is still in the course folder, where your tutor can read
+                it.
+              </T>
+            </span>
+            <Button type="button" size="xs" variant="outline" onClick={notebook.reload}>
+              <T>Try again</T>
+            </Button>
+          </div>
         ) : null}
         {adding ? (
-          <AddNote tree={tree} notebook={notebook} onClose={() => setAdding(false)} />
+          <AddNote
+            tree={tree}
+            notebook={notebook}
+            onClose={() => {
+              setHasAdded(true);
+              setAdding(false);
+            }}
+          />
         ) : null}
 
         {items.length === 0 ? (
@@ -209,7 +228,13 @@ export function LearnNotebookView({
                   <Button type="button" size="sm" onClick={() => onOpenLesson()}>
                     <T>Go to your lesson</T>
                   </Button>
-                  <Button type="button" size="sm" variant="outline" onClick={() => setAdding(true)}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    autoFocus={hasAdded}
+                    onClick={() => setAdding(true)}
+                  >
                     <PlusIcon aria-hidden="true" />
                     <T>Add note</T>
                   </Button>
@@ -338,16 +363,12 @@ function NotebookScroller({
   );
 }
 
-function LoadProblem({
-  message,
-  notebook,
-}: {
-  readonly message: string;
-  readonly notebook: LearnNotebookModel;
-}) {
+function LoadProblem({ notebook }: { readonly notebook: LearnNotebookModel }) {
   return (
     <div role="alert" className="flex items-center gap-2 py-2 text-sm text-muted-foreground">
-      <span>{message}</span>
+      <span>
+        <T>Your notes did not load.</T>
+      </span>
       <Button type="button" size="xs" variant="outline" onClick={notebook.reload}>
         <T>Try again</T>
       </Button>
@@ -385,7 +406,10 @@ function Chapter({
           </span>
           <ChevronDownIcon
             aria-hidden="true"
-            className={cn("size-4 shrink-0 text-muted-foreground", !open && "-rotate-90")}
+            className={cn(
+              "size-4 shrink-0 text-muted-foreground",
+              !open && "-rotate-90 rtl:rotate-90",
+            )}
           />
         </CollapsibleTrigger>
       </h3>
@@ -534,6 +558,24 @@ function NotebookNote({
   const gt = useGT();
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // What took the place of the button that opened it, and gives the focus back to it.
+  const [returnedFrom, setReturnedFrom] = useState<"edit" | "delete" | null>(null);
+  const ref = useRef<HTMLElement>(null);
+  const stopEditing = () => {
+    setReturnedFrom("edit");
+    setEditing(false);
+  };
+  const remove = async () => {
+    const all = [
+      ...(ref.current
+        ?.closest("[data-testid=learn-notebook]")
+        ?.querySelectorAll<HTMLElement>("[data-learn-notebook-note]") ?? []),
+    ];
+    const index = all.findIndex((element) => element === ref.current);
+    const outcome = await notebook.remove(note);
+    if (outcome === null) (all[index + 1] ?? all[index - 1])?.focus();
+    return outcome;
+  };
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<LearnNoteOutcome>(null);
   const run = async (action: () => Promise<LearnNoteOutcome>) => {
@@ -583,8 +625,10 @@ function NotebookNote({
 
   return (
     <article
+      ref={ref}
+      tabIndex={-1}
       data-learn-notebook-note={note.id}
-      className="group flex min-w-0 flex-col gap-1.5 border-b border-border/50 py-3 last:border-b-0"
+      className="flex min-w-0 outline-none flex-col gap-1.5 border-b border-border/50 py-3 last:border-b-0"
     >
       {editing && note.kind === "note" ? (
         <LearnNoteForm
@@ -595,10 +639,10 @@ function NotebookNote({
           defaultPrivate={note.isPrivate}
           canChoosePrivacy={false}
           modelLabel={undefined}
-          onCancel={() => setEditing(false)}
+          onCancel={stopEditing}
           onSave={async (body) => {
             const outcome = await notebook.update(note, body);
-            if (outcome === null) setEditing(false);
+            if (outcome === null) stopEditing();
             return outcome;
           }}
         />
@@ -646,7 +690,11 @@ function NotebookNote({
             type="button"
             size="xs"
             variant="ghost"
-            onClick={() => setConfirmingDelete(false)}
+            autoFocus
+            onClick={() => {
+              setReturnedFrom("delete");
+              setConfirmingDelete(false);
+            }}
           >
             <T>Cancel</T>
           </Button>
@@ -655,7 +703,7 @@ function NotebookNote({
             size="xs"
             variant="destructive"
             disabled={busy}
-            onClick={() => void run(() => notebook.remove(note))}
+            onClick={() => void run(remove)}
           >
             <T>Delete</T>
           </Button>
@@ -694,6 +742,7 @@ function NotebookNote({
               size="icon-xs"
               variant="ghost-muted"
               aria-label={gt`Edit note`}
+              autoFocus={returnedFrom === "edit"}
               onClick={() => setEditing(true)}
             >
               <PencilIcon aria-hidden="true" />
@@ -704,6 +753,7 @@ function NotebookNote({
             size="icon-xs"
             variant="ghost-destructive"
             aria-label={gt`Delete note`}
+            autoFocus={returnedFrom === "delete"}
             onClick={() => setConfirmingDelete(true)}
           >
             <Trash2Icon aria-hidden="true" />

@@ -10,7 +10,7 @@ Use the filters or the search field at the top. Choose a chapter's name to fold 
 
 ## Copy your notes
 
-**Copy as Markdown** copies the notes you see, with their chapters, lessons and quotes. If some are private, Heurel asks whether to copy them too.
+**Copy as Markdown** copies the notes that match your filter and search, with their chapters, lessons and quotes. Notes in folded chapters are copied too. If some are private, Heurel asks whether to copy them too.
 
 ## Private notes
 
@@ -20,4 +20,4 @@ An entry you made longer than 2,000 characters by hand cannot become private. Sh
 
 ## When the course changes
 
-Notes whose text is gone stand at the end, under **Text changed**. Choose **Re-attach** to pick the new text in the lesson.
+Notes whose text is gone stand at the end, under **Text changed**. For a note with a quote, choose **Re-attach** to pick the new text in the lesson. This is not possible when the lesson itself is gone.

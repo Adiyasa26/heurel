@@ -3244,6 +3244,8 @@ export const LearnNotebook = Schema.Struct({
   courseTitle: Schema.String,
   /** Every note of the course in reading order. */
   items: Schema.Array(LearnNoteRecord),
+  /** Text that the learner made private is still in the course folder, because cleaning up failed. */
+  isMoveUnfinished: Schema.optional(Schema.Boolean),
 });
 export type LearnNotebook = typeof LearnNotebook.Type;
 
@@ -3447,7 +3449,7 @@ export const LearnRequestProblem = Schema.Literals([
   "anchor-unresolved",
   "note-full",
   "note-changed",
-  "journal-entry-too-long",
+  "journal-entry-not-whole",
   "simplify-scope-too-large",
   "simplify-nothing-to-rewrite",
   "simplify-overlap",

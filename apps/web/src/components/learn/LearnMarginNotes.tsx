@@ -33,6 +33,8 @@ const NOTE_HIGHLIGHT_NAME = "heurel-learn-note";
 const ACTIVE_NOTE_HIGHLIGHT_NAME = "heurel-learn-note-active";
 const SHOWN_NOTE_HIGHLIGHT_NAME = "heurel-learn-note-shown";
 const SHOWN_NOTE_MS = 1_200;
+/** How long a passage can take to appear before it must be in a closed part of the lesson. */
+const PASSAGE_WAIT_MS = 1_500;
 const DRAFT_HIGHLIGHT_NAME = "heurel-learn-anchor-draft";
 
 /** A passage the learner is writing about. */
@@ -299,7 +301,7 @@ export function LearnMarginNotes({
   };
 
   const { target } = notes;
-  const showTarget = useEffectEvent(() => {
+  const showTarget = useEffectEvent(({ isLate }: { readonly isLate: boolean }) => {
     const note = notes.notes.find(({ id }) => id === target?.noteId);
     if (note === undefined) return;
     if (target?.reattach === true) {
@@ -307,23 +309,23 @@ export function LearnMarginNotes({
       notes.settleTarget();
       return;
     }
+    const isInText = note.orphaned !== true && note.anchor !== undefined;
+    const canShowPassage = isInText && (ranges.has(note.id) || onReveal !== undefined);
+    // The passage can still come with the rest of the Markdown.
+    if (isInText && !canShowPassage && !isLate) return;
     notes.setActiveId(note.id);
-    if (note.orphaned === true || note.anchor === undefined) {
-      if (rail === null) setSheetOpen(true);
-      notes.settleTarget();
-      return;
-    }
-    const range = ranges.get(note.id);
-    // Without `onReveal` the passage comes with the rest of the Markdown, which is on its way.
-    if (range === undefined && onReveal === undefined) return;
-    showPassage(note);
+    if (canShowPassage) showPassage(note);
+    else if (rail === null) setSheetOpen(true);
     notes.settleTarget();
   });
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- a note chosen in the Notebook can be shown only once the lesson and its passages are on the page
   useEffect(() => {
-    if (target !== null) showTarget();
+    if (target === null) return;
+    showTarget({ isLate: false });
+    const timer = view.setTimeout(() => showTarget({ isLate: true }), PASSAGE_WAIT_MS);
+    return () => view.clearTimeout(timer);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- The notes and their passages load after the target is set.
-  }, [target, notes.notes, ranges]);
+  }, [view, target, notes.notes, ranges]);
 
   const place = useEffectEvent(() => {
     if (rail === null) return;

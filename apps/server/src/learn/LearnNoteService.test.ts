@@ -179,7 +179,25 @@ describe("LearnNoteService", () => {
         const journalFile = path.join(workspaceRoot, ".heurel-learn/journal.md");
         const text = `I sell out on Fridays. ${"x".repeat(1_969)} the end`;
         expect(text).toHaveLength(2_000);
-        yield* learn.appendJournal({ workspaceRoot, kind: "insight", text, nodeSlug: OPEN });
+        // The tutor writes the entry first, and the learner accepts it.
+        const proposal = yield* learn.proposeJournal({
+          workspaceRoot,
+          kind: "insight",
+          text,
+          nodeSlug: OPEN,
+        });
+        // As in a file from before answered proposals were dropped, under an older id of the course.
+        yield* write(
+          ".heurel-learn/overlay/older-id/journal-proposals.json",
+          JSON.stringify({ version: 1, proposals: [{ ...proposal, status: "accepted" }] }),
+        );
+        yield* learn.appendJournal({
+          workspaceRoot,
+          proposalId: proposal.id,
+          kind: "insight",
+          text,
+          nodeSlug: OPEN,
+        });
         yield* learn.appendJournal({ workspaceRoot, kind: "mission", text: "Never run out" });
         const before = yield* notes.getNotebook({ workspaceRoot });
         expect(before).toMatchObject({
@@ -205,6 +223,9 @@ describe("LearnNoteService", () => {
 
         // As after a crash before the entry left the journal.
         yield* write(".heurel-learn/journal.md", shared);
+        expect((yield* learn.getTree({ workspaceRoot })).journal).toMatchObject([
+          { text: "Never run out" },
+        ]);
         const settled = yield* notes.getNotebook({ workspaceRoot });
         expect(settled.items).toHaveLength(2);
         expect(settled.items[1]).toMatchObject({ id: noteId, isPrivate: true });
@@ -224,7 +245,7 @@ describe("LearnNoteService", () => {
         );
         expect(
           yield* problemOf(notes.setNotePrivacy({ workspaceRoot, noteId, isPrivate: true })),
-        ).toBe("journal-entry-too-long");
+        ).toBe("journal-entry-not-whole");
         expect(yield* fs.readFileString(journalFile)).toContain("And more.");
 
         yield* notes.deleteNote({ workspaceRoot, noteId });

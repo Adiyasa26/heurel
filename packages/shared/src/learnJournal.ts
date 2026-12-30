@@ -126,37 +126,44 @@ export function updateLearnJournalMarkdown(
     if (ENTRY_MARKER.test(line.trim())) sections.push({ id: readEntryMarker(line)?.id, lines: [] });
     sections.at(-1)?.lines.push(line);
   }
-  const presentIds = new Set(sections.map((section) => section.id));
+  const presentIds = new Set(parseLearnJournalMarkdown(existing).map((entry) => entry.id));
+  const addedEntries = entries.filter((entry) => !presentIds.has(entry.id));
+  // An added entry also takes the place of a marker that was left with no text.
+  const droppedIds = new Set([...removedIds, ...addedEntries.map((entry) => entry.id)]);
   const kept = sections
-    .filter((section) => section.id === undefined || !removedIds.has(section.id))
+    .filter((section) => section.id === undefined || !droppedIds.has(section.id))
     .map((section) => section.lines.join("\n").trimEnd())
     .filter((text) => text.trim().length > 0);
-  const added = entries.filter((entry) => !presentIds.has(entry.id)).map(formatLearnJournalEntry);
+  const added = addedEntries.map(formatLearnJournalEntry);
   const preambleBlank = sections[0]?.lines.join("\n").trim().length === 0;
   return `${[...(preambleBlank ? [JOURNAL_HEADER] : []), ...kept, ...added].join("\n\n")}\n`;
 }
 
-/** Whether an entry holds more text than {@link parseLearnJournalMarkdown} returns of it. */
-export const isLearnJournalEntryCut = (markdown: string, entryId: string): boolean =>
-  parseWholeEntries(markdown).some(
-    ({ id, text }) => id === entryId && text.length > ENTRY_MAX_CHARS,
-  );
+/**
+ * Whether {@link parseLearnJournalMarkdown} returns all text of an entry. It does not when the text
+ * is too long, or when a copy of the marker starts a second section. Removing the entry loses both.
+ */
+export const isLearnJournalEntryWhole = (markdown: string, entryId: string): boolean => {
+  const sections = parseSections(markdown).filter(({ id }) => id === entryId);
+  return sections.length <= 1 && sections.every(({ text }) => text.length <= ENTRY_MAX_CHARS);
+};
 
 /**
  * Parses `.heurel-learn/journal.md` into structured journal entries. Human edits to an entry's prose
  * are preserved; malformed markers or empty entries are skipped rather than failing the load.
  */
 export function parseLearnJournalMarkdown(markdown: string): ReadonlyArray<LearnJournalEntry> {
-  return parseWholeEntries(markdown).map((entry) => ({
-    ...entry,
-    text: entry.text.slice(0, ENTRY_MAX_CHARS),
-  }));
+  const seenIds = new Set<string>();
+  return parseSections(markdown).flatMap((entry) => {
+    if (seenIds.has(entry.id)) return [];
+    seenIds.add(entry.id);
+    return [{ ...entry, text: entry.text.slice(0, ENTRY_MAX_CHARS) }];
+  });
 }
 
-function parseWholeEntries(markdown: string): ReadonlyArray<LearnJournalEntry> {
+function parseSections(markdown: string): ReadonlyArray<LearnJournalEntry> {
   const lines = splitJournalLines(markdown);
   const entries: LearnJournalEntry[] = [];
-  const seenIds = new Set<string>();
 
   let current: {
     readonly id: string;
@@ -170,8 +177,7 @@ function parseWholeEntries(markdown: string): ReadonlyArray<LearnJournalEntry> {
   const flush = () => {
     if (current === null) return;
     const text = current.bodyLines.join("\n").trim();
-    if (text.length > 0 && !seenIds.has(current.id)) {
-      seenIds.add(current.id);
+    if (text.length > 0) {
       entries.push({
         id: current.id,
         kind: current.kind,

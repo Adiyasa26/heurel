@@ -163,12 +163,39 @@ const quote = (text: string) =>
     .map((line) => `> ${line}`.trimEnd())
     .join("\n");
 
-const formatNote = (note: LearnNoteRecord, labels: LearnNotebookLabels) =>
+/** Keeps a title one line of plain text, such as "Array<T>". */
+const escapeTitle = (title: string) => title.replace(/\s+/g, " ").replace(/[\\`*_[\]<>#]/g, "\\$&");
+
+/**
+ * Closes a code block that the text leaves open, which would take in all that follows. In typed
+ * text, a "#" at the start of a line was no heading on the page, so it does not become one.
+ */
+const formatText = (text: string, { isTyped = false } = {}) => {
+  let open: string | undefined;
+  const lines = text.split(/\r\n?|\n/).map((line) => {
+    const [, fence, rest = ""] = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
+    if (open !== undefined) {
+      if (fence?.startsWith(open) && rest.trim() === "") open = undefined;
+      return line;
+    }
+    if (fence !== undefined && (fence.startsWith("~") || !rest.includes("`"))) open = fence;
+    return isTyped ? line.replace(/^( {0,3})(?=#{1,6}(\s|$))/, "$1\\") : line;
+  });
+  return [...lines, ...(open === undefined ? [] : [open])].join("\n");
+};
+
+const formatNote = (note: LearnNoteRecord, labels: LearnNotebookLabels, lesson?: string) =>
   [
-    ...(note.kind === "journal" || note.anchor === undefined ? [] : [quote(note.anchor.text)]),
+    ...(lesson === undefined ? [] : [`**${escapeTitle(lesson)}**`]),
+    ...(note.kind === "journal" || note.anchor === undefined
+      ? []
+      : [quote(formatText(note.anchor.text))]),
     ...(note.kind === "margin-qa"
-      ? note.turns.flatMap(({ answer, question }) => [`**${labels.question}** ${question}`, answer])
-      : [note.body]),
+      ? note.turns.flatMap(({ answer, question }) => [
+          formatText(`**${labels.question}** ${question}`, { isTyped: true }),
+          formatText(answer),
+        ])
+      : [formatText(note.body, { isTyped: true })]),
   ].join("\n\n");
 
 /** The given notes as one Markdown text, in the order and under the headings of the Notebook. */
@@ -178,18 +205,27 @@ export function formatLearnNotebookMarkdown(
   labels: LearnNotebookLabels,
 ): string {
   const { changed, chapters, courseNotes } = groupLearnNotebook(course, items);
+  const titles = new Map(course.nodes.map(({ slug, title }) => [slug, title]));
   const formatNotes = (notes: ReadonlyArray<LearnNoteRecord>) =>
-    notes.map((note) => formatNote(note, labels)).join("\n\n---\n\n");
+    notes
+      .map((note) =>
+        formatNote(
+          note,
+          labels,
+          notes === changed && note.nodeSlug !== undefined ? titles.get(note.nodeSlug) : undefined,
+        ),
+      )
+      .join("\n\n---\n\n");
   const hasChapters = chapters.some(({ title }) => title !== null);
   const section = (heading: string, notes: ReadonlyArray<LearnNoteRecord>) =>
     notes.length === 0 ? [] : [heading, formatNotes(notes)];
   return `${[
-    `# ${course.title}`,
+    `# ${escapeTitle(course.title)}`,
     ...section(`## ${labels.courseNotes}`, courseNotes),
     ...chapters.flatMap(({ lessons, title }) => [
-      ...(hasChapters ? [`## ${title ?? labels.otherLessons}`] : []),
+      ...(hasChapters ? [`## ${title === null ? labels.otherLessons : escapeTitle(title)}`] : []),
       ...lessons.flatMap((lesson) =>
-        section(`${hasChapters ? "###" : "##"} ${lesson.title}`, lesson.notes),
+        section(`${hasChapters ? "###" : "##"} ${escapeTitle(lesson.title)}`, lesson.notes),
       ),
     ]),
     ...section(`## ${labels.changed}`, changed),

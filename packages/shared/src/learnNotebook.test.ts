@@ -132,5 +132,19 @@ Body of course
 
 Body of quoted
 `);
+
+    const typed = (body: string, slug: string): LearnNoteRecord => ({
+      ...note("typed", { slug, orphaned: slug === "lead" }),
+      kind: "note",
+      body,
+    });
+    const text = formatLearnNotebookMarkdown(
+      { ...course, title: "Array<T>" },
+      [typed("# not a title\n```sh\n# a comment", "safety"), typed("After it", "lead")],
+      labels,
+    );
+    expect(text).toContain("# Array\\<T\\>\n");
+    expect(text).toContain("\\# not a title\n```sh\n# a comment\n```\n\n## Text changed");
+    expect(text).toContain("**Lead time**\n\nAfter it");
   });
 });

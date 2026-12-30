@@ -306,6 +306,15 @@ const make = Effect.gen(function* () {
       }),
     );
 
+  /** Whether `journal.md` still has this text. An editor can save the file at any time. */
+  const isUnchanged = Effect.fnUntraced(function* (
+    { workspace }: LearnService.LearnNoteCourse,
+    { body, id }: LearnJournalNote,
+  ) {
+    const entry = (yield* overlay.readJournal(workspace)).find((other) => other.id === id);
+    return entry?.text.trim() === body && (yield* overlay.isJournalEntryWhole(workspace, id));
+  });
+
   /**
    * Saves `note` in the file that its privacy asks for, then takes it out of the other one. In
    * this order a crash between the two loses nothing, and {@link settle} finishes the move.
@@ -331,10 +340,16 @@ const make = Effect.gen(function* () {
       course.courseUid === undefined && courseUid !== undefined
         ? yield* privateNotes.read(courseUid)
         : stored.own;
+    const entry = note.isPrivate ? stored.journal.find(({ id }) => id === note.id) : undefined;
+    if (entry !== undefined) yield* learn.dropAnsweredJournalProposals(course.workspace);
     yield* Effect.uninterruptible(
       Effect.gen(function* () {
         if (note.isPrivate && courseUid !== undefined) {
           yield* privateNotes.write(courseUid, put(storedOwn));
+          if (entry !== undefined && !(yield* isUnchanged(course, entry))) {
+            yield* privateNotes.write(courseUid, storedOwn);
+            return yield* new LearnInvalidRequestError({ reason: "note-changed" });
+          }
           const shared = drop(stored.shared);
           if (shared.length < stored.shared.length) yield* writeShared(course, shared);
           yield* learn.changeJournal(course.workspace, withoutEntries(new Set([note.id])));
@@ -380,12 +395,15 @@ const make = Effect.gen(function* () {
         const course = yield* learn.readNoteCourse(input);
         const { cleanUp, settled } = yield* readSettled(course);
         // The next read tries again. Until then the notes are at least shown as they should be.
-        yield* cleanUp.pipe(
+        const isMoveUnfinished = yield* cleanUp.pipe(
+          Effect.as(false),
           Effect.catch((cause) =>
-            Effect.logWarning("Could not finish moving a Learn note.", { cause }),
+            Effect.logWarning("Could not finish moving a Learn note.", { cause }).pipe(
+              Effect.as(true),
+            ),
           ),
         );
-        return { course, ...settled };
+        return { course, isMoveUnfinished, ...settled };
       }),
     );
 
@@ -403,12 +421,13 @@ const make = Effect.gen(function* () {
   const getNotebook: LearnNoteService["Service"]["getNotebook"] = Effect.fn(
     "LearnNoteService.getNotebook",
   )(function* (input) {
-    const { course, journal, own, shared } = yield* readAll(input);
+    const { course, isMoveUnfinished, journal, own, shared } = yield* readAll(input);
     const items = [...shared, ...journal, ...own].map((note) => follow(course, note));
     return {
       courseId: course.courseId,
       courseTitle: course.map.title,
       items: sortLearnNotebook(course.map, items, (note) => startOf(course, note)),
+      ...(isMoveUnfinished ? { isMoveUnfinished } : {}),
     };
   });
 
@@ -565,13 +584,13 @@ const make = Effect.gen(function* () {
       input,
       Effect.fnUntraced(function* (note, course) {
         // What does not fit would be lost, because the whole entry leaves the file.
-        const isCut =
-          isJournalNote(note) &&
-          !note.isPrivate &&
-          input.isPrivate &&
-          (yield* overlay.isJournalEntryCut(course.workspace, note.id));
-        if (isCut) {
-          return yield* new LearnInvalidRequestError({ reason: "journal-entry-too-long" });
+        const isWhole =
+          !isJournalNote(note) ||
+          note.isPrivate ||
+          !input.isPrivate ||
+          (yield* overlay.isJournalEntryWhole(course.workspace, note.id));
+        if (!isWhole) {
+          return yield* new LearnInvalidRequestError({ reason: "journal-entry-not-whole" });
         }
         return { ...note, isPrivate: input.isPrivate };
       }),
