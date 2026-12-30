@@ -984,6 +984,24 @@ const describeCourse = (
   };
 };
 
+const masteryBeforeLocks = (
+  node: Pick<AssembledNode, "cognitiveType" | "hasCheck">,
+  state: LearnOverlayService.LearnNodeProgress,
+) =>
+  evaluateLearnMasteryGate({
+    cognitiveType: node.cognitiveType,
+    hasCheck: node.hasCheck,
+    locked: false,
+    checkPassed: state.lastCheck?.passed === true,
+    assistedPass: state.lastCheck?.assisted,
+    verifier: state.lastCheck?.verifier,
+    hintLevel: state.hintLevel,
+    twinRep: state.twinRep,
+    quizScore: state.lastCheck?.score,
+    testedOut: state.testedOut,
+    outcomeStatus: state.lastCheck?.outcomeStatus,
+  });
+
 const withStatuses = (
   nodes: DescribedCourse["nodes"],
   progress: LearnOverlayService.LearnProgress,
@@ -991,19 +1009,7 @@ const withStatuses = (
   const statuses = deriveLearnTreeStatuses(
     nodes.map((node) => {
       const state = nodeProgress(progress, node.slug);
-      const gate = evaluateLearnMasteryGate({
-        cognitiveType: node.cognitiveType,
-        hasCheck: node.hasCheck,
-        locked: false,
-        checkPassed: state.lastCheck?.passed === true,
-        assistedPass: state.lastCheck?.assisted,
-        verifier: state.lastCheck?.verifier,
-        hintLevel: state.hintLevel,
-        twinRep: state.twinRep,
-        quizScore: state.lastCheck?.score,
-        testedOut: state.testedOut,
-        outcomeStatus: state.lastCheck?.outcomeStatus,
-      });
+      const gate = masteryBeforeLocks(node, state);
       return {
         slug: node.slug,
         parentSlug: node.parentSlug,
@@ -4183,43 +4189,55 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const state = yield* loadForChange(input);
         const ranAt = yield* now;
-        return yield* save(state, (latest) =>
-          Result.flatMap(
-            unlockCheck(latest, input),
-            ({ node, blockers, sample, sampleRevision }) => {
-              if (input.sampleRevision !== sampleRevision) {
-                return Result.fail(
-                  new LearnInvalidRequestError({ reason: "unlock-check-changed" }),
-                );
-              }
-              const { score } = gradeLearnPretest(sample, input.answers);
-              if (!input.unassisted || score < LEARN_MASTERY_QUIZ_THRESHOLD) {
-                return Result.fail(new LearnInvalidRequestError({ reason: "unlock-check-failed" }));
-              }
-              const nodes = { ...latest.progress.nodes };
-              for (const blocker of blockers) {
-                nodes[blocker.slug] = testedOutProgress(
-                  nodeProgress(latest.progress, blocker.slug),
-                  ranAt,
-                  score,
-                  "Prerequisite check",
-                );
-              }
-              const progress = {
-                ...latest.progress,
-                nodes,
-                lastActiveAt: ranAt,
-                activeNodeSlug: node.slug,
-              };
-              const updated = assemble(latest, { ...latest.results, progress });
-              if (updated.bySlug.get(node.slug)?.status === "locked") {
-                return Result.fail(
-                  new LearnInvalidRequestError({ reason: "unlock-check-unavailable" }),
-                );
-              }
-              return Result.succeed({ progress, value: undefined });
-            },
-          ),
+        return yield* save(
+          state,
+          (latest) =>
+            Result.flatMap(
+              unlockCheck(latest, input),
+              ({ node, blockers, sample, sampleRevision }) => {
+                if (input.sampleRevision !== sampleRevision) {
+                  return Result.fail(
+                    new LearnInvalidRequestError({ reason: "unlock-check-changed" }),
+                  );
+                }
+                const { score } = gradeLearnPretest(sample, input.answers);
+                if (!input.unassisted || score < LEARN_MASTERY_QUIZ_THRESHOLD) {
+                  return Result.fail(
+                    new LearnInvalidRequestError({ reason: "unlock-check-failed" }),
+                  );
+                }
+                const nodes = { ...latest.progress.nodes };
+                for (const blocker of blockers) {
+                  const current = nodeProgress(latest.progress, blocker.slug);
+                  // Redo can temporarily lock a directly earned pass behind an earlier prerequisite.
+                  if (
+                    current.testedOut !== true &&
+                    masteryBeforeLocks(blocker, current).status === "owned"
+                  )
+                    continue;
+                  nodes[blocker.slug] = testedOutProgress(
+                    current,
+                    ranAt,
+                    score,
+                    "Prerequisite check",
+                  );
+                }
+                const progress = {
+                  ...latest.progress,
+                  nodes,
+                  lastActiveAt: ranAt,
+                  activeNodeSlug: node.slug,
+                };
+                const updated = assemble(latest, { ...latest.results, progress });
+                if (updated.bySlug.get(node.slug)?.status === "locked") {
+                  return Result.fail(
+                    new LearnInvalidRequestError({ reason: "unlock-check-unavailable" }),
+                  );
+                }
+                return Result.succeed({ progress, value: undefined });
+              },
+            ),
+          { trackAutoWriteRevision: true },
         );
       }),
     );

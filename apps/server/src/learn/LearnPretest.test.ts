@@ -579,6 +579,7 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
           title: "Lesson " + i,
           kind: "quiz",
           cognitiveType: "memory",
+          cluster: "basics",
           prerequisites: i === 0 ? [] : ["quiz-" + (i - 1)],
         }));
         writeText(
@@ -587,6 +588,7 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
           JSON.stringify({
             id: "locked",
             title: "Locked lessons",
+            clusters: [{ id: "basics", title: "Basics" }],
             nodes: [
               ...nodes,
               { slug: "target", title: "Target", kind: "article", prerequisites: ["quiz-9"] },
@@ -745,7 +747,11 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
           expect((yield* learn.getTree(target)).nodes.some((n) => n.testedOut || n.readAt)).toBe(
             false,
           );
+          const results = yield* LearnCourseResults.LearnCourseResults;
+          const courseUid = (yield* learn.getTree(target)).courseUid!;
+          const revision = results.currentRevision(courseUid);
           const updated = yield* learn.unlockByCheck(attempt);
+          expect(results.currentRevision(courseUid)).toBe(revision + 1);
           expect(updated.nodes.filter((n) => n.testedOut)).toHaveLength(10);
           expect(updated.nodes.find((n) => n.slug === "practice")?.status).toBe("active");
           expect(updated.nodes.find((n) => n.slug === "target")?.status).toBe("stub");
@@ -755,6 +761,34 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
           expect(practice.exercisePath).toBe("exercises/private.ts");
           expect(practice.visualPrimitives).toHaveLength(1);
           expect(practice.checkSpec).toBeDefined();
+
+          // Redo can relock a lesson the learner already passed directly.
+          const redo = { workspaceRoot: root, clusterId: "basics" };
+          yield* learn.redoCluster(redo);
+          const second = { workspaceRoot: root, nodeSlug: "quiz-1" };
+          yield* learn.unlockByCheck({
+            ...second,
+            sampleRevision: (yield* learn.getUnlockCheck(second)).sampleRevision,
+            answers: [{ nodeSlug: "quiz-0", questionId: "q", selectedIndices: [1] }],
+            unassisted: true,
+          });
+          const earned = yield* learn.recordExternalCheck({
+            ...second,
+            passed: true,
+            verifier: "quiz",
+            score: 1,
+            summary: "Passed directly.",
+          });
+          expect(earned.status).toBe("owned");
+          yield* learn.redoCluster(redo);
+          expect((yield* learn.readNode(second)).status).toBe("locked");
+          yield* learn.unlockByCheck({
+            ...attempt,
+            sampleRevision: (yield* learn.getUnlockCheck(practiceRef)).sampleRevision,
+          });
+          const kept = yield* learn.readNode(second);
+          expect(kept.testedOut).not.toBe(true);
+          expect(kept.lastCheck).toEqual(earned.lastCheck);
         }).pipe(Effect.provide(makeTestLayer(NodePath.join(folder, "home"))));
       }),
   );
