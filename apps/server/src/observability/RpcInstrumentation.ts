@@ -279,6 +279,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.learnSetNotePrivacy]: "learn",
   [WS_METHODS.learnReanchorNote]: "learn",
   [WS_METHODS.learnDeleteNote]: "learn",
+  [WS_METHODS.learnCreateDraftFromNotes]: "learn",
   [WS_METHODS.learnListSimplifications]: "learn",
   [WS_METHODS.learnSimplifyPassage]: "learn",
   [WS_METHODS.learnSetSimplificationActive]: "learn",

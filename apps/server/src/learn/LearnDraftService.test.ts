@@ -76,6 +76,8 @@ import { planLearnImport, runLearnImport } from "./learnImport.ts";
 import * as LearnLibraryService from "./LearnLibraryService.ts";
 import * as LearnMapIds from "./LearnMapIds.ts";
 import * as LearnMaterialService from "./LearnMaterialService.ts";
+import * as LearnNotesDraftService from "./LearnNotesDraftService.ts";
+import * as LearnNoteService from "./LearnNoteService.ts";
 import * as LearnProfileService from "./LearnProfileService.ts";
 import * as LearnSourceReader from "./LearnSourceReader.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
@@ -433,6 +435,81 @@ describe("LearnDraftService", () => {
         }).pipe(Effect.provide(restarted.layer));
         expect(listed.toSorted()).toEqual(ids.toSorted());
       }),
+    ),
+  );
+
+  it.effect("starts a draft with chosen notes, private ones only with permission", () =>
+    withBaseDir((baseDir) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const drafts = yield* LearnDraftService.LearnDraftService;
+        const materials = yield* LearnMaterialService.LearnMaterialService;
+        const notes = yield* LearnNoteService.LearnNoteService;
+        const { createDraftFromNotes } = yield* LearnNotesDraftService.LearnNotesDraftService;
+        const workspaceRoot = path.join(baseDir, "source");
+        yield* writeCourse(workspaceRoot);
+        const shared = yield* notes.createNote({
+          workspaceRoot,
+          body: "Borrowing is lending",
+          isPrivate: false,
+        });
+        const own = yield* notes.createNote({
+          workspaceRoot,
+          body: "I still fear lifetimes",
+          isPrivate: true,
+        });
+        const input = {
+          workspaceRoot,
+          noteIds: [shared.id, own.id],
+          includePrivateNotes: false,
+          topic: "A course from my notes",
+          name: "Notes from Rust Basics",
+        };
+
+        const refused = yield* Effect.flip(createDraftFromNotes(input));
+        expect(toLearnRpcError(refused).requestProblem).toBe("private-notes-require-confirmation");
+
+        // Something else stands where the files of drafts go, so the notes cannot be saved.
+        const draftFiles = path.join(stateDir, "learn-state", "draft-files");
+        yield* fileSystem.makeDirectory(path.dirname(draftFiles), { recursive: true });
+        yield* fileSystem.writeFileString(draftFiles, "");
+        yield* Effect.flip(createDraftFromNotes({ ...input, includePrivateNotes: true }));
+        expect(yield* drafts.list).toEqual([]);
+        yield* fileSystem.remove(draftFiles);
+
+        const textOf = Effect.fnUntraced(function* (draft: LearnDraft) {
+          const owner = { _tag: "Draft", draftId: draft.id } as const;
+          const [source] = draft.sources;
+          const original = yield* materials.findOriginal(owner, source!.sourceId!);
+          const text = yield* materials.read(owner, source!.sourceId!);
+          expect(original).toMatch(/\.original\.md$/);
+          expect(yield* fileSystem.readFileString(original!)).toBe(text);
+          return text;
+        });
+        const withoutPrivate = yield* createDraftFromNotes({ ...input, noteIds: [shared.id] });
+        expect(withoutPrivate).toMatchObject({
+          unsentTopic: input.topic,
+          sources: [{ label: "Notes from Rust Basics.md" }],
+        });
+        const text = yield* textOf(withoutPrivate);
+        expect(text).toContain(shared.body);
+        expect(text).not.toContain(own.body);
+        const withPrivate = yield* createDraftFromNotes({ ...input, includePrivateNotes: true });
+        expect(yield* textOf(withPrivate)).toContain(own.body);
+
+        yield* drafts.deleteDraft({ draftId: withPrivate.id });
+        expect(yield* fileSystem.exists(path.join(draftFiles, withPrivate.id))).toBe(false);
+        expect(yield* notes.listNotes({ workspaceRoot })).toHaveLength(2);
+      }).pipe(
+        Effect.provide(
+          LearnNotesDraftService.layer.pipe(
+            Layer.provideMerge(LearnNoteService.layer),
+            Layer.provideMerge(makeHarness(baseDir).layer),
+          ),
+        ),
+      ),
     ),
   );
 

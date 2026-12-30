@@ -3251,6 +3251,23 @@ export const LearnNotebook = Schema.Struct({
 });
 export type LearnNotebook = typeof LearnNotebook.Type;
 
+export const LEARN_NOTES_COURSE_MAX_NOTES = 50;
+
+/** Copies notes into the material of a new draft. The notes themselves stay as they are. */
+export const LearnCreateDraftFromNotesInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  noteIds: Schema.Array(LearnNoteId).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(LEARN_NOTES_COURSE_MAX_NOTES),
+  ),
+  /** The model that writes the new course reads the notes, so a private one needs this. */
+  includePrivateNotes: Schema.Boolean,
+  /** What the learner finds typed in the new draft, and the name of its notes, in their language. */
+  topic: LearnDraftTopic,
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(190)),
+});
+export type LearnCreateDraftFromNotesInput = typeof LearnCreateDraftFromNotesInput.Type;
+
 export const LearnAskMarginQuestionInput = Schema.Struct({
   ...LearnWorkspaceFields,
   nodeSlug: LearnSlug,
@@ -3544,6 +3561,7 @@ export const LearnRequestProblem = Schema.Literals([
   "note-full",
   "note-changed",
   "journal-entry-not-whole",
+  "private-notes-require-confirmation",
   "simplify-scope-too-large",
   "simplify-nothing-to-rewrite",
   "simplify-overlap",
