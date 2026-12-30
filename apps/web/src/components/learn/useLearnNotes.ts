@@ -36,12 +36,15 @@ export interface LearnNoteProblem {
 
 export type LearnNoteOutcome = LearnNoteProblem | null;
 
-/** The note that the learner chose in the Notebook. */
-export interface LearnNoteTarget {
-  readonly noteId: string;
-  /** Starts choosing a new passage for it. */
-  readonly reattach: boolean;
-}
+/** What a lesson goes to when it opens. */
+export type LearnNoteTarget =
+  | {
+      readonly noteId: string;
+      /** Starts choosing a new passage for it. */
+      readonly reattach: boolean;
+    }
+  /** The place of a passage among those of the lesson, from a tutor's link. */
+  | { readonly passage: number };
 
 /** The learner's notes on the lesson that is open, and what can be done with them. */
 export interface LearnNotes {
@@ -54,7 +57,7 @@ export interface LearnNotes {
   readonly canAsk: boolean;
   readonly activeId: string | null;
   readonly setActiveId: (id: string | null) => void;
-  /** The note to scroll to once its passage is on the page. */
+  /** The note or passage to scroll to once it is on the page. */
   readonly target: LearnNoteTarget | null;
   readonly settleTarget: () => void;
   /** Whether the sheet with the cards is open, on a page without room for them in the margin. */

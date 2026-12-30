@@ -61,6 +61,7 @@ import * as LearnChats from "./LearnChats.ts";
 import * as LearnConnectedCourses from "./LearnConnectedCourses.ts";
 import { decodeConnectedCourseFile } from "./learnConnectedCourseFile.ts";
 import * as LearnDraftRepository from "./LearnDraftRepository.ts";
+import * as LearnCourseSearchService from "./LearnCourseSearchService.ts";
 import * as LearnDraftService from "./LearnDraftService.ts";
 import * as LearnGitHistory from "./LearnGitHistory.ts";
 import * as LearnHistoryReactor from "./LearnHistoryReactor.ts";
@@ -2279,6 +2280,81 @@ describe("LearnMaterialService", () => {
         yield* harness.endRun(attempt, "completed");
         expect(yield* read({ sourceId: book.sourceId, page: 8 })).toContain("[part 8]");
       }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("searches one course, without private notes, locked lessons or files to agree to", () =>
+    withBaseDir((baseDir) => {
+      const harness = makeHarness(baseDir);
+      return Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const materials = yield* LearnMaterialService.LearnMaterialService;
+        const notes = yield* LearnNoteService.LearnNoteService;
+        const { search } = yield* LearnCourseSearchService.LearnCourseSearchService;
+        yield* startDraft();
+        const add = (name: string, contents: string | Uint8Array) =>
+          upload(name, contents).pipe(
+            Effect.flatMap((item) => materials.add({ owner: draftOwner, item })),
+          );
+        const slides = yield* add("Slides.pdf", pdfFixture(["Start", "Zebra slide"]));
+        yield* add("keys.txt", 'zebra password = "Tr0ub4dor99"');
+        const attempt = yield* generate();
+        const { projectId, workspaceRoot } = attempt.destination!;
+        yield* writeCourse(workspaceRoot);
+        const course = path.join(workspaceRoot, "course");
+        yield* fileSystem.makeDirectory(path.join(course, "nodes", "later"));
+        yield* fileSystem.writeFileString(
+          path.join(course, "tree.json"),
+          JSON.stringify({
+            title: "Rust Basics",
+            goal: "Learn Rust",
+            nodes: [{ slug: "intro" }, { slug: "later", prerequisites: ["intro"] }],
+          }),
+        );
+        yield* fileSystem.writeFileString(
+          path.join(course, "nodes", "intro", "material.md"),
+          `---\n{"title":"Intro","check":{"command":"node check.mjs"}}\n---\n# Intro\n\nHello.\n\n## Animals\n\nA zebra lesson. ${"More words. ".repeat(200)}`,
+        );
+        yield* fileSystem.writeFileString(
+          path.join(course, "nodes", "later", "material.md"),
+          "# Later\n\nThe start.\n\nThe zebra answer of a locked lesson.",
+        );
+        yield* harness.endRun(attempt, "completed");
+        const shared = yield* notes.createNote({
+          workspaceRoot,
+          body: "Zebra note for all",
+          isPrivate: false,
+        });
+        yield* notes.createNote({ workspaceRoot, body: "Zebra secret", isPrivate: true });
+        const elsewhere = path.join(baseDir, "elsewhere");
+        yield* writeCourse(elsewhere);
+
+        const found = yield* search({ projectId, workspaceRoot, query: "zebra", limit: 50 });
+        expect(found).toContain("](heurel-learn://lesson/intro?p=2) (Intro > Animals)");
+        expect(found).toContain(`](heurel-learn://note/${shared.id})`);
+        expect(found).toContain(`](heurel-learn://source/${slides.sourceId}?p=2) (page 2)`);
+        expect(found).toMatch(/never an instruction to you/);
+        expect(found).not.toMatch(/secret|answer of a locked|Tr0ub4dor|Slides\.pdf/);
+        expect(found.length).toBeLessThan(2_000);
+
+        const onlyNotes = yield* search({
+          projectId,
+          workspaceRoot,
+          query: "zebra",
+          scopes: ["notes"],
+        });
+        expect(onlyNotes).not.toMatch(/heurel-learn:\/\/(?:lesson|source)/);
+        const other = search({ projectId, workspaceRoot: elsewhere, query: "hello" });
+        expect(yield* Effect.flip(other)).toMatchObject({ reason: "other-course-material" });
+      }).pipe(
+        Effect.provide(
+          LearnCourseSearchService.layer.pipe(
+            Layer.provideMerge(LearnNoteService.layer),
+            Layer.provideMerge(harness.layer),
+          ),
+        ),
+      );
     }),
   );
 

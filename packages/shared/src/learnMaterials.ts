@@ -136,7 +136,7 @@ export function learnMaterialOutline(
 }
 
 // Half an emoji serializes to a lone surrogate, which provider JSON parsers reject.
-const clipText = (text: string, max: number) =>
+export const clipText = (text: string, max: number) =>
   text.length <= max ? text : text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
 
 const REFERENCE_OUTLINE_MAX_CHARS = 600;

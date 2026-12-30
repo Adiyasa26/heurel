@@ -34,6 +34,10 @@ import * as IssueService from "../issue/IssueService.ts";
 import * as IssueTrackerConnections from "../issue/IssueTrackerConnections.ts";
 import * as IssueTrackerRegistry from "../issue/IssueTrackerRegistry.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
+import * as LearnCourseSearchService from "../learn/LearnCourseSearchService.ts";
+import * as LearnMaterialService from "../learn/LearnMaterialService.ts";
+import * as LearnNoteService from "../learn/LearnNoteService.ts";
+import * as LearnProfileService from "../learn/LearnProfileService.ts";
 import * as LearnService from "../learn/LearnService.ts";
 import * as LearnSourceReader from "../learn/LearnSourceReader.ts";
 import * as LearnObservationBroker from "../mcp/LearnObservationBroker.ts";
@@ -308,6 +312,11 @@ const layerPeerForwarding = PeerForwarding.layer.pipe(Layer.provideMerge(layerPe
 
 const layerPeersAndHandoff = Layer.mergeAll(
   LearnSourceReader.layer.pipe(Layer.provide(Layer.merge(PublicPage.layer, FirecrawlLocal.layer))),
+  LearnCourseSearchService.layer.pipe(
+    Layer.provide(Layer.merge(LearnNoteService.layer, LearnMaterialService.layer)),
+    Layer.provide(LearnProfileService.layer),
+    Layer.provide(Layer.merge(PublicPage.layer, FirecrawlLocal.layer)),
+  ),
   PeerLinkRequests.layer,
   RemoteDelegation.layer,
   ThreadHandoff.layer,

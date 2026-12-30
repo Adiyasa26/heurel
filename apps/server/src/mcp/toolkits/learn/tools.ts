@@ -33,6 +33,7 @@ import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 import * as McpSchema from "effect/ai/McpSchema";
 
+import * as LearnCourseSearchService from "../../../learn/LearnCourseSearchService.ts";
 import * as LearnService from "../../../learn/LearnService.ts";
 import * as LearnSourceReader from "../../../learn/LearnSourceReader.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -82,6 +83,27 @@ const LearnReadSourceTool = Tool.make("learn_read_source", {
   }),
   success: Schema.Struct({ text: Schema.String }),
   dependencies: [...shared.dependencies, LearnSourceReader.LearnSourceReader],
+})
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients)
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
+
+const LearnSearchCourseTool = Tool.make("learn_search_course", {
+  ...shared,
+  description:
+    "Search this chat's course: lessons, the learner's shared notes and their own files. Each result has a link to cite.",
+  parameters: Schema.Struct({
+    workspaceRoot: TrimmedNonEmptyString,
+    query: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+    scopes: Schema.optionalKey(
+      Schema.Array(Schema.Literals(LearnCourseSearchService.LEARN_SEARCH_SCOPES)).check(
+        Schema.isMaxLength(3),
+      ),
+    ),
+    limit: Schema.optionalKey(PositiveInt),
+  }),
+  success: Schema.Struct({ text: Schema.String }),
+  dependencies: [...shared.dependencies, LearnCourseSearchService.LearnCourseSearchService],
 })
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients)
   .annotate(Tool.Readonly, true)
@@ -211,6 +233,7 @@ export const LearnSnapshotToolkit = Toolkit.make(LearnRequestSnapshotTool);
 export const LearnToolkit = Toolkit.make(
   LearnReadNodeTool,
   LearnReadSourceTool,
+  LearnSearchCourseTool,
   LearnReadPageTool,
   LearnProposePatchTool,
   LearnRunCheckTool,

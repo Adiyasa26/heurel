@@ -14942,5 +14942,7 @@
   "f61ea67dc8c582c9": "Lektioner som kan vara inaktuella",
   "d60598d41cb6f7ba": "Något som de här lektionerna bygger på har ändrats. AI:n såg bara deras titlar och rubriker, så den kan ha fel. Dina lektioner förblir som de är.",
   "df19b94b7f8cd3f6": "Det gick inte att läsa in vad som kan vara inaktuellt.",
-  "32d571d6a1f5dd5d": "Det gick inte att söka efter uppdateringar."
+  "32d571d6a1f5dd5d": "Det gick inte att söka efter uppdateringar.",
+  "ae8e1d8cc6143767": "Den platsen finns inte längre i kursen.",
+  "ecb4f0bbc2d27a57": "Det gick inte att öppna den platsen. Försök igen."
 }

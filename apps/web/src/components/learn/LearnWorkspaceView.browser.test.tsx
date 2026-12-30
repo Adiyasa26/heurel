@@ -315,6 +315,7 @@ const tutor = vi.hoisted(() => ({
   canUseTutor: false,
   busy: false,
   activeTutorThreadId: null as ThreadId | null,
+  reply: null as import("react").ReactNode,
   startNewTutorThread: async (): Promise<ThreadId | null> => null,
   selectTutorThread: (_threadId: ThreadId | null): void => {},
   sendToTutor: vi.fn(async (_request: unknown): Promise<ThreadId | null> => null),
@@ -444,6 +445,7 @@ vi.mock(import("./LearnTutorPane"), async () => {
       return (
         <div data-testid="learn-chat-room" data-draft={draftId ?? ""} data-mount={mount}>
           {threadRef.threadId}
+          {tutor.reply}
           <LookActionsProbe />
         </div>
       );
@@ -452,6 +454,7 @@ vi.mock(import("./LearnTutorPane"), async () => {
   };
 });
 
+import ChatMarkdown from "../ChatMarkdown";
 import { LearnLibraryView } from "./LearnLibraryView";
 import { LearnPlanningView } from "./LearnPlanningView";
 import { LearnStudioSidebar } from "./LearnStudioNavigation";
@@ -762,6 +765,7 @@ async function reset(tree = makeTree(), node: LearnNodeDocument = NODE) {
   terminalScopes.operate = false;
   useTerminalUiStateStore.setState({ terminalUiStateByThreadKey: {} });
   tutor.activeTutorThreadId = null;
+  tutor.reply = null;
   tutor.startNewTutorThread = async () => null;
   tutor.selectTutorThread = () => {};
   tutor.sendToTutor.mockClear();
@@ -3108,6 +3112,80 @@ describe("LearnWorkspaceView", () => {
     await userEvent.fill(notebook.getByRole("searchbox"), "loops");
     await userEvent.click(notebook.getByRole("button", { name: /Ask about loops/ }));
     await expect.element(reader.getByRole("button", { name: "Close card" })).toBeVisible();
+  });
+
+  it("opens the place that a tutor's link names, or says that it is gone", async () => {
+    const passage = "Apply scale before beveling.";
+    const material = `# Bevel\n\n${"A long introduction.\n\n".repeat(60)}${passage}\n`;
+    const journal: LearnNoteRecord = {
+      id: "journal-1",
+      courseId: NODE.courseId,
+      createdAt: "2026-12-30T00:00:00.000Z",
+      updatedAt: "2026-12-30T00:00:00.000Z",
+      kind: "journal",
+      entryKind: "mission",
+      body: "Make a game prop",
+      isPrivate: false,
+    };
+    const client = await reset(makeTree(), {
+      ...NODE,
+      zoomContent: { ...NODE.zoomContent, material },
+    });
+    const notebookData = Promise.withResolvers<void>();
+    rpc.canUseNotebook = true;
+    rpc.client = {
+      ...client,
+      listNotes: async () => ({ ok: true, data: [] }),
+      getNotebook: async () => {
+        await notebookData.promise;
+        return {
+          ok: true,
+          data: { courseId: NODE.courseId, courseTitle: "Blender", items: [journal] },
+        };
+      },
+    };
+    tutor.canUseTutor = true;
+    const reply = [
+      `[The rule](heurel-learn://lesson/${NODE.slug}?p=61)`,
+      "[Your goal](heurel-learn://note/journal-1)",
+      "[Old lesson](heurel-learn://lesson/no-such-lesson)",
+    ].join("\n\n");
+    tutor.reply = <ChatMarkdown text={reply} cwd={undefined} />;
+    useLearnStudioStore.getState().setTutorOpen(true);
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} initialView="map" />);
+
+    await userEvent.click(page.getByRole("button", { name: "Pick thread" }));
+    const chat = page.getByTestId("learn-chat-room");
+    const reader = page.getByTestId("learn-lesson-reader");
+    // The answer for the note comes after the learner chose something else.
+    await userEvent.click(chat.getByRole("button", { name: "Your goal" }));
+    await userEvent.click(chat.getByRole("button", { name: "The rule" }));
+    await expect.element(reader.getByText(passage)).toBeInViewport();
+    notebookData.resolve();
+    await notebookData.promise;
+    await expect.element(reader.getByText(passage)).toBeInViewport();
+
+    await userEvent.click(chat.getByRole("button", { name: "Your goal" }));
+    const notebook = page.getByTestId("learn-notebook");
+    await expect.element(notebook.getByText("Make a game prop")).toBeInViewport();
+    await expect.poll(() => document.activeElement?.textContent).toContain("Make a game prop");
+
+    await userEvent.click(chat.getByRole("button", { name: "Old lesson" }));
+    await expect
+      .element(chat.getByRole("status"))
+      .toHaveTextContent("That place isn't in this course anymore.");
+    await expect.element(notebook).toBeVisible();
+
+    // A tutor that covers the lesson makes room for it, first as large as it gets.
+    await userEvent.click(page.getByRole("button", { name: "Maximize panel" }));
+    await userEvent.click(chat.getByRole("button", { name: "The rule" }));
+    await expect.element(reader.getByText(passage)).toBeInViewport();
+    await expect.element(page.getByRole("button", { name: "Maximize panel" })).toBeVisible();
+    await page.viewport(800, 900);
+    await userEvent.click(chat.getByRole("button", { name: "The rule" }));
+    await expect.element(chat).not.toBeInTheDocument();
+    await expect.element(reader.getByText(passage)).toBeInViewport();
   });
 
   it("starts a course from chosen notes, and uses a private one only after a yes", async () => {

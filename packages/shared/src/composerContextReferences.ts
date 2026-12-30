@@ -448,6 +448,9 @@ export const LEARN_PLAYBOOK_LINE = "Setup node: help directly; no rung cap.";
 export const LEARN_UI_LOOKUP_LINE =
   "UI locations, shortcuts and version differences: answer directly at any rung; never record them as mistakes.";
 
+export const LEARN_SEARCH_LINE =
+  "For a question beyond this step, look in learn_search_course: the course, shared notes and the learner's files. Cite what you use with its link, unchanged.";
+
 const LEARN_MATERIAL_LINE =
   "The learner's own files for this course are in learn_read_source. Read them only when the question needs them.";
 
@@ -562,7 +565,7 @@ export function formatComposerContextProviderPayload(record: KnownComposerContex
           indent(record.learnerProfile),
         );
       }
-      lines.push(LEARN_UI_LOOKUP_LINE);
+      lines.push(LEARN_UI_LOOKUP_LINE, LEARN_SEARCH_LINE);
       if (record.hasMaterial) lines.push(LEARN_MATERIAL_LINE);
       return lines.join("\n");
     }

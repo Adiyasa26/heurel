@@ -17,7 +17,7 @@ export const LearnSources = createContext<{
   openFile: (item: LearnMaterial, page?: number) => void;
 } | null>(null);
 
-const SOURCE_LINK_CLASS =
+export const LEARN_LINK_CLASS =
   "cursor-pointer rounded-xs text-start wrap-anywhere text-primary underline decoration-current/40 underline-offset-2 select-none hover:decoration-current focus-visible:outline-2 focus-visible:outline-ring";
 
 export function renderLearnSourceLink(href: string, label: string) {
@@ -67,7 +67,7 @@ function SourceLink({ sourceId, label }: { sourceId: string; label: string }) {
         type="button"
         data-learn-source-label={label}
         data-markdown-copy={label}
-        className={SOURCE_LINK_CLASS}
+        className={LEARN_LINK_CLASS}
         onClick={() => sources.openFile(item, page ? Number(page) : undefined)}
       >
         {name}
@@ -84,7 +84,7 @@ function SourceLink({ sourceId, label }: { sourceId: string; label: string }) {
       <PopoverTrigger
         data-learn-source-label={label}
         data-markdown-copy={label}
-        render={<button type="button" className={SOURCE_LINK_CLASS} />}
+        render={<button type="button" className={LEARN_LINK_CLASS} />}
       >
         {name}
       </PopoverTrigger>

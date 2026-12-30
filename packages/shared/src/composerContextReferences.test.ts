@@ -11,6 +11,7 @@ import {
   formatComposerContextReference,
   LEARN_PLAYBOOK_LINE,
   LEARN_QUICK_HELP_LINE,
+  LEARN_SEARCH_LINE,
   LEARN_UI_LOOKUP_LINE,
   isImageReferencesOnly,
   parseComposerContextHref,
@@ -404,6 +405,7 @@ describe("provider projection", () => {
         "rubric:",
         "  - [ ] B10 holds =SUM(B2:B9)",
         LEARN_UI_LOOKUP_LINE,
+        LEARN_SEARCH_LINE,
         "</context>",
       ].join("\n"),
     );

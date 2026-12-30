@@ -28,7 +28,14 @@ import {
   SearchIcon,
   Trash2Icon,
 } from "lucide-react";
-import { type ReactNode, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { markdownPlainText } from "~/components/chat/timelineMinimapItems";
 import {
@@ -76,6 +83,8 @@ export interface LearnNotebookPlace {
   readonly query: string;
   readonly folded: ReadonlySet<string>;
   readonly scrollTop: number;
+  /** The note to go to, from a tutor's link. */
+  readonly noteId?: string | undefined;
 }
 
 export const LEARN_NOTEBOOK_START: LearnNotebookPlace = {
@@ -165,6 +174,7 @@ export function LearnNotebookView({
       cwd={cwd}
       environmentId={environmentId}
       onShow={onShowNote}
+      onArrive={place.noteId === note.id ? () => onPlaceChange({ noteId: undefined }) : undefined}
       choice={
         chosen === null
           ? null
@@ -774,6 +784,7 @@ function NotebookNote({
   lessonTitle,
   note,
   notebook,
+  onArrive,
   onShow,
 }: {
   readonly note: LearnNoteRecord;
@@ -783,6 +794,8 @@ function NotebookNote({
   /** Of a note that does not stand under its lesson. */
   readonly lessonTitle: string | undefined;
   readonly onShow: LearnNotebookViewProps["onShowNote"];
+  /** Set when a link led to this note. */
+  readonly onArrive: (() => void) | undefined;
   /** Set while the learner chooses notes. */
   readonly choice: {
     readonly isChosen: boolean;
@@ -796,6 +809,16 @@ function NotebookNote({
   const [returnedFrom, setReturnedFrom] = useState<"edit" | "delete" | null>(null);
   if (choice !== null && confirmingDelete) setConfirmingDelete(false);
   const ref = useRef<HTMLElement>(null);
+  const isTarget = onArrive !== undefined;
+  const arrive = useEffectEvent(() => {
+    ref.current?.focus();
+    ref.current?.scrollIntoView({ block: "center" });
+    onArrive?.();
+  });
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- scrolls the page to the note of a tutor's link once that note is on it
+  useEffect(() => {
+    if (isTarget) arrive();
+  }, [isTarget]);
   const stopEditing = () => {
     if (choice === null) setReturnedFrom("edit");
     setEditing(false);
@@ -877,7 +900,7 @@ function NotebookNote({
       ref={ref}
       tabIndex={-1}
       data-learn-notebook-note={note.id}
-      className="flex min-w-0 outline-none flex-col gap-1.5 border-b border-border/50 py-3 last:border-b-0"
+      className="flex min-w-0 outline-none focus:bg-control-hover flex-col gap-1.5 border-b border-border/50 py-3 last:border-b-0"
     >
       {editing && note.kind === "note" ? (
         <LearnNoteForm
