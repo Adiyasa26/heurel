@@ -20,3 +20,9 @@ Turn on **Private to me** to keep a card out of the course folder. Heurel then s
 ## When the lesson changes
 
 If a lesson is rewritten and the text of a card is gone, the card moves under **Text changed**. Choose **Re-attach**, select the new text, and choose **Attach here**.
+
+## Extra lessons from your tutor
+
+When you get stuck, or when you ask for more practice, your tutor can suggest an extra lesson. The suggestion waits above the course map. **Preview** shows the whole lesson before you decide.
+
+Your course changes only when you choose **Add lesson**. You can finish the course without an extra lesson, and **Remove this lesson** at the end of it takes it out again.

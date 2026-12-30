@@ -180,13 +180,15 @@ const callAs = (
       }),
       Layer.mock(LearnService.LearnService)({
         currentResultRevision: () => 0,
-        getTree: () => Effect.sync(() => (calls.push("getTree"), tree)),
+        getTree: () =>
+          Effect.sync(() => (calls.push("getTree"), { ...tree, pendingSuggestions: [] })),
         readNode: () => Effect.sync(() => (calls.push("readNode"), options.nodeOverride ?? node)),
         preflight: () => Effect.sync(() => (calls.push("preflight"), preflightResult)),
         compileCourse: () => Effect.sync(() => (calls.push("compileCourse"), compileReport)),
         proposePatch: (input) =>
           Effect.sync(() => {
             calls.push("proposePatch");
+            expect(input.trigger).toBe("tutor");
             return {
               id: "patch-1",
               courseId: "course",
