@@ -1,4 +1,7 @@
 import { type CourseSourceReviewBridge, useLearnCourseMaterials } from "./useLearnCourseMaterials";
+import { LearnCompareSources } from "./LearnCompareSources";
+import { LearnSourceConflictsDialog } from "./LearnSourceConflictsDialog";
+import { type SourceConflictsBridge, useLearnSourceConflicts } from "./useLearnSourceConflicts";
 import { LearnCourseMaterials } from "./LearnCourseMaterials";
 import {
   scopedProjectKey,
@@ -20,6 +23,7 @@ import type {
   LearnNodeDocument,
   LearnNoteRecord,
   LearnPatchRecord,
+  LearnSourceConflict,
   LearnSimplification,
   LearnTreeSnapshot,
 } from "@heurel/contracts/learn";
@@ -195,6 +199,9 @@ vi.mock(import("../../rpc/learn"), async (original) => {
       canChooseResults: true,
       canReviewPracticeSnapshot: true,
       canSuggestSourceChanges: true,
+      canReadSourceConflicts: true,
+      canCompareSources: true,
+      canResolveSourceConflict: true,
     }),
   };
 });
@@ -872,6 +879,104 @@ describe("course material", () => {
       },
     };
   }
+
+  it("compares two sources and leaves the decision to the learner", async () => {
+    const side = {
+      kind: "material",
+      origin: "page",
+      site: "photos.test",
+      claim: "It says so.",
+    } as const;
+    const conflict = {
+      id: "conflict-1",
+      courseId: tree.courseId,
+      topic: "Shutter speed",
+      summary: "They name another speed.",
+      sideA: { ...side, refId: first.sourceId, label: first.name, quote: "Use 1/60 or faster." },
+      sideB: {
+        ...side,
+        refId: "gone",
+        label: "Old notes",
+        quote: "Use 1/30 or faster.",
+        sourceRemoved: true,
+      },
+      affectedLessonSlugs: [],
+      resolution: "unresolved",
+      createdAt: tree.updatedAt,
+      updatedAt: tree.updatedAt,
+    } as const satisfies LearnSourceConflict;
+    let saved: LearnSourceConflict[] = [];
+    const compare = vi.fn<SourceConflictsBridge["compare"]>(async () => {
+      saved = [conflict];
+      return ok({
+        conflicts: [conflict],
+        added: 1,
+        cutTexts: [{ kind: "material" as const, refId: second.sourceId, label: "File 2" }],
+      });
+    });
+    const resolve = vi.fn<SourceConflictsBridge["resolve"]>(async (_id, resolution) => {
+      saved = [{ ...conflict, resolution }];
+      return ok(saved[0]!);
+    });
+    const openSource = vi.fn();
+    const askTutor = vi.fn();
+    function Compare() {
+      const conflicts = useLearnSourceConflicts(
+        {
+          courseKey: "modeling",
+          modelLabel: "Codex (Luna)",
+          canCompare: true,
+          canResolve: true,
+          hasLessons: true,
+          list: async () => ok({ conflicts: saved }),
+          compare,
+          resolve,
+          openLesson: () => {},
+          askTutor,
+        },
+        "",
+        undefined,
+      );
+      return (
+        <div className="w-80">
+          <LearnCompareSources conflicts={conflicts!} materials={[first, second]} />
+          {conflicts!.isReviewing && (
+            <LearnSourceConflictsDialog
+              conflicts={conflicts!}
+              materials={[first, second]}
+              openSource={openSource}
+            />
+          )}
+        </div>
+      );
+    }
+    await using _screen = await render(<Compare />);
+    await userEvent.click(button("Compare sources"));
+    await expect.element(page.getByText(/Codex \(Luna\)/)).toBeVisible();
+    expect(compare).not.toHaveBeenCalled();
+    await userEvent.click(button("Compare"));
+    expect(compare.mock.calls[0]![0]).toEqual({
+      sourceIds: [first.sourceId, second.sourceId],
+      includeLessons: false,
+    });
+    await expect.element(page.getByText(/only the beginning was compared: Lenses/)).toBeVisible();
+
+    await userEvent.click(button("Review"));
+    await expect.element(page.getByText(conflict.sideA.quote)).toBeVisible();
+    await expect.element(page.getByText(conflict.sideB.quote)).toBeVisible();
+    await expect.element(page.getByText("Source removed")).toBeVisible();
+    await userEvent.click(button("Prefer A"));
+    expect(resolve).toHaveBeenLastCalledWith(conflict.id, "prefer-a");
+    await expect.element(page.getByText("Nothing left to decide.")).toBeVisible();
+
+    await userEvent.click(button("Resolved: 1"));
+    await userEvent.click(button("Decide again"));
+    expect(resolve).toHaveBeenLastCalledWith(conflict.id, "unresolved");
+    await expect.element(button("Keep both")).toBeVisible();
+    await userEvent.click(button("Open source"));
+    expect(openSource).toHaveBeenCalledWith(first);
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  });
 
   it("offers to suggest changes from an added page, and reviews what comes back", async () => {
     const materials: LearnMaterial[] = [first];

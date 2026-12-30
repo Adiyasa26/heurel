@@ -155,6 +155,7 @@ const makeTestLayer = (
     generateLearnWizard: () => unsupported("generateLearnWizard"),
     reviewLearnPracticeSnapshot: reviewImpl,
     proposeLearnSourcePatches: () => unsupported("proposeLearnSourcePatches"),
+    compareLearnSources: () => unsupported("compareLearnSources"),
   });
   const baseLayer = Layer.mergeAll(
     ServerConfig.layerTest(process.cwd(), stateDir),

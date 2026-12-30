@@ -45,6 +45,11 @@ import {
   validateLearnWarmupHtml,
 } from "@heurel/provider-core/server/learnGenerationPrompts";
 import {
+  buildLearnSourceComparisonPrompt,
+  LearnSourceComparisonLenientRawOutput,
+  normalizeLearnSourceComparison,
+} from "@heurel/provider-core/server/learnConflictPrompts";
+import {
   buildLearnSourcePatchesPrompt,
   LearnSourcePatchesLenientRawOutput,
   normalizeLearnSourcePatches,
@@ -505,6 +510,23 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     return yield* validateLearnSimplified(generated);
   });
 
+  const compareLearnSources: ProviderTextGeneration["compareLearnSources"] = Effect.fn(
+    "MuseTextGeneration.compareLearnSources",
+  )(function* (input) {
+    const generated = yield* runMuseJson({
+      operation: "compareLearnSources",
+      prompt: buildLearnSourceComparisonPrompt(input).prompt,
+      outputSchema: LearnSourceComparisonLenientRawOutput,
+      modelSelection: input.modelSelection,
+    }).pipe(
+      timeoutResponse({
+        operation: "compareLearnSources",
+        responseTimeout: input.responseTimeout,
+      }),
+    );
+    return normalizeLearnSourceComparison(generated);
+  });
+
   const proposeLearnSourcePatches: ProviderTextGeneration["proposeLearnSourcePatches"] = Effect.fn(
     "MuseTextGeneration.proposeLearnSourcePatches",
   )(function* (input) {
@@ -536,5 +558,6 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     answerLearnMarginQuestion,
     simplifyLearnPassage,
     proposeLearnSourcePatches,
+    compareLearnSources,
   } satisfies ProviderTextGeneration;
 });

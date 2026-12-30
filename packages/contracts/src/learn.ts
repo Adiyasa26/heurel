@@ -2377,6 +2377,8 @@ const LearnMaterialFileFactFields = {
   textPages: Schema.optional(NonNegativeInt),
   /** The file was too long: only its first part is used. */
   cut: Schema.optional(Schema.Boolean),
+  /** When a file came in. Items from before this was kept have none. */
+  addedAt: Schema.optional(IsoDateTime),
   page: Schema.optional(LearnMaterialPage),
 };
 const LearnMaterialCourseProgress = Schema.Struct({
@@ -3381,6 +3383,98 @@ export const LearnSuggestChangesFromSourceResult = Schema.Struct({
 });
 export type LearnSuggestChangesFromSourceResult = typeof LearnSuggestChangesFromSourceResult.Type;
 
+export const LearnConflictResolution = Schema.Literals([
+  "unresolved",
+  "keep-both",
+  "prefer-a",
+  "prefer-b",
+  "dismissed",
+]);
+export type LearnConflictResolution = typeof LearnConflictResolution.Type;
+
+/** What one source or lesson says. Only `claim` is a model's words; the quote was found in the text. */
+export const LearnConflictSide = Schema.Struct({
+  kind: Schema.Literals(["material", "lesson"]),
+  /** The `sourceId` of a material, or the slug of a lesson. */
+  refId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  /** Finds the lesson again after a rename. */
+  lessonId: Schema.optional(LearnLessonId),
+  /** A lesson's title, or "File 2": the tutor can read this file, so never the learner's file name. */
+  label: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  origin: Schema.Literals(["file", "page", "course", "lesson"]),
+  site: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
+  /** When the page was read or the file came in, if that was kept. */
+  date: Schema.optional(IsoDateTime),
+  quote: TrimmedNonEmptyString.check(Schema.isMaxLength(1_000)),
+  claim: TrimmedNonEmptyString.check(Schema.isMaxLength(500)),
+  /** The source or lesson is gone. Found out on every read, never saved. */
+  sourceRemoved: Schema.optional(Schema.Boolean),
+  /** The text no longer has the quote. Found out on every read, never saved. */
+  textChanged: Schema.optional(Schema.Boolean),
+});
+export type LearnConflictSide = typeof LearnConflictSide.Type;
+
+const LearnConflictId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
+
+/** Two texts of one course that contradict each other. Only the learner chooses a side. */
+export const LearnSourceConflict = Schema.Struct({
+  id: LearnConflictId,
+  courseId: LearnCourseId,
+  topic: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  summary: TrimmedNonEmptyString.check(Schema.isMaxLength(600)),
+  sideA: LearnConflictSide,
+  sideB: LearnConflictSide,
+  affectedLessonSlugs: Schema.Array(LearnSlug).check(Schema.isMaxLength(10)),
+  resolution: LearnConflictResolution,
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+});
+export type LearnSourceConflict = typeof LearnSourceConflict.Type;
+
+export const LearnListSourceConflictsInput = Schema.Struct(LearnWorkspaceFields);
+export type LearnListSourceConflictsInput = typeof LearnListSourceConflictsInput.Type;
+
+export const LearnListSourceConflictsResult = Schema.Struct({
+  conflicts: Schema.Array(LearnSourceConflict),
+});
+export type LearnListSourceConflictsResult = typeof LearnListSourceConflictsResult.Type;
+
+/** One source is always compared with the lessons; more of them only when `includeLessons` is set. */
+export const LearnCompareCourseSourcesInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  sourceIds: Schema.Array(LearnMaterialId).check(Schema.isMinLength(1), Schema.isMaxLength(4)),
+  includeLessons: Schema.optional(Schema.Boolean),
+  modelSelection: Schema.optional(ModelSelection),
+});
+export type LearnCompareCourseSourcesInput = typeof LearnCompareCourseSourcesInput.Type;
+
+export const LearnCompareCourseSourcesResult = Schema.Struct({
+  /** Every conflict of the course, not only new ones. */
+  conflicts: Schema.Array(LearnSourceConflict),
+  /** How many of them this comparison found first. */
+  added: NonNegativeInt,
+  /** The texts of which only the first part was compared. */
+  cutTexts: Schema.Array(
+    Schema.Struct({
+      kind: LearnConflictSide.fields.kind,
+      refId: LearnConflictSide.fields.refId,
+      label: LearnConflictSide.fields.label,
+    }),
+  ),
+  /** Set when lessons were asked for: how many were compared, of all that are open. */
+  lessons: Schema.optional(Schema.Struct({ compared: NonNegativeInt, open: NonNegativeInt })),
+  /** No lesson is open yet that the only source could be compared with. */
+  nothingToCompare: Schema.optional(Schema.Boolean),
+});
+export type LearnCompareCourseSourcesResult = typeof LearnCompareCourseSourcesResult.Type;
+
+export const LearnResolveSourceConflictInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  conflictId: LearnConflictId,
+  resolution: LearnConflictResolution,
+});
+export type LearnResolveSourceConflictInput = typeof LearnResolveSourceConflictInput.Type;
+
 export const LearnRpcErrorCode = Schema.Literals([
   "invalid_request",
   "not_found",
@@ -3468,6 +3562,7 @@ export const LearnRequestProblem = Schema.Literals([
   "course-writing",
   "material-needs-consent",
   "material-missing",
+  "conflict-missing",
 ]);
 export type LearnRequestProblem = typeof LearnRequestProblem.Type;
 

@@ -358,6 +358,7 @@ import * as LearnLibraryService from "./learn/LearnLibraryService.ts";
 import * as LearnMapIds from "./learn/LearnMapIds.ts";
 import * as LearnNoteService from "./learn/LearnNoteService.ts";
 import * as LearnPracticeReviewService from "./learn/LearnPracticeReviewService.ts";
+import * as LearnSourceConflictService from "./learn/LearnSourceConflictService.ts";
 import * as LearnSourceReviewService from "./learn/LearnSourceReviewService.ts";
 import * as LearnProfileService from "./learn/LearnProfileService.ts";
 import * as LearnSimplifyService from "./learn/LearnSimplifyService.ts";
@@ -3529,6 +3530,7 @@ const layerWsRpc = (
         const learnMaterials = yield* LearnMaterialService.LearnMaterialService;
         const learnConnected = yield* LearnConnectedCourses.LearnConnectedCourses;
         const learnSourceReview = yield* LearnSourceReviewService.LearnSourceReviewService;
+        const learnSourceConflicts = yield* LearnSourceConflictService.LearnSourceConflictService;
         const firecrawlLocal = yield* FirecrawlLocal.FirecrawlLocal;
         const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
         const learnProfile = yield* LearnProfileService.LearnProfileService;
@@ -3966,6 +3968,12 @@ const layerWsRpc = (
             learnSimplify.deleteSimplification(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnSuggestChangesFromSource]: (input) =>
             learnSourceReview.suggestChanges(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnListSourceConflicts]: (input) =>
+            learnSourceConflicts.list(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnCompareCourseSources]: (input) =>
+            learnSourceConflicts.compare(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnResolveSourceConflict]: (input) =>
+            learnSourceConflicts.resolve(input).pipe(Effect.mapError(toLearnRpcError)),
           [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: (input) =>
             threadManagement.stopWorkflow(input),
           [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: (input) =>
@@ -5566,6 +5574,7 @@ export const layer = Layer.unwrap(
     const learnMaterials = yield* LearnMaterialService.LearnMaterialService;
     const learnConnected = yield* LearnConnectedCourses.LearnConnectedCourses;
     const learnSourceReview = yield* LearnSourceReviewService.LearnSourceReviewService;
+    const learnSourceConflicts = yield* LearnSourceConflictService.LearnSourceConflictService;
     const firecrawlLocal = yield* FirecrawlLocal.FirecrawlLocal;
     const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
     const learnProfile = yield* LearnProfileService.LearnProfileService;
@@ -5630,6 +5639,10 @@ export const layer = Layer.unwrap(
                   Layer.succeed(LearnChapterWriter.LearnChapterWriter, learnChapterWriter),
                   Layer.succeed(LearnMaterialService.LearnMaterialService, learnMaterials),
                   Layer.succeed(LearnConnectedCourses.LearnConnectedCourses, learnConnected),
+                  Layer.succeed(
+                    LearnSourceConflictService.LearnSourceConflictService,
+                    learnSourceConflicts,
+                  ),
                   Layer.succeed(
                     LearnSourceReviewService.LearnSourceReviewService,
                     learnSourceReview,

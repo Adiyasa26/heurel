@@ -167,6 +167,7 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
       "simplify-nothing-to-rewrite",
       "simplify-overlap",
       "simplification-unknown",
+      "conflict-missing",
       "invalid-image",
       "image-too-large",
       "hands-on-prerequisite-required",
@@ -264,6 +265,8 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
         return "Part of this text has a simpler version already. Remove that one first.";
       case "simplification-unknown":
         return "This simpler version is gone. Reopen the lesson.";
+      case "conflict-missing":
+        return "That disagreement is gone. Reopen the course.";
       case "invalid-image":
         return "That screenshot is not a supported PNG, JPEG, or WebP image.";
       case "image-too-large":
@@ -586,6 +589,7 @@ export class LearnGenerationError extends Schema.TaggedError<LearnGenerationErro
       "answerMarginQuestion",
       "simplifyPassage",
       "proposeSourcePatches",
+      "compareSources",
     ]),
     reason: Schema.Literals([
       "provider_unavailable",
@@ -612,6 +616,20 @@ export class LearnGenerationError extends Schema.TaggedError<LearnGenerationErro
           return isAnswer
             ? "The question could not be answered. Try again."
             : "This part could not be made simpler. Try again.";
+      }
+    }
+    if (this.operation === "compareSources") {
+      switch (this.reason) {
+        case "provider_unavailable":
+          return "No AI provider is available to compare the sources. Enable a provider in Settings.";
+        case "timeout":
+          return "Comparing took too long. Try again.";
+        case "rate_limited":
+          return "The selected model is currently rate-limited. Wait or choose another one.";
+        case "invalid_output":
+        case "vision_unsupported":
+        case "failed":
+          return "Failed to compare the sources. Try again.";
       }
     }
     if (this.operation === "proposeSourcePatches") {
@@ -770,6 +788,7 @@ const requestProblemOf = (error: LearnError): LearnRequestProblem | undefined =>
     case "simplify-overlap":
     case "material-needs-consent":
     case "material-missing":
+    case "conflict-missing":
       return error.reason;
     default:
       return undefined;
