@@ -1,4 +1,11 @@
 import type { LearnShownPart } from "@heurel/client-runtime/learn-selection";
+import {
+  findLearnSimplifyTarget,
+  type LearnShownLesson,
+  toLearnSourceAnchor,
+  toLearnSourceRange,
+} from "@heurel/client-runtime/learn-simplified";
+import type { LearnSimplifiedQuote } from "@heurel/contracts/learn";
 import { useGT } from "gt-react";
 import {
   useEffect,
@@ -22,7 +29,37 @@ import {
 
 import { captureLearnSelection, type LearnMaterialSelection } from "./learnMaterialSelection";
 
-interface PlacedLearnSelection extends LearnMaterialSelection {
+/** A selection with its anchors in the lesson's own text, also where a simpler text is shown. */
+interface LearnLessonSelection extends LearnMaterialSelection {
+  /** The simplified words that were selected. */
+  readonly simplified?: LearnSimplifiedQuote | undefined;
+  /** What "Simpler" would rewrite, or null when it cannot. */
+  readonly simplify: ReturnType<typeof findLearnSimplifyTarget>;
+}
+
+function toLessonSelection(
+  captured: LearnMaterialSelection,
+  lesson: LearnShownLesson,
+  within: LearnShownPart | undefined,
+): LearnLessonSelection {
+  if (captured.noteAnchor === null) return { ...captured, simplify: null };
+  const { anchor, simplified } = toLearnSourceAnchor(lesson, captured.noteAnchor);
+  return {
+    ...captured,
+    // The tutor explains the words on the page. An edit is for the lesson's own text only.
+    ...(simplified === undefined ? {} : { editable: false }),
+    ...(captured.editable && simplified === undefined ? { anchor } : {}),
+    noteAnchor: anchor,
+    simplified,
+    simplify: findLearnSimplifyTarget(
+      lesson,
+      anchor,
+      within === undefined ? undefined : toLearnSourceRange(lesson, within),
+    ),
+  };
+}
+
+interface PlacedLearnSelection extends LearnLessonSelection {
   readonly placement: Pick<
     Parameters<typeof resolveSelectionToolbarPosition>[0],
     "bounds" | "selection" | "anchorLeft"
@@ -39,15 +76,15 @@ export interface LearnSelectionToolbarState {
 /** Follows the text selected in the lesson material that `viewport` shows. */
 export function useLearnSelectionToolbar({
   enabled,
-  material,
+  lesson,
   partOf,
   scopeKey,
   viewport,
 }: {
   readonly viewport: HTMLElement | null;
   readonly enabled: boolean;
-  readonly material: string;
-  /** The part of the material that a source element shows, when that is not all of it. */
+  readonly lesson: LearnShownLesson;
+  /** The part of the shown text that a source element has, when that is not all of it. */
   readonly partOf?: ((source: HTMLElement) => LearnShownPart | undefined) | undefined;
   /** A selection made under one key is gone under the next. */
   readonly scopeKey: string;
@@ -100,9 +137,10 @@ export function useLearnSelectionToolbar({
     toolbar.style.top = `${position.y}px`;
   });
 
-  const capture = useEffectEvent((within: HTMLElement) =>
-    captureLearnSelection(within, view.getSelection(), material, partOf),
-  );
+  const capture = useEffectEvent((within: HTMLElement) => {
+    const captured = captureLearnSelection(within, view.getSelection(), lesson.shown, partOf);
+    return captured && toLessonSelection(captured, lesson, partOf?.(captured.source));
+  });
 
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- subscribes to DOM text selection inside the rendered material viewport
   useEffect(() => {

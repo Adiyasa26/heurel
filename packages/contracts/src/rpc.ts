@@ -638,6 +638,11 @@ import {
   LearnManualNote,
   LearnMarginQaNote,
   LearnNoteRecord,
+  LearnSimplification,
+  LearnListSimplificationsInput,
+  LearnSimplifyPassageInput,
+  LearnSetSimplificationActiveInput,
+  LearnDeleteSimplificationInput,
   LearnRegenerateTitleInput,
   LearnRegenerateTitleResult,
   LearnRenameCourseInput,
@@ -991,6 +996,10 @@ export const WS_METHODS = {
   learnSetNotePrivacy: "learn.setNotePrivacy",
   learnReanchorNote: "learn.reanchorNote",
   learnDeleteNote: "learn.deleteNote",
+  learnListSimplifications: "learn.listSimplifications",
+  learnSimplifyPassage: "learn.simplifyPassage",
+  learnSetSimplificationActive: "learn.setSimplificationActive",
+  learnDeleteSimplification: "learn.deleteSimplification",
 
   sourceControlLookupRepository: "sourceControl.lookupRepository",
   sourceControlCloneRepository: "sourceControl.cloneRepository",
@@ -2393,6 +2402,30 @@ const WsLearnDeleteNoteRpc = Rpc.make(WS_METHODS.learnDeleteNote, {
   error: LearnRpcFailure,
 });
 
+const WsLearnListSimplificationsRpc = Rpc.make(WS_METHODS.learnListSimplifications, {
+  payload: LearnListSimplificationsInput,
+  success: Schema.Array(LearnSimplification),
+  error: LearnRpcFailure,
+});
+
+const WsLearnSimplifyPassageRpc = Rpc.make(WS_METHODS.learnSimplifyPassage, {
+  payload: LearnSimplifyPassageInput,
+  success: LearnSimplification,
+  error: LearnRpcFailure,
+});
+
+const WsLearnSetSimplificationActiveRpc = Rpc.make(WS_METHODS.learnSetSimplificationActive, {
+  payload: LearnSetSimplificationActiveInput,
+  success: LearnSimplification,
+  error: LearnRpcFailure,
+});
+
+const WsLearnDeleteSimplificationRpc = Rpc.make(WS_METHODS.learnDeleteSimplification, {
+  payload: LearnDeleteSimplificationInput,
+  success: Schema.Void,
+  error: LearnRpcFailure,
+});
+
 const IssueTrackerRpcError = Schema.Union([
   IssueTrackerConnectionError,
   EnvironmentAuthorizationError,
@@ -3569,6 +3602,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnSetNotePrivacyRpc,
   WsLearnReanchorNoteRpc,
   WsLearnDeleteNoteRpc,
+  WsLearnListSimplificationsRpc,
+  WsLearnSimplifyPassageRpc,
+  WsLearnSetSimplificationActiveRpc,
+  WsLearnDeleteSimplificationRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,

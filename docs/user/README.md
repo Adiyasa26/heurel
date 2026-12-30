@@ -62,6 +62,7 @@ Heurel is an open-source control plane for coding agents. It gives the coding ag
 - [Use your own files, web pages, and courses](./learn-material.md) — Building a Learn course on your files, web pages, and past courses.
 - [Learn chapters and usage limits](./learn-chapters.md) — Staged chapters, pausing on usage limits, and writing the next chapter automatically.
 - [Ask and take notes beside a lesson](./learn-notes.md) — Quick questions, notes, and private cards next to the lesson text.
+- [Make a hard part of a lesson simpler](./learn-simpler.md) — A simpler version of one sentence or paragraph, and back to the original.
 - [Terminal](./terminal.md) — Integrated host terminals, scrollback limits, custom shells, and fish config.
 
 ### Workspace tools & media

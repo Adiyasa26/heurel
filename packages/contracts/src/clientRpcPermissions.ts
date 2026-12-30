@@ -3,6 +3,7 @@ import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./gi
 import {
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
+  AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -129,6 +130,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.learnSetNotePrivacy]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnReanchorNote]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnDeleteNote]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnListSimplifications]: AuthFilesystemReadScope,
+  [WS_METHODS.learnSimplifyPassage]: AuthOrchestrationOperateScope,
+  [WS_METHODS.learnSetSimplificationActive]: AuthFilesystemWriteScope,
+  [WS_METHODS.learnDeleteSimplification]: AuthFilesystemWriteScope,
   // A check runs the course's command in the workspace, as a terminal does.
   [WS_METHODS.learnRunCheck]: AuthTerminalOperateScope,
   // Preflight probes the toolchain and compiling may dry-run checks, both as a terminal does.

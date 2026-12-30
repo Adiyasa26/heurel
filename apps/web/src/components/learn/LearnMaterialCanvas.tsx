@@ -1,3 +1,4 @@
+import { buildLearnShownLesson } from "@heurel/client-runtime/learn-simplified";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
   LearnNodeDocument,
@@ -42,7 +43,9 @@ import { LearnMarkdown } from "./LearnMarkdown";
 import { LEARN_SOURCE_ATTRIBUTE, setNamedHighlights } from "./learnMaterialSelection";
 import { parseLearnNodeHref } from "./learnPane.logic";
 import { LearnSelectionToolbar, useLearnSelectionToolbar } from "./LearnSelectionToolbar";
+import { LearnSimplerButton, renderLearnSimplifiedReference } from "./LearnSimplified";
 import type { LearnNotes } from "./useLearnNotes";
+import type { LearnSimplifier } from "./useLearnSimplifications";
 
 const DRAFT_HIGHLIGHT_NAME = "heurel-learn-anchor-draft";
 const PENDING_HIGHLIGHT_NAME = "heurel-learn-anchor-pending";
@@ -77,6 +80,8 @@ interface LearnMaterialCanvasProps {
   readonly editorial?: boolean;
   /** The learner's cards on this lesson, or null where a lesson cannot have any. */
   readonly notes?: LearnNotes | null;
+  /** The simpler parts of this lesson, or null where a lesson cannot have any. */
+  readonly simplifier?: LearnSimplifier | null;
   /** Whether the page has room for the cards beside the text. */
   readonly hasMargin?: boolean;
   /** The margin, once there is a card to put in it. */
@@ -101,6 +106,7 @@ export function LearnMaterialCanvas({
   onRewriteSelection,
   editorial = false,
   notes = null,
+  simplifier = null,
   hasMargin = false,
   rail = null,
 }: LearnMaterialCanvasProps) {
@@ -123,6 +129,7 @@ export function LearnMaterialCanvas({
 
   const selectionEnabled = zoomLevel === "material";
   const displayedMarkdown = node.zoomContent[zoomLevel];
+  const lesson = simplifier?.lesson ?? buildLearnShownLesson(node.zoomContent.material, []);
   const quickReference =
     selectionEnabled && (node.hasSheet ?? false) && node.zoomContent.sheet.trim().length > 0
       ? node.zoomContent.sheet
@@ -139,7 +146,7 @@ export function LearnMaterialCanvas({
   const toolbar = useLearnSelectionToolbar({
     viewport,
     enabled: selectionEnabled,
-    material: node.zoomContent.material,
+    lesson,
     scopeKey,
   });
   const { selection } = toolbar;
@@ -416,7 +423,10 @@ export function LearnMaterialCanvas({
         ) : (
           <LearnMarkdown
             glossary={node.glossary}
-            text={displayedMarkdown}
+            text={selectionEnabled ? lesson.marked : displayedMarkdown}
+            renderReference={
+              simplifier === null ? undefined : renderLearnSimplifiedReference(simplifier)
+            }
             cwd={cwd}
             environmentId={environmentId ?? undefined}
             onOpenWorkspaceFile={onOpenWorkspaceFile}
@@ -432,7 +442,7 @@ export function LearnMaterialCanvas({
         <LearnMarginNotes
           root={viewport}
           notes={notes}
-          material={node.zoomContent.material}
+          lesson={lesson}
           rail={rail}
           cwd={cwd}
           environmentId={environmentId}
@@ -485,6 +495,16 @@ export function LearnMaterialCanvas({
                   <MessageSquareTextIcon aria-hidden="true" />
                   {notes.canAsk ? <T>Ask beside the text</T> : <T>Add a note</T>}
                 </Button>
+              ) : null}
+              {simplifier?.canSimplify ? (
+                <LearnSimplerButton
+                  simplifier={simplifier}
+                  target={selection.simplify}
+                  onDone={() => {
+                    view.getSelection()?.removeAllRanges();
+                    dismissToolbar();
+                  }}
+                />
               ) : null}
               {onAskTutor ? (
                 <Button type="button" size="sm" variant="ghost" onClick={askTutor}>

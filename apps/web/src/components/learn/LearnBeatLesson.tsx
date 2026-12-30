@@ -1,14 +1,16 @@
 import { LearnVisualPrimitives } from "./LearnVisualPrimitives";
+import { buildLearnShownLesson } from "@heurel/client-runtime/learn-simplified";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
   LearnGlossaryEntry,
   LearnNodeDocument,
   LearnSelectionAnchor,
 } from "@heurel/contracts/learn";
-import type {
-  LearnBeatLesson as LearnBeatLessonModel,
-  LearnBeatStage,
-  LearnStageSelector,
+import {
+  type LearnBeatLesson as LearnBeatLessonModel,
+  type LearnBeatStage,
+  type LearnStageSelector,
+  parseLearnBeats,
 } from "@heurel/shared/learnBeats";
 import { stripLearnGlossaryRefs } from "@heurel/shared/learnGlossaryRefs";
 import { resolveLearnSelectionAnchor } from "@heurel/shared/learnTree";
@@ -50,7 +52,9 @@ import {
   setLearnSoundsEnabled,
 } from "./learnRewards";
 import { LearnSelectionToolbar, useLearnSelectionToolbar } from "./LearnSelectionToolbar";
+import { LearnSimplerButton, renderLearnSimplifiedReference } from "./LearnSimplified";
 import type { LearnNotes } from "./useLearnNotes";
+import type { LearnSimplifier } from "./useLearnSimplifications";
 
 const BEAT_TRANSITION = "transition-[opacity,transform] duration-200 motion-reduce:transition-none";
 
@@ -61,6 +65,8 @@ export interface LearnBeatLessonProps {
   readonly environmentId: EnvironmentId | null;
   /** The learner's cards on this lesson, or null where a lesson cannot have any. */
   readonly notes?: LearnNotes | null;
+  /** The simpler parts of this lesson, or null where a lesson cannot have any. */
+  readonly simplifier?: LearnSimplifier | null;
 }
 
 /** A `format: beats` lesson: beats step down the left while the latest stage stays pinned right. */
@@ -70,6 +76,7 @@ export function LearnBeatLesson({
   cwd,
   environmentId,
   notes = null,
+  simplifier = null,
 }: LearnBeatLessonProps) {
   const gt = useGT();
   const view = useOwnerWindow();
@@ -84,12 +91,17 @@ export function LearnBeatLesson({
   const lastIndex = beats.length - 1;
   const stage = beats[active]?.stage ?? null;
   const { material } = node.zoomContent;
+  const shownLesson = simplifier?.lesson ?? buildLearnShownLesson(material, []);
+  // Simplified text holds no beat separator, so all three texts have the same beats.
+  const hasParts = shownLesson.parts.length > 0;
+  const shownBeats = hasParts ? parseLearnBeats(shownLesson.shown).beats : beats;
+  const markedBeats = hasParts ? parseLearnBeats(shownLesson.marked).beats : beats;
   const partOf = (source: HTMLElement) =>
-    beats[Number(source.closest<HTMLElement>("[data-beat-index]")?.dataset.beatIndex)];
+    shownBeats[Number(source.closest<HTMLElement>("[data-beat-index]")?.dataset.beatIndex)];
   const toolbar = useLearnSelectionToolbar({
     viewport: root,
-    enabled: notes !== null,
-    material,
+    enabled: notes !== null || simplifier?.canSimplify === true,
+    lesson: shownLesson,
     partOf,
     scopeKey: `${node.courseId}:${node.slug}`,
   });
@@ -282,7 +294,10 @@ export function LearnBeatLesson({
               {beat.markdown === "" ? null : (
                 <div {...{ [LEARN_SOURCE_ATTRIBUTE]: node.slug }}>
                   <LearnMarkdown
-                    text={beat.markdown}
+                    text={markedBeats[beat.index]?.markdown ?? beat.markdown}
+                    renderReference={
+                      simplifier === null ? undefined : renderLearnSimplifiedReference(simplifier)
+                    }
                     glossary={node.glossary}
                     cwd={cwd}
                     environmentId={environmentId ?? undefined}
@@ -332,7 +347,7 @@ export function LearnBeatLesson({
         <LearnMarginNotes
           root={root}
           notes={notes}
-          material={material}
+          lesson={shownLesson}
           partOf={partOf}
           onReveal={revealPassage}
           // The stage already stands beside the beats, so a third column would crowd them.
@@ -349,28 +364,40 @@ export function LearnBeatLesson({
           onClose={() => setNoteDraft(null)}
         />
       ) : null}
-      {notes !== null && toolbar.selection !== null && noteDraft === null ? (
+      {toolbar.selection !== null && noteDraft === null ? (
         <LearnSelectionToolbar toolbar={toolbar}>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={toolbar.selection.noteAnchor === null}
-            onClick={openNote}
-          >
-            {notes.reattachId === null ? (
-              <MessageSquareTextIcon aria-hidden="true" />
-            ) : (
-              <CrosshairIcon aria-hidden="true" />
-            )}
-            {notes.reattachId !== null ? (
-              <T>Attach here</T>
-            ) : notes.canAsk ? (
-              <T>Ask beside the text</T>
-            ) : (
-              <T>Add a note</T>
-            )}
-          </Button>
+          {notes !== null ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={toolbar.selection.noteAnchor === null}
+              onClick={openNote}
+            >
+              {notes.reattachId === null ? (
+                <MessageSquareTextIcon aria-hidden="true" />
+              ) : (
+                <CrosshairIcon aria-hidden="true" />
+              )}
+              {notes.reattachId !== null ? (
+                <T>Attach here</T>
+              ) : notes.canAsk ? (
+                <T>Ask beside the text</T>
+              ) : (
+                <T>Add a note</T>
+              )}
+            </Button>
+          ) : null}
+          {simplifier?.canSimplify && !notes?.reattachId ? (
+            <LearnSimplerButton
+              simplifier={simplifier}
+              target={toolbar.selection.simplify}
+              onDone={() => {
+                view.getSelection()?.removeAllRanges();
+                toolbar.dismiss();
+              }}
+            />
+          ) : null}
         </LearnSelectionToolbar>
       ) : null}
     </section>

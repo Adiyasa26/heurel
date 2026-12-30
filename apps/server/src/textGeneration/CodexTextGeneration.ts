@@ -155,6 +155,7 @@ const CODEX_THREAD_SOURCE = {
   generateLearnWizard: "learn_wizard",
   reviewLearnPracticeSnapshot: "learn_practice_snapshot",
   answerLearnMarginQuestion: "learn_margin_question",
+  simplifyLearnPassage: "learn_simplify",
 } as const satisfies Record<TextGenerationOperations.Operation, string>;
 // Without it `codex exec` tags these threads "user", like a user's own chat. Codex 0.150 added it.
 const codexThreadSourceArgs = (

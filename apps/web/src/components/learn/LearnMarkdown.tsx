@@ -5,7 +5,7 @@ import {
 } from "@heurel/shared/composerContextReferences";
 import { resolveLearnGlossaryTerm } from "@heurel/shared/learnBeats";
 import { mapLearnGlossaryRefs, stripLearnGlossaryRefs } from "@heurel/shared/learnGlossaryRefs";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import ChatMarkdown, { type ChatMarkdownContextReference } from "~/components/ChatMarkdown";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
@@ -22,11 +22,18 @@ const NO_GLOSSARY: ReadonlyArray<LearnGlossaryEntry> = [];
 export function LearnMarkdown({
   text,
   glossary = NO_GLOSSARY,
+  renderReference,
   ...props
 }: Omit<
   ComponentProps<typeof ChatMarkdown>,
   "renderContextReference" | "renderFragmentLink" | "tree"
-> & { readonly glossary?: ReadonlyArray<LearnGlossaryEntry> | undefined }) {
+> & {
+  readonly glossary?: ReadonlyArray<LearnGlossaryEntry> | undefined;
+  /** Draws the page's own links in the text. Undefined for a link that is not one of them. */
+  readonly renderReference?:
+    | ((reference: ChatMarkdownContextReference) => ReactNode | undefined)
+    | undefined;
+}) {
   const entries = new Map<string, LearnGlossaryEntry>();
   const markdown = mapLearnGlossaryRefs(text, (ref) => {
     const entry = resolveLearnGlossaryTerm(glossary, ref.term);
@@ -38,6 +45,8 @@ export function LearnMarkdown({
     return `[${label}](${formatComposerContextHref(GLOSSARY_KIND, id)})`;
   });
   const renderTerm = (reference: ChatMarkdownContextReference) => {
+    const own = renderReference?.(reference);
+    if (own !== undefined) return own;
     const entry = reference.kind === GLOSSARY_KIND ? entries.get(reference.contextId) : undefined;
     return entry === undefined ? (
       <span>{reference.label}</span>
@@ -55,7 +64,8 @@ export function LearnMarkdown({
   );
 }
 
-function LearnTerm({
+/** A word that shows what it means on hover and on focus. */
+export function LearnTerm({
   label,
   entry,
 }: {

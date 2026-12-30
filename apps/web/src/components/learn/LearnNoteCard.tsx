@@ -98,6 +98,7 @@ function OpenQuestion({
         notes.ask({
           noteId: question.noteId,
           anchor: question.anchor,
+          simplified: question.simplified,
           question: text,
           isPrivate: asPrivate,
         });

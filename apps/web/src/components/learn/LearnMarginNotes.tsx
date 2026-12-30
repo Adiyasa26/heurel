@@ -1,7 +1,12 @@
 import { layoutLearnMarginCards } from "@heurel/client-runtime/learn-margin-layout";
 import type { LearnShownPart } from "@heurel/client-runtime/learn-selection";
+import { type LearnShownLesson, toLearnShownAnchor } from "@heurel/client-runtime/learn-simplified";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
-import type { LearnNoteRecord, LearnSelectionAnchor } from "@heurel/contracts/learn";
+import type {
+  LearnNoteRecord,
+  LearnSelectionAnchor,
+  LearnSimplifiedQuote,
+} from "@heurel/contracts/learn";
 import { part, plural, T, useGT } from "gt-react";
 import { CrosshairIcon, MessageSquareTextIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
@@ -33,14 +38,16 @@ export interface LearnNoteDraft {
   readonly source: HTMLElement;
   readonly range: Range;
   readonly anchor: LearnSelectionAnchor;
+  readonly simplified?: LearnSimplifiedQuote | undefined;
 }
 
 export const learnNoteDraftOf = ({
   noteAnchor,
   range,
+  simplified,
   source,
-}: LearnMaterialSelection): LearnNoteDraft | null =>
-  noteAnchor === null ? null : { source, range, anchor: noteAnchor };
+}: LearnMaterialSelection & Pick<LearnNoteDraft, "simplified">): LearnNoteDraft | null =>
+  noteAnchor === null ? null : { source, range, anchor: noteAnchor, simplified };
 
 /** The field that opens beside a selected passage. */
 export function LearnNoteComposer({
@@ -56,7 +63,7 @@ export function LearnNoteComposer({
   readonly onClose: () => void;
 }) {
   const gt = useGT();
-  const { anchor, range, source } = draft;
+  const { anchor, range, simplified, source } = draft;
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- keeps the passage marked with CSS.highlights while focus is in the field
   useEffect(() => setNamedHighlights(DRAFT_HIGHLIGHT_NAME, [range]), [range]);
   return (
@@ -89,14 +96,14 @@ export function LearnNoteComposer({
           onAsk={
             notes.canAsk
               ? (question, isPrivate) => {
-                  notes.ask({ anchor, question, isPrivate });
+                  notes.ask({ anchor, simplified, question, isPrivate });
                   if (!hasMargin) notes.setListOpen(true);
                   onClose();
                 }
               : undefined
           }
           onSave={async (body, isPrivate) => {
-            const outcome = await notes.create({ anchor, body, isPrivate });
+            const outcome = await notes.create({ anchor, simplified, body, isPrivate });
             if (outcome === null) {
               if (!hasMargin) notes.setListOpen(true);
               onClose();
@@ -155,7 +162,7 @@ const contains = (range: Range, x: number, y: number) =>
 export function LearnMarginNotes({
   cwd,
   environmentId,
-  material,
+  lesson,
   notes,
   onReveal,
   partOf,
@@ -164,11 +171,11 @@ export function LearnMarginNotes({
 }: {
   readonly root: HTMLElement | null;
   readonly notes: LearnNotes;
-  readonly material: string;
+  readonly lesson: LearnShownLesson;
   readonly rail: HTMLElement | null;
   readonly cwd: string;
   readonly environmentId: EnvironmentId | null;
-  /** The part of the material that a source element shows, when that is not all of it. */
+  /** The part of the shown text that a source element has, when that is not all of it. */
   readonly partOf?: ((source: HTMLElement) => LearnShownPart | undefined) | undefined;
   /** Shows a part of the lesson that is not on the page yet. */
   readonly onReveal?: ((anchor: LearnSelectionAnchor) => void) | undefined;
@@ -187,9 +194,11 @@ export function LearnMarginNotes({
     .toSorted((left, right) => (left.anchor?.start ?? 0) - (right.anchor?.start ?? 0));
   const orphans = notes.notes.filter((note) => note.orphaned === true);
   const anchors = JSON.stringify(
-    [...inPlace, ...firstQuestions].flatMap(({ anchor, id }) =>
-      anchor === undefined ? [] : [{ id, anchor }],
-    ),
+    [...inPlace, ...firstQuestions].flatMap(({ anchor, id, simplified }) => {
+      const shown =
+        anchor === undefined ? null : toLearnShownAnchor(lesson, { anchor, simplified });
+      return shown === null ? [] : [{ id, anchor: shown }];
+    }),
   );
 
   const find = useEffectEvent(() => {
@@ -203,7 +212,7 @@ export function LearnMarginNotes({
     for (const source of root.querySelectorAll<HTMLElement>(LEARN_SOURCE_SELECTOR)) {
       findLearnAnchorRanges(
         source,
-        material,
+        lesson.shown,
         anchored.map(({ anchor }) => anchor),
         partOf?.(source),
       ).forEach((range, index) => {
@@ -226,7 +235,7 @@ export function LearnMarginNotes({
       observer.disconnect();
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- New text has other passages, also when React keeps every node of it.
-  }, [view, root, material, anchors]);
+  }, [view, root, lesson.shown, anchors]);
 
   const { activeId } = notes;
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- registers CSS Custom Highlight ranges for the passages with cards

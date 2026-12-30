@@ -75,10 +75,12 @@ interface StoredNotes {
 const holdsSecret = (texts: ReadonlyArray<string>) =>
   texts.some((text) => hasLikelySecret(Buffer.from(text, "utf8")));
 
-const textsOf = (note: LearnNoteRecord): ReadonlyArray<string> =>
-  note.kind === "note"
+const textsOf = (note: LearnNoteRecord): ReadonlyArray<string> => [
+  note.simplified?.text ?? "",
+  ...(note.kind === "note"
     ? [note.body]
-    : note.turns.flatMap(({ answer, question }) => [question, answer]);
+    : note.turns.flatMap(({ answer, question }) => [question, answer])),
+];
 
 /**
  * A crash while a note changed places leaves it in both files. The later one is right, and when
@@ -95,7 +97,7 @@ const settle = ({ own, shared }: StoredNotes): StoredNotes => {
 };
 
 /** The passage with the paragraph before and after it. */
-const learnPassageContext = (material: string, { end, start }: LearnTextRange) => {
+export const learnPassageContext = (material: string, { end, start }: LearnTextRange) => {
   const paragraph = material.lastIndexOf("\n\n", start);
   const before = paragraph <= 0 ? -1 : material.lastIndexOf("\n\n", paragraph - 1);
   const own = material.indexOf("\n\n", end);
@@ -352,7 +354,8 @@ const make = Effect.gen(function* () {
     const anchor = thread?.anchor ?? input.anchor;
     const range = yield* requireRange(lesson, anchor);
     const isPrivate = thread?.isPrivate ?? input.isPrivate === true;
-    if (!isPrivate && holdsSecret([input.question])) {
+    const simplified = thread === undefined ? input.simplified : thread.simplified;
+    if (!isPrivate && holdsSecret([input.question, simplified?.text ?? ""])) {
       return yield* new LearnInvalidRequestError({ reason: "note-secret" });
     }
     const learnerProfile = yield* learnProfile.formatForPrompt(LEARN_PROFILE_GENERATION_MAX_CHARS);
@@ -360,6 +363,7 @@ const make = Effect.gen(function* () {
       lessonTitle: lesson.title,
       headingPath: anchor.headingPath,
       passage: lesson.material.slice(range.start, range.end),
+      simplifiedPassage: simplified?.text,
       surrounding: learnPassageContext(lesson.material, range),
       priorTurns: thread?.turns ?? [],
       learnerProfile,
@@ -390,6 +394,7 @@ const make = Effect.gen(function* () {
                 nodeSlug: lesson.slug,
                 ...(lesson.lessonId === undefined ? {} : { lessonId: lesson.lessonId }),
                 anchor,
+                ...(simplified === undefined ? {} : { simplified }),
                 isPrivate,
                 turns: [turn],
                 createdAt,
@@ -430,6 +435,7 @@ const make = Effect.gen(function* () {
           ...(lesson === undefined ? {} : { nodeSlug: lesson.slug }),
           ...(lesson?.lessonId === undefined ? {} : { lessonId: lesson.lessonId }),
           ...(input.anchor === undefined ? {} : { anchor: input.anchor }),
+          ...(input.simplified === undefined ? {} : { simplified: input.simplified }),
           body: input.body,
           isPrivate: input.isPrivate,
           createdAt,
@@ -472,7 +478,8 @@ const make = Effect.gen(function* () {
           lessonId: note.lessonId,
         });
         yield* requireRange(lesson, input.anchor);
-        return { ...note, anchor: input.anchor };
+        const { simplified: _simplified, ...rest } = note;
+        return { ...rest, anchor: input.anchor };
       }),
     );
   });

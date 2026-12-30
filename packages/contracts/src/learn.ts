@@ -3136,6 +3136,7 @@ export const LearnMarginTurn = Schema.Struct({
 });
 export type LearnMarginTurn = typeof LearnMarginTurn.Type;
 
+const LearnSimplificationId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
 const LearnNoteId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
 
 const LearnNoteFields = {
@@ -3150,12 +3151,20 @@ const LearnNoteFields = {
   updatedAt: IsoDateTime,
 };
 
+/** The simplified text the learner was reading. The note's anchor still names the original text. */
+export const LearnSimplifiedQuote = Schema.Struct({
+  simplificationId: LearnSimplificationId,
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(4_000)),
+});
+export type LearnSimplifiedQuote = typeof LearnSimplifiedQuote.Type;
+
 /** Questions about one passage, answered beside it. */
 export const LearnMarginQaNote = Schema.Struct({
   ...LearnNoteFields,
   kind: Schema.Literal("margin-qa"),
   nodeSlug: LearnSlug,
   anchor: LearnSelectionAnchor,
+  simplified: Schema.optional(LearnSimplifiedQuote),
   turns: Schema.Array(LearnMarginTurn).check(
     Schema.isMinLength(1),
     Schema.isMaxLength(LEARN_MARGIN_MAX_TURNS),
@@ -3169,6 +3178,7 @@ export const LearnManualNote = Schema.Struct({
   kind: Schema.Literal("note"),
   nodeSlug: Schema.optional(LearnSlug),
   anchor: Schema.optional(LearnSelectionAnchor),
+  simplified: Schema.optional(LearnSimplifiedQuote),
   body: TrimmedNonEmptyString.check(Schema.isMaxLength(LEARN_NOTE_MAX_CHARS)),
 });
 export type LearnManualNote = typeof LearnManualNote.Type;
@@ -3192,6 +3202,7 @@ export const LearnAskMarginQuestionInput = Schema.Struct({
   /** Asks on in this thread, which keeps its own passage and privacy. */
   noteId: Schema.optional(LearnNoteId),
   anchor: LearnSelectionAnchor,
+  simplified: Schema.optional(LearnSimplifiedQuote),
   question: TrimmedNonEmptyString.check(Schema.isMaxLength(LEARN_MARGIN_QUESTION_MAX_CHARS)),
   /** What the learner saw. A thread that has another privacy by now refuses the question. */
   isPrivate: Schema.optional(Schema.Boolean),
@@ -3204,6 +3215,7 @@ export const LearnCreateNoteInput = Schema.Struct({
   nodeSlug: Schema.optional(LearnSlug),
   lessonId: Schema.optional(LearnLessonId),
   anchor: Schema.optional(LearnSelectionAnchor),
+  simplified: Schema.optional(LearnSimplifiedQuote),
   body: TrimmedNonEmptyString.check(Schema.isMaxLength(LEARN_NOTE_MAX_CHARS)),
   isPrivate: Schema.Boolean,
 });
@@ -3231,6 +3243,62 @@ export type LearnReanchorNoteInput = typeof LearnReanchorNoteInput.Type;
 
 export const LearnDeleteNoteInput = Schema.Struct(LearnNoteRefFields);
 export type LearnDeleteNoteInput = typeof LearnDeleteNoteInput.Type;
+
+export const LearnSimplifyScope = Schema.Literals(["sentence", "paragraph", "section"]);
+export type LearnSimplifyScope = typeof LearnSimplifyScope.Type;
+
+export const LearnHardTerm = Schema.Struct({
+  term: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
+  definition: TrimmedNonEmptyString.check(Schema.isMaxLength(280)),
+});
+export type LearnHardTerm = typeof LearnHardTerm.Type;
+
+/** A simpler version of one part of a lesson, shown in place of it. `course/` keeps the original. */
+export const LearnSimplification = Schema.Struct({
+  id: LearnSimplificationId,
+  courseId: LearnCourseId,
+  lessonId: Schema.optional(LearnLessonId),
+  nodeSlug: LearnSlug,
+  scope: LearnSimplifyScope,
+  anchor: LearnSelectionAnchor,
+  simplifiedMarkdown: LearnMarkdown,
+  hardTerms: Schema.Array(LearnHardTerm).check(Schema.isMaxLength(5)),
+  /** False while the learner reads the original. */
+  active: Schema.Boolean,
+  createdAt: IsoDateTime,
+});
+export type LearnSimplification = typeof LearnSimplification.Type;
+
+export const LearnListSimplificationsInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  nodeSlug: LearnSlug,
+});
+export type LearnListSimplificationsInput = typeof LearnListSimplificationsInput.Type;
+
+export const LearnSimplifyPassageInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  nodeSlug: LearnSlug,
+  scope: LearnSimplifyScope,
+  anchor: LearnSelectionAnchor,
+  /** Asks the model again for a passage that has a simpler version already. */
+  regenerate: Schema.optional(Schema.Boolean),
+  modelSelection: ModelSelection,
+});
+export type LearnSimplifyPassageInput = typeof LearnSimplifyPassageInput.Type;
+
+const LearnSimplificationRefFields = {
+  ...LearnWorkspaceFields,
+  simplificationId: LearnSimplificationId,
+};
+
+export const LearnSetSimplificationActiveInput = Schema.Struct({
+  ...LearnSimplificationRefFields,
+  active: Schema.Boolean,
+});
+export type LearnSetSimplificationActiveInput = typeof LearnSetSimplificationActiveInput.Type;
+
+export const LearnDeleteSimplificationInput = Schema.Struct(LearnSimplificationRefFields);
+export type LearnDeleteSimplificationInput = typeof LearnDeleteSimplificationInput.Type;
 
 export const LearnRpcErrorCode = Schema.Literals([
   "invalid_request",
@@ -3312,6 +3380,9 @@ export const LearnRequestProblem = Schema.Literals([
   "anchor-unresolved",
   "note-full",
   "note-changed",
+  "simplify-scope-too-large",
+  "simplify-nothing-to-rewrite",
+  "simplify-overlap",
 ]);
 export type LearnRequestProblem = typeof LearnRequestProblem.Type;
 

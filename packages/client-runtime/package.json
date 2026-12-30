@@ -121,6 +121,7 @@
     "./environment": "./src/environment/index.ts",
     "./learn-margin-layout": "./src/learnMarginLayout.ts",
     "./learn-selection": "./src/learnSelection.ts",
+    "./learn-simplified": "./src/learnSimplified.ts",
     "./learn-topic-text": "./src/learnTopicText.ts",
     "./web-page-reader": "./src/webPageReader.ts",
     "./markdown-images": "./src/markdownImages.ts",

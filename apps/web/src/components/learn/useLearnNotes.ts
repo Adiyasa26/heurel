@@ -5,6 +5,7 @@ import type {
   LearnNodeDocument,
   LearnNoteRecord,
   LearnSelectionAnchor,
+  LearnSimplifiedQuote,
 } from "@heurel/contracts/learn";
 import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import { useEffect, useRef, useState } from "react";
@@ -20,6 +21,8 @@ export interface LearnOpenQuestion {
   /** The thread it continues; without one the answer starts a new card. */
   readonly noteId?: string | undefined;
   readonly anchor: LearnSelectionAnchor;
+  /** The simplified words it is about, when the lesson showed those. */
+  readonly simplified?: LearnSimplifiedQuote | undefined;
   readonly question: string;
   readonly isPrivate: boolean;
   readonly problem?: LearnNoteProblem | undefined;
@@ -56,6 +59,7 @@ export interface LearnNotes {
   readonly dropQuestion: (id: string) => void;
   readonly create: (input: {
     readonly anchor: LearnSelectionAnchor;
+    readonly simplified?: LearnSimplifiedQuote | undefined;
     readonly body: string;
     readonly isPrivate: boolean;
   }) => Promise<LearnNoteOutcome>;
@@ -197,6 +201,7 @@ export function useLearnNotes({
       const result = await client.askMarginQuestion({
         ...lesson,
         anchor: input.anchor,
+        ...(input.simplified === undefined ? {} : { simplified: input.simplified }),
         question: input.question,
         isPrivate: input.isPrivate,
         modelSelection,
@@ -236,8 +241,12 @@ export function useLearnNotes({
     ask,
     dropQuestion: (id) =>
       setQuestions((current) => current.filter((question) => question.id !== id)),
-    create: async (input) => {
-      const result = await client.createNote({ ...lesson, ...input });
+    create: async ({ simplified, ...input }) => {
+      const result = await client.createNote({
+        ...lesson,
+        ...input,
+        ...(simplified === undefined ? {} : { simplified }),
+      });
       if (result.ok) setActiveId(result.data.id);
       return settle(result);
     },

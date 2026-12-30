@@ -13,6 +13,7 @@ import {
   buildLearnIntakePrompt,
   buildLearnMarginAnswerPrompt,
   buildLearnPracticeSnapshotPrompt,
+  buildLearnSimplifyPrompt,
   isLearnIntakeConversation,
   buildLearnWarmupPrompt,
   buildLearnWizardPrompt,
@@ -22,6 +23,7 @@ import {
   validateLearnIntakeOutput,
   validateLearnMarginAnswer,
   validateLearnPracticeSnapshotOutput,
+  validateLearnSimplified,
   validateLearnWarmupHtml,
 } from "./learnGenerationPrompts.ts";
 import {
@@ -391,6 +393,19 @@ export function fromRunner(
     return yield* validateLearnMarginAnswer(generated);
   });
 
+  const simplifyLearnPassage: ProviderTextGeneration["simplifyLearnPassage"] = Effect.fn(
+    `${name}.simplifyLearnPassage`,
+  )(function* (input) {
+    const generated = yield* run({
+      operation: "simplifyLearnPassage",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      responseTimeout: input.responseTimeout,
+      ...buildLearnSimplifyPrompt(input),
+    });
+    return yield* validateLearnSimplified(generated);
+  });
+
   return {
     generateCommitMessage,
     generatePrContent,
@@ -403,5 +418,6 @@ export function fromRunner(
     generateLearnWizard,
     reviewLearnPracticeSnapshot,
     answerLearnMarginQuestion,
+    simplifyLearnPassage,
   } satisfies ProviderTextGeneration;
 }

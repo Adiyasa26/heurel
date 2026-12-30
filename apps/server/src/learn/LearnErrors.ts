@@ -162,6 +162,10 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
       "note-secret",
       "note-full",
       "note-changed",
+      "simplify-scope-too-large",
+      "simplify-nothing-to-rewrite",
+      "simplify-overlap",
+      "simplification-unknown",
       "invalid-image",
       "image-too-large",
       "hands-on-prerequisite-required",
@@ -249,6 +253,14 @@ export class LearnInvalidRequestError extends Schema.TaggedError<LearnInvalidReq
         return "This thread is full. Continue in the tutor chat.";
       case "note-changed":
         return "Someone changed who can read this card. Look at the card, then try again.";
+      case "simplify-scope-too-large":
+        return "That is too much text. Select a sentence, a paragraph, or a section.";
+      case "simplify-nothing-to-rewrite":
+        return "This part has no sentences to make simpler.";
+      case "simplify-overlap":
+        return "Part of this text has a simpler version already. Remove that one first.";
+      case "simplification-unknown":
+        return "This simpler version is gone. Reopen the lesson.";
       case "invalid-image":
         return "That screenshot is not a supported PNG, JPEG, or WebP image.";
       case "image-too-large":
@@ -569,6 +581,7 @@ export class LearnGenerationError extends Schema.TaggedError<LearnGenerationErro
       "regenerateTitle",
       "reviewPracticeSnapshot",
       "answerMarginQuestion",
+      "simplifyPassage",
     ]),
     reason: Schema.Literals([
       "provider_unavailable",
@@ -582,16 +595,19 @@ export class LearnGenerationError extends Schema.TaggedError<LearnGenerationErro
   },
 ) {
   override get message(): string {
-    if (this.operation === "answerMarginQuestion") {
+    if (this.operation === "answerMarginQuestion" || this.operation === "simplifyPassage") {
+      const isAnswer = this.operation === "answerMarginQuestion";
       switch (this.reason) {
         case "rate_limited":
           return "The selected model is currently rate-limited. Wait or choose another one.";
         case "provider_unavailable":
           return "The selected model is not available right now. Check Settings → Providers and try again.";
         case "timeout":
-          return "Answering took too long. Try again.";
+          return `${isAnswer ? "Answering" : "Making this simpler"} took too long. Try again.`;
         default:
-          return "The question could not be answered. Try again.";
+          return isAnswer
+            ? "The question could not be answered. Try again."
+            : "This part could not be made simpler. Try again.";
       }
     }
     switch (this.reason) {
@@ -726,6 +742,9 @@ const requestProblemOf = (error: LearnError): LearnRequestProblem | undefined =>
     case "anchor-unresolved":
     case "note-full":
     case "note-changed":
+    case "simplify-scope-too-large":
+    case "simplify-nothing-to-rewrite":
+    case "simplify-overlap":
       return error.reason;
     default:
       return undefined;
