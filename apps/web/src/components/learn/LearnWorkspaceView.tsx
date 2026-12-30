@@ -49,6 +49,7 @@ import type {
   LearnMistakeEntry,
   LearnNodeDocument,
   LearnPatchOp,
+  LearnPatchRecord,
   LearnRecordLessonCheckInput,
   LearnSelectionAnchor,
   LearnSubmitPretestResult,
@@ -190,6 +191,7 @@ import { matchLearnShortcut, useLearnShortcutOverrides } from "./learnShortcuts"
 import { LearnEnrichCourse, useLearnEnrichRun } from "./LearnEnrichCourse";
 import { LearnFailureHelp, learnFailureOffer } from "./LearnFailureHelp";
 import { LearnFinalProjectBanner } from "./LearnFinalProjectBanner";
+import { LearnSuggestionsBanner } from "./LearnSuggestionsBanner";
 import { LearnSkillTreeCanvas } from "./LearnSkillTreeCanvas";
 import {
   diffLearnUnlocks,
@@ -755,10 +757,15 @@ export function LearnWorkspaceView({
   const cacheNodeDoc = (doc: LearnNodeDocument) =>
     setNodeDocs((prev) => ({ ...prev, [nodeDocumentKey(doc.courseId, doc.slug)]: doc }));
   const activeSlugRef = useRef(activeSlug);
-  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- tree refreshes land after awaits, so cache pruning must keep the slug on screen now, not the one their closure captured
+  const shownView = view ?? (lessonOpen ? "lesson" : "map");
+  const shownViewRef = useRef(shownView);
+  const requestedRef = useRef({ nodeSlug, preferredSlug });
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- answers land after awaits, so they must see the lesson on screen now, not the one their closure captured
   useEffect(() => {
     activeSlugRef.current = activeSlug;
-  }, [activeSlug]);
+    shownViewRef.current = shownView;
+    requestedRef.current = { nodeSlug, preferredSlug };
+  }, [activeSlug, shownView, nodeSlug, preferredSlug]);
 
   const publish = (next: {
     readonly tree: LearnTreeSnapshot | null;
@@ -794,11 +801,19 @@ export function LearnWorkspaceView({
     }
     setTree(next);
     setCourseMissing(false);
-    const resolvedSlug = pickInitialLearnNodeSlug(next, preferredSlug ?? next.activeNodeSlug);
+    const requested = requestedRef.current;
+    const resolvedSlug = pickInitialLearnNodeSlug(
+      next,
+      requested.preferredSlug ?? next.activeNodeSlug,
+    );
     publish({ tree: next, loadingTree: false, courseMissing: false, activeSlug: resolvedSlug });
     // A `node` param from another course or a deleted node would otherwise stick in the URL.
-    if (nodeSlug !== undefined && resolvedSlug !== null && nodeSlug !== resolvedSlug) {
-      onNodeChange(resolvedSlug);
+    if (
+      requested.nodeSlug !== undefined &&
+      resolvedSlug !== null &&
+      requested.nodeSlug !== resolvedSlug
+    ) {
+      onNodeChange(resolvedSlug, shownViewRef.current);
     }
   };
 
@@ -1334,7 +1349,7 @@ export function LearnWorkspaceView({
     action: "accept" | "discard" | "revert" | "reanchor",
     anchor?: LearnSelectionAnchor,
   ) => {
-    if (!workspaceRoot || !nodeDoc) return false;
+    if (!workspaceRoot || !nodeDoc || busyPatchId !== null) return false;
     setBusyPatchId(patchId);
     const result = await client.resolvePatch({
       workspaceRoot,
@@ -1343,14 +1358,59 @@ export function LearnWorkspaceView({
       action,
       ...(anchor ? { anchor } : {}),
     });
-    setBusyPatchId(null);
     if (!result.ok) {
+      setBusyPatchId(null);
       setError(result.message);
       return false;
     }
     cacheNodeDoc(result.data);
-    await refreshTree(result.data.courseId);
+    if (action !== "revert" || patchId !== nodeDoc.splitPatchId) {
+      setBusyPatchId(null);
+      await refreshTree(result.data.courseId);
+      return true;
+    }
+    // The lesson on the screen is gone, and the answer holds the one it belonged to. A tree without
+    // the open lesson picks another one, so whether it is still open is read before that.
+    const next = await client.getTree({ workspaceRoot, courseId: result.data.courseId });
+    setBusyPatchId(null);
+    if (!isCurrentCourse()) return true;
+    const isShown = shownViewRef.current === "lesson" && activeSlugRef.current === nodeDoc.slug;
+    if (next.ok) applyTree(next.data);
+    if (isShown) openLesson(result.data.slug);
     return true;
+  };
+
+  const resolveSuggestion = async (
+    { id: patchId, op }: LearnPatchRecord,
+    action: "accept" | "discard",
+  ) => {
+    if (!workspaceRoot || !tree) return;
+    const shown = activeSlugRef.current;
+    setBusyPatchId(patchId);
+    const result = await client.resolvePatch({
+      workspaceRoot,
+      courseId: tree.courseId,
+      patchId,
+      action,
+    });
+    if (isCurrentCourse()) {
+      setError(result.ok ? null : result.message);
+      if (result.ok) cacheNodeDoc(result.data);
+      // After a failure too: one that can no longer be decided would hide the suggestions after it.
+      await refreshTree(tree.courseId);
+    }
+    setBusyPatchId(null);
+    // The path leaves side lessons out, so an added one opens instead of seeming to do nothing.
+    if (
+      result.ok &&
+      action === "accept" &&
+      op.op === "split" &&
+      isCurrentCourse() &&
+      activeSlugRef.current === shown &&
+      shownViewRef.current === "map"
+    ) {
+      openLesson(op.childSlug);
+    }
   };
 
   const openThreadChat = () => {
@@ -2812,6 +2872,15 @@ export function LearnWorkspaceView({
               onStart={(slug) => void startFinalProject(slug)}
               onCancel={() => void changeFinalProject(client.cancelCapstoneChallenge)}
               onOpenLesson={openLesson}
+            />
+          ) : null}
+          {!lessonShown && !notebookShown && tree?.pendingSuggestions && !tree.resultsIssue ? (
+            <LearnSuggestionsBanner
+              tree={tree}
+              suggestions={tree.pendingSuggestions}
+              canResolve={permissions.canResolvePatch}
+              busyPatchId={busyPatchId}
+              onResolve={(patch, action) => void resolveSuggestion(patch, action)}
             />
           ) : null}
           {!lessonShown && !notebookShown && showPretestBanner ? (

@@ -105,7 +105,11 @@ export const layer = McpToolAccess.toLayer(LearnToolkit, {
     Effect.gen(function* () {
       const learn = yield* LearnService.LearnService;
       const target = { workspaceRoot, ...(courseId === undefined ? {} : { courseId }) };
-      if (nodeSlug === undefined) return { tree: yield* learn.getTree(target) };
+      if (nodeSlug === undefined) {
+        // Whole lesson texts, which the agent can read per node instead.
+        const { pendingSuggestions: _suggestions, ...tree } = yield* learn.getTree(target);
+        return { tree };
+      }
       return { node: projectNodeForMcp(yield* learn.readNode({ ...target, nodeSlug })) };
     }).pipe(Effect.mapError(toMcpFailure)),
   ),
@@ -144,7 +148,9 @@ export const layer = McpToolAccess.toLayer(LearnToolkit, {
     Effect.gen(function* () {
       yield* refusePlanMode;
       const learn = yield* LearnService.LearnService;
-      return yield* learn.proposePatch(input).pipe(Effect.mapError(toMcpFailure));
+      return yield* learn
+        .proposePatch({ ...input, trigger: input.trigger ?? "tutor" })
+        .pipe(Effect.mapError(toMcpFailure));
     }),
   ),
   // An uploaded file is only parsed, never executed, so grading it needs write access alone. The

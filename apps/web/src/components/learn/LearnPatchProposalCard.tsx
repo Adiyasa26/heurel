@@ -185,6 +185,11 @@ export function PatchBodyPreview({
         >
           {op.childMaterial}
         </div>
+        {op.checkSpec ? (
+          <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-2xs text-foreground/85">
+            {op.checkSpec.command}
+          </code>
+        ) : null}
       </div>
     );
   }
@@ -234,7 +239,15 @@ export function LearnPatchProposalCard({
   const hasAccepted = node.activePatches.length > 0;
   const hasOrphaned = node.orphanedPatches.length > 0;
 
-  if (!hasPending && !hasJournalProposals && !hasAccepted && !hasOrphaned) {
+  const { splitPatchId } = node;
+
+  if (
+    !hasPending &&
+    !hasJournalProposals &&
+    !hasAccepted &&
+    !hasOrphaned &&
+    splitPatchId === undefined
+  ) {
     return null;
   }
 
@@ -245,6 +258,25 @@ export function LearnPatchProposalCard({
       aria-label={gt`Overlay patches and proposals`}
       className="flex flex-col gap-3 border-t border-border/70 pt-4"
     >
+      {splitPatchId !== undefined ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <p>
+            <T>This is an extra lesson that you added. The course does not need it.</T>
+          </p>
+          {canResolvePatch ? (
+            <Button
+              disabled={busyPatchId !== null}
+              size="xs"
+              variant="outline"
+              onClick={() => onResolvePatch(splitPatchId, "revert")}
+            >
+              <Undo2Icon />
+              <T>Remove this lesson</T>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
       {hasPending ? (
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
@@ -255,7 +287,7 @@ export function LearnPatchProposalCard({
             </h2>
           </div>
           {node.pendingProposals.map((patch) => {
-            const isBusy = busyPatchId === patch.id;
+            const isBusy = busyPatchId !== null;
             const acceptButton = (
               <Button
                 disabled={!canResolvePatch || isBusy}
@@ -312,6 +344,9 @@ export function LearnPatchProposalCard({
                     “{patch.anchor.text.slice(0, 180)}
                     {patch.anchor.text.length > 180 ? "…" : ""}”
                   </blockquote>
+                ) : null}
+                {patch.reason ? (
+                  <p className="mt-2 text-xs text-muted-foreground">{patch.reason}</p>
                 ) : null}
                 <PatchBodyPreview patch={patch} />
               </article>
@@ -416,7 +451,7 @@ export function LearnPatchProposalCard({
               <CollapsiblePanel>
                 <div className="mt-2 flex flex-col gap-2">
                   {node.orphanedPatches.map((patch) => {
-                    const isBusy = busyPatchId === patch.id;
+                    const isBusy = busyPatchId !== null;
                     const isReanchoring = reanchoringPatchId === patch.id;
                     return (
                       <div
@@ -496,7 +531,7 @@ export function LearnPatchProposalCard({
             <CollapsiblePanel>
               <div className="flex flex-col gap-2 border-t border-border/70 p-2.5">
                 {node.activePatches.map((patch) => {
-                  const isBusy = busyPatchId === patch.id;
+                  const isBusy = busyPatchId !== null;
                   return (
                     <div
                       key={patch.id}

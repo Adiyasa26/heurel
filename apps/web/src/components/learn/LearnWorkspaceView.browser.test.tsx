@@ -700,7 +700,7 @@ function Workspace({
           nodeSlug={nodeSlug}
           {...(view ? { view, onViewChange: setView } : {})}
           onNodeChange={(slug, next) => {
-            if (view && next) setView(next);
+            if (view) setView(next ?? view);
             onNodeChange?.(slug);
             if (followSelection) {
               if (asyncSelection) {
@@ -6943,6 +6943,106 @@ describe("LearnWorkspaceView Hands-On session", () => {
       await expect.element(page.getByTestId("learn-pretest-banner")).not.toBeInTheDocument();
       await userEvent.click(page.getByTestId("learn-details-project-toggle"));
       await expect.element(page.getByTestId("learn-details-open-pretest")).not.toBeInTheDocument();
+    }
+  });
+
+  it("adds the lesson a tutor suggested, and goes back to its parent when it is removed", async () => {
+    await using _viewport = await widenViewport();
+    const base = { ...makeRouteTree(), courseId: "suggestions" };
+    const patch = {
+      id: "patch-extra",
+      courseId: "suggestions",
+      nodeSlug: "bevel",
+      op: {
+        op: "split" as const,
+        childSlug: "chamfer",
+        childTitle: "Chamfer basics",
+        childMaterial: "Start with one edge.",
+      },
+      status: "pending" as const,
+      summary: "Extra practice",
+      reason: "The bevel check failed three times.",
+      trigger: "struggle" as const,
+      createdAt: "2026-12-30T00:00:00.000Z",
+      updatedAt: "2026-12-30T00:00:00.000Z",
+    };
+    const parent = { ...NODE, courseId: "suggestions" };
+    const child: LearnNodeDocument = {
+      ...parent,
+      slug: "chamfer",
+      title: "Chamfer basics",
+      parentSlug: "bevel",
+      splitPatchId: patch.id,
+    };
+    const withChild: LearnTreeSnapshot = {
+      ...base,
+      nodes: [
+        ...base.nodes,
+        {
+          ...base.nodes[3]!,
+          slug: "chamfer",
+          title: "Chamfer basics",
+          parentSlug: "bevel",
+          isOverlaySplit: true,
+        },
+      ],
+    };
+    for (const leavesFirst of [false, true]) {
+      let shown: LearnTreeSnapshot = { ...base, pendingSuggestions: [patch] };
+      let answered = Promise.resolve();
+      const client = {
+        ...createClient(shown, parent),
+        getTree: vi.fn(async () => ({ ok: true as const, data: shown })),
+        readNode: vi.fn(async ({ nodeSlug }: { readonly nodeSlug: string }) => ({
+          ok: true as const,
+          data: nodeSlug === "chamfer" ? child : parent,
+        })),
+        resolvePatch: vi.fn(async ({ action }: { readonly action: string }) => {
+          await answered;
+          shown = action === "accept" ? withChild : base;
+          return { ok: true as const, data: parent };
+        }),
+      };
+      rpc.client = client;
+      await using _screen = await render(
+        <Workspace workspaceRoot="/workspace/suggestions" initialView="map" followSelection />,
+        { router: "/learn" },
+      );
+      const banner = page.getByTestId("learn-suggestions-banner");
+      await expect
+        .element(banner)
+        .toMatchTextContent(/Your tutor suggests an extra lesson: Chamfer basics/);
+      await expect.element(banner).toMatchTextContent(/The bevel check failed three times\./);
+      await userEvent.click(page.getByRole("button", { name: "Preview" }));
+      await expect.element(page.getByText("Start with one edge.")).toBeVisible();
+      await userEvent.click(
+        page.getByRole("dialog").getByRole("button", { name: "Add lesson", exact: true }),
+      );
+      await expect.element(banner).not.toBeInTheDocument();
+      expect(client.resolvePatch).toHaveBeenLastCalledWith(
+        expect.objectContaining({ patchId: patch.id, action: "accept" }),
+      );
+
+      const remove = page.getByRole("button", { name: "Remove this lesson" });
+      await expect.element(remove).toBeVisible();
+      const { promise, resolve: answer } = Promise.withResolvers<void>();
+      answered = promise;
+      await userEvent.click(remove);
+      if (leavesFirst) await userEvent.click(page.getByTestId("learn-back-to-map"));
+      const reads = client.getTree.mock.calls.length;
+      answer();
+      await expect.poll(() => client.getTree.mock.calls.length).toBeGreaterThan(reads);
+      await expect.element(remove).not.toBeInTheDocument();
+      const parentLesson = page.getByRole("heading", {
+        name: "Bevel & Weighted Normals",
+        level: 1,
+      });
+      if (leavesFirst) {
+        await expect.element(page.getByTestId("learn-skill-tree-viewport")).toBeVisible();
+        await expect.element(parentLesson).not.toBeInTheDocument();
+      } else {
+        await expect.element(parentLesson).toBeVisible();
+      }
     }
   });
 

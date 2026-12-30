@@ -555,6 +555,12 @@ export const LearnMaterialId = TrimmedNonEmptyString.check(
 );
 export type LearnMaterialId = typeof LearnMaterialId.Type;
 
+const LearnSuggestionFields = {
+  /** Why the tutor suggests this, in words for the learner. */
+  reason: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
+  trigger: Schema.optional(Schema.Literals(["struggle", "learner-request", "tutor"])),
+};
+
 export const LearnPatchRecord = Schema.Struct({
   id: TrimmedNonEmptyString,
   courseId: LearnCourseId,
@@ -563,6 +569,7 @@ export const LearnPatchRecord = Schema.Struct({
   anchor: Schema.optional(LearnSelectionAnchor),
   status: LearnPatchStatus,
   summary: Schema.String.check(Schema.isMaxLength(500)),
+  ...LearnSuggestionFields,
   /** The learner's file or page that this was proposed from. Only the server sets it. */
   sourceId: Schema.optional(LearnMaterialId),
   createdAt: IsoDateTime,
@@ -1197,6 +1204,8 @@ export const LearnNodeDocument = Schema.Struct({
   activePatches: Schema.Array(LearnPatchRecord),
   pendingProposals: Schema.Array(LearnPatchRecord),
   orphanedPatches: Schema.Array(LearnPatchRecord),
+  /** The accepted patch that added this whole lesson; reverting it removes the lesson. */
+  splitPatchId: Schema.optional(TrimmedNonEmptyString),
   checkSpec: Schema.optional(LearnCheckSpec),
   /** Checked by grading a saved Office file; a node with a `checkSpec` runs that instead. */
   fileCheck: Schema.optional(LearnFileCheckSpec),
@@ -1416,6 +1425,8 @@ export const LearnTreeSnapshot = Schema.Struct({
   journal: Schema.optional(Schema.Array(LearnJournalEntry)),
   /** Tutor-proposed journal entries awaiting learner Accept or Discard. */
   pendingJournalProposals: Schema.optional(Schema.Array(LearnJournalProposal)),
+  /** Extra lessons and practice that the tutor proposed and the learner has not decided on. */
+  pendingSuggestions: Schema.optional(Schema.Array(LearnPatchRecord)),
   /** The weakest tier any graded node relies on; see {@link LearnVerificationTier}. */
   verificationTier: Schema.optional(LearnVerificationTier),
   compileReport: Schema.optional(LearnCourseCompileReport),
@@ -1492,6 +1503,7 @@ export const LearnProposePatchInput = Schema.Struct({
   op: LearnPatchOp,
   anchor: Schema.optional(LearnSelectionAnchor),
   summary: Schema.String.check(Schema.isMaxLength(500)),
+  ...LearnSuggestionFields,
 });
 export type LearnProposePatchInput = typeof LearnProposePatchInput.Type;
 

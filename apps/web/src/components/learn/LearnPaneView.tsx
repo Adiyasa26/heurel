@@ -730,6 +730,18 @@ export function LearnPaneView({
       return;
     }
     showUpdatedLesson(result.data);
+    // Taking out the lesson on the screen answers with the lesson it belonged to.
+    if (
+      action === "revert" &&
+      patchId === nodeDoc.splitPatchId &&
+      treeViewRef.current.activeSlug === nodeDoc.slug &&
+      treeViewRef.current.tree?.courseId === nodeDoc.courseId
+    ) {
+      setNodeDoc(result.data);
+      setLoadingNode(false);
+      setNodeError(null);
+      selectNode(result.data.slug);
+    }
     await refreshTreeOnly(workspaceRoot, nodeDoc.courseId);
   };
 
@@ -738,6 +750,7 @@ export function LearnPaneView({
     anchor: LearnSelectionAnchor,
   ): Promise<boolean> => {
     if (!workspaceRoot || !nodeDoc || !permissions.canResolvePatch) return false;
+    if (busyPatchId !== null) return false;
     setBusyPatchId(patchId);
     setActionError(null);
     const result = await client.resolvePatch({

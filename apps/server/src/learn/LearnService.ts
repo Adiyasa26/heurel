@@ -1663,6 +1663,15 @@ const toDocument = (
   const disputes = (state.progress.disputes ?? []).filter(
     (dispute) => dispute.nodeSlug === node.slug,
   );
+  const splitPatch = node.isOverlaySplit
+    ? state.patches.find(
+        ({ nodeSlug, op, status }) =>
+          status === "accepted" &&
+          op.op === "split" &&
+          op.childSlug === node.slug &&
+          state.currentSlug(nodeSlug) === node.parentSlug,
+      )
+    : undefined;
   return {
     courseId: state.courseId,
     slug: node.slug,
@@ -1685,6 +1694,7 @@ const toDocument = (
     orphanedPatches: node.patches.filter(
       (patch) => patch.status === "orphaned" || orphaned.has(patch.id),
     ),
+    ...(splitPatch === undefined ? {} : { splitPatchId: splitPatch.id }),
     ...(node.checkSpec === undefined ? {} : { checkSpec: node.checkSpec }),
     ...(node.fileCheck === undefined ? {} : { fileCheck: node.fileCheck }),
     ...(node.visualCheck === undefined ? {} : { visualCheck: node.visualCheck }),
@@ -2586,6 +2596,16 @@ const make = Effect.gen(function* () {
     const pendingJournalProposals = state.journalProposals.filter(
       (proposal) => proposal.status === "pending",
     );
+    // Only a tutor's proposal has a trigger. An added check can lock the lessons after it again, so
+    // that is decided in the lesson.
+    const pendingSuggestions = state.patches
+      .filter(({ op, status, trigger }) => {
+        if (status !== "pending" || trigger === undefined) return false;
+        if (op.op === "attach") return op.checkSpec === undefined;
+        return op.op === "split" && !state.bySlug.has(op.childSlug);
+      })
+      .map(withCurrentSlug)
+      .filter(({ nodeSlug }) => state.bySlug.has(nodeSlug));
     const journal = yield* withoutPrivate(state);
     const { relationships } = resolveLearnRelationships(
       new Set(state.course.nodes.map((node) => node.slug)),
@@ -2685,6 +2705,7 @@ const make = Effect.gen(function* () {
       ...(pendingJournalProposals.length === 0
         ? {}
         : { pendingJournalProposals: pendingJournalProposals.map(withCurrentSlug) }),
+      ...(pendingSuggestions.length === 0 ? {} : { pendingSuggestions }),
       verificationTier: state.compileReport.verificationTier,
       routes: routesSnapshot(state.results.routes, state.bySlug),
       ...(relationships.length === 0 ? {} : { relationships }),
@@ -2875,6 +2896,8 @@ const make = Effect.gen(function* () {
       ...(input.anchor === undefined ? {} : { anchor: input.anchor }),
       status: "pending",
       summary: input.summary,
+      ...(input.reason === undefined ? {} : { reason: input.reason }),
+      ...(input.trigger === undefined ? {} : { trigger: input.trigger }),
       createdAt,
       updatedAt: createdAt,
     };

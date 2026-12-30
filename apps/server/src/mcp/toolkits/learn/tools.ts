@@ -107,7 +107,7 @@ const LearnReadPageTool = Tool.make("learn_read_page", {
 const LearnProposePatchTool = Tool.make("learn_propose_patch", {
   ...shared,
   description:
-    "Propose an anchored node patch (answer, rewrite, insert, split, attach) in .heurel-learn; never edits course/.",
+    "Propose an anchored node patch (answer, rewrite, insert, split, attach) in .heurel-learn; never edits course/. The learner is asked to accept it. To suggest an extra lesson, also one with its own check (split), or an extra example (attach), give a one-sentence reason in the learner's language and the trigger.",
   parameters: LearnProposePatchInput,
   success: LearnPatchRecord,
 }).annotate(Tool.Destructive, false);
