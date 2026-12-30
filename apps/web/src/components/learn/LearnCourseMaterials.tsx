@@ -61,6 +61,7 @@ import {
   COMPARED_SOURCE_LIMIT,
   LearnCompareSources,
 } from "./LearnCompareSources";
+import { LearnUpdateCheck } from "./LearnFreshness";
 import { LearnFileDialog } from "./LearnFileView";
 import { LearnMaterialMenu } from "./LearnMaterialMenu";
 import { learnMaterialProblem } from "./learnMaterialProblem";
@@ -859,6 +860,12 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
         )}
         {sourceConflicts && !state.failed && (
           <LearnCompareSources conflicts={sourceConflicts} materials={items} />
+        )}
+        {state.freshness && !state.failed && (
+          <LearnUpdateCheck
+            freshness={state.freshness}
+            hasPages={items.some((item) => item.page && canCompareMaterial(item))}
+          />
         )}
         {state.failed ? (
           <div className="flex flex-wrap items-center justify-between gap-1">

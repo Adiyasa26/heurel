@@ -1,4 +1,5 @@
 import type { ProjectId, ThreadId } from "@heurel/contracts/baseSchemas";
+import type { LearnDraft } from "@heurel/contracts/learn";
 import type {
   OrchestrationV2Run,
   OrchestrationV2RunStatus,
@@ -137,4 +138,23 @@ export const isLearnCourseWriting = Effect.fn("learnCourseRuns.isLearnCourseWrit
     threadIds.push(...projectThreadIds);
   }
   return yield* hasLiveRunOnThreads(threadIds, options);
+});
+
+/**
+ * Whether the course is being written, or will be. A failed read counts as writing. A paused
+ * chapter does too: its writer goes on later.
+ */
+export const isLearnCourseBusy = Effect.fn("learnCourseRuns.isLearnCourseBusy")(function* (
+  entry: LearnRegistryEntry,
+  drafts: ReadonlyArray<LearnDraft>,
+) {
+  if (entry.writing !== undefined) return true;
+  const isDraft = drafts.some(
+    (draft) => draft.destination?.courseUid === entry.courseUid && draft.phase !== "ready",
+  );
+  if (isDraft) return true;
+  return yield* findLearnCourseProjectId(entry).pipe(
+    Effect.flatMap((projectId) => isLearnCourseWriting({ ...entry, projectId })),
+    Effect.orElseSucceed(() => true),
+  );
 });

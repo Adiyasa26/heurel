@@ -67,7 +67,8 @@ export const classifyLearnGenerationFailure = (
     operation === "answerMarginQuestion" ||
     operation === "simplifyPassage" ||
     operation === "proposeSourcePatches" ||
-    operation === "compareSources"
+    operation === "compareSources" ||
+    operation === "checkFreshness"
       ? {}
       : { cause }),
   });

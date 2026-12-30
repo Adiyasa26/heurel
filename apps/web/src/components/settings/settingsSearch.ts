@@ -82,6 +82,7 @@ export interface SettingsSearchItem {
   readonly deleteOldToolCallsOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
   readonly learnAutoWriteNextChapterOnly?: boolean;
+  readonly learnFreshnessOnly?: boolean;
   readonly learnProfileOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
   readonly secondary?: boolean;
@@ -102,6 +103,7 @@ export interface SettingsSearchAvailability {
   readonly hasDeleteOldToolCallsEnvironment?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
   readonly hasLearnAutoWriteNextChapterEnvironment?: boolean;
+  readonly hasLearnFreshnessEnvironment?: boolean;
   readonly hasLearnProfileEnvironment?: boolean;
   /** An environment without a provider allow-list, which hides text generators. */
   readonly hasTextGeneratorsEnvironment?: boolean;
@@ -419,6 +421,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [
       msg("learn chapter auto write next staged course progress halfway quiz exercise ai plan"),
     ],
+  },
+  {
+    id: "learn-monthly-check",
+    title: msg("Check courses for updates every month"),
+    to: "/settings/learn",
+    learnFreshnessOnly: true,
+    searchTerms: [msg("learn course outdated out of date web page source changed monthly check")],
   },
   {
     id: "learn-sounds",
@@ -2070,6 +2079,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
       (!item.learnAutoWriteNextChapterOnly ||
         availability.hasLearnAutoWriteNextChapterEnvironment === true) &&
+      (!item.learnFreshnessOnly || availability.hasLearnFreshnessEnvironment === true) &&
       (!item.learnProfileOnly || availability.hasLearnProfileEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true),

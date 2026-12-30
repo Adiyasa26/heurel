@@ -354,6 +354,7 @@ import * as LearnDraftService from "./learn/LearnDraftService.ts";
 import * as LearnMaterialService from "./learn/LearnMaterialService.ts";
 import * as FirecrawlLocal from "./webReader/FirecrawlLocal.ts";
 import * as LearnIntakeService from "./learn/LearnIntakeService.ts";
+import * as LearnFreshnessService from "./learn/LearnFreshnessService.ts";
 import * as LearnLibraryService from "./learn/LearnLibraryService.ts";
 import * as LearnMapIds from "./learn/LearnMapIds.ts";
 import * as LearnNoteService from "./learn/LearnNoteService.ts";
@@ -3531,6 +3532,7 @@ const layerWsRpc = (
         const learnConnected = yield* LearnConnectedCourses.LearnConnectedCourses;
         const learnSourceReview = yield* LearnSourceReviewService.LearnSourceReviewService;
         const learnSourceConflicts = yield* LearnSourceConflictService.LearnSourceConflictService;
+        const learnFreshness = yield* LearnFreshnessService.LearnFreshnessService;
         const firecrawlLocal = yield* FirecrawlLocal.FirecrawlLocal;
         const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
         const learnProfile = yield* LearnProfileService.LearnProfileService;
@@ -3974,6 +3976,12 @@ const layerWsRpc = (
             learnSourceConflicts.compare(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnResolveSourceConflict]: (input) =>
             learnSourceConflicts.resolve(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnGetFreshness]: (input) =>
+            learnFreshness.get(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnCheckFreshnessNow]: (input) =>
+            learnFreshness.checkNow(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnDismissFreshness]: (input) =>
+            learnFreshness.dismiss(input).pipe(Effect.mapError(toLearnRpcError)),
           [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: (input) =>
             threadManagement.stopWorkflow(input),
           [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: (input) =>
@@ -5575,6 +5583,7 @@ export const layer = Layer.unwrap(
     const learnConnected = yield* LearnConnectedCourses.LearnConnectedCourses;
     const learnSourceReview = yield* LearnSourceReviewService.LearnSourceReviewService;
     const learnSourceConflicts = yield* LearnSourceConflictService.LearnSourceConflictService;
+    const learnFreshness = yield* LearnFreshnessService.LearnFreshnessService;
     const firecrawlLocal = yield* FirecrawlLocal.FirecrawlLocal;
     const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
     const learnProfile = yield* LearnProfileService.LearnProfileService;
@@ -5643,6 +5652,7 @@ export const layer = Layer.unwrap(
                     LearnSourceConflictService.LearnSourceConflictService,
                     learnSourceConflicts,
                   ),
+                  Layer.succeed(LearnFreshnessService.LearnFreshnessService, learnFreshness),
                   Layer.succeed(
                     LearnSourceReviewService.LearnSourceReviewService,
                     learnSourceReview,

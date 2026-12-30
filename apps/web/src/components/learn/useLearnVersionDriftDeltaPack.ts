@@ -8,7 +8,7 @@ import { discoverLearnApps, hasDesktopLearnDiscovery } from "~/lib/desktopLearnO
 // Installed versions only change across app restarts, so one scan serves the whole window.
 let discovery: Promise<readonly LearnDiscoveredApp[]> | null = null;
 
-function discoverLearnAppsOnce(): Promise<readonly LearnDiscoveredApp[]> {
+export function discoverLearnAppsOnce(): Promise<readonly LearnDiscoveredApp[]> {
   discovery ??= discoverLearnApps().catch(() => {
     discovery = null;
     return [];

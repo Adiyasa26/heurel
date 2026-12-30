@@ -1745,6 +1745,8 @@ export const ServerSettings = Schema.Struct({
   autoWriteNextChapterGeneration: NonNegativeInt.pipe(
     Schema.withDecodingDefault(Effect.succeed(0)),
   ),
+  /** When on, Heurel looks once a month whether the web pages of a course changed. */
+  learnMonthlyCheckEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   snoozePresets: SnoozePresetSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SNOOZE_PRESETS)),
   ),
@@ -2550,6 +2552,7 @@ export const ServerSettingsPatch = Schema.Struct({
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   autoWriteNextChapter: Schema.optionalKey(Schema.Boolean),
+  learnMonthlyCheckEnabled: Schema.optionalKey(Schema.Boolean),
   snoozeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   snoozePresets: Schema.optionalKey(SnoozePresetSettings),
   hiddenThreadTags: Schema.optionalKey(Schema.Array(Schema.String)),

@@ -590,6 +590,7 @@ export class LearnGenerationError extends Schema.TaggedError<LearnGenerationErro
       "simplifyPassage",
       "proposeSourcePatches",
       "compareSources",
+      "checkFreshness",
     ]),
     reason: Schema.Literals([
       "provider_unavailable",
@@ -630,6 +631,20 @@ export class LearnGenerationError extends Schema.TaggedError<LearnGenerationErro
         case "vision_unsupported":
         case "failed":
           return "Failed to compare the sources. Try again.";
+      }
+    }
+    if (this.operation === "checkFreshness") {
+      switch (this.reason) {
+        case "provider_unavailable":
+          return "Some pages changed, but no AI provider is available to compare them with your lessons. Enable a provider in Settings.";
+        case "timeout":
+          return "Checking your lessons took too long. Try again.";
+        case "rate_limited":
+          return "The selected model is currently rate-limited. Wait or choose another one.";
+        case "invalid_output":
+        case "vision_unsupported":
+        case "failed":
+          return "Some pages changed, but your lessons could not be checked. Try again.";
       }
     }
     if (this.operation === "proposeSourcePatches") {

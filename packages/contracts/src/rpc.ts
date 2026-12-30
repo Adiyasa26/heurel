@@ -653,6 +653,10 @@ import {
   LearnCompareCourseSourcesResult,
   LearnListSourceConflictsInput,
   LearnListSourceConflictsResult,
+  LearnCheckFreshnessInput,
+  LearnCheckFreshnessResult,
+  LearnFreshness,
+  LearnFreshnessInput,
   LearnResolveSourceConflictInput,
   LearnSourceConflict,
   LearnRegenerateTitleInput,
@@ -1018,6 +1022,9 @@ export const WS_METHODS = {
   learnListSourceConflicts: "learn.listSourceConflicts",
   learnCompareCourseSources: "learn.compareCourseSources",
   learnResolveSourceConflict: "learn.resolveSourceConflict",
+  learnGetFreshness: "learn.getFreshness",
+  learnCheckFreshnessNow: "learn.checkFreshnessNow",
+  learnDismissFreshness: "learn.dismissFreshness",
 
   sourceControlLookupRepository: "sourceControl.lookupRepository",
   sourceControlCloneRepository: "sourceControl.cloneRepository",
@@ -2474,6 +2481,24 @@ const WsLearnResolveSourceConflictRpc = Rpc.make(WS_METHODS.learnResolveSourceCo
   error: LearnRpcFailure,
 });
 
+const WsLearnGetFreshnessRpc = Rpc.make(WS_METHODS.learnGetFreshness, {
+  payload: LearnFreshnessInput,
+  success: LearnFreshness,
+  error: LearnRpcFailure,
+});
+
+const WsLearnCheckFreshnessNowRpc = Rpc.make(WS_METHODS.learnCheckFreshnessNow, {
+  payload: LearnCheckFreshnessInput,
+  success: LearnCheckFreshnessResult,
+  error: LearnRpcFailure,
+});
+
+const WsLearnDismissFreshnessRpc = Rpc.make(WS_METHODS.learnDismissFreshness, {
+  payload: LearnFreshnessInput,
+  success: LearnFreshness,
+  error: LearnRpcFailure,
+});
+
 const WsLearnSuggestChangesFromSourceRpc = Rpc.make(WS_METHODS.learnSuggestChangesFromSource, {
   payload: LearnSuggestChangesFromSourceInput,
   success: LearnSuggestChangesFromSourceResult,
@@ -3666,6 +3691,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnListSourceConflictsRpc,
   WsLearnCompareCourseSourcesRpc,
   WsLearnResolveSourceConflictRpc,
+  WsLearnGetFreshnessRpc,
+  WsLearnCheckFreshnessNowRpc,
+  WsLearnDismissFreshnessRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,

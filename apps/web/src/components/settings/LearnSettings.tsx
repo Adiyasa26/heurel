@@ -4,7 +4,7 @@ import type { DesktopLearnShortcutOverrides } from "@heurel/contracts/settings";
 import { parseKeybindingShortcut } from "@heurel/shared/keybindings";
 import { T, useGT, useMessages } from "gt-react";
 import { msg } from "gt-react";
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useState, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
 
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { useDesktopLearnOverlayState } from "../../lib/desktopLearnOverlay";
@@ -232,15 +232,17 @@ function LearnShortcutRow({
 
 const AUTO_WRITE_SETTING_KEYS = ["autoWriteNextChapter"] as const;
 
+interface ComputerSettingProps {
+  readonly computerLabel: string;
+  readonly selector: ReactNode;
+  readonly availability: "ready" | "loading" | "unavailable";
+}
+
 function AutoWriteNextChapterRowContent({
   computerLabel,
   selector,
   availability,
-}: {
-  readonly computerLabel: string;
-  readonly selector: ReactNode;
-  readonly availability: "ready" | "loading" | "unavailable";
-}) {
+}: ComputerSettingProps) {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const enabled = useScopedSettings((settings) => settings.autoWriteNextChapter);
@@ -293,7 +295,66 @@ function AutoWriteNextChapterRowContent({
   );
 }
 
-function AutoWriteNextChapterRow() {
+const MONTHLY_CHECK_SETTING_KEYS = ["learnMonthlyCheckEnabled"] as const;
+
+function MonthlyCheckRowContent({ computerLabel, selector, availability }: ComputerSettingProps) {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
+  const enabled = useScopedSettings((settings) => settings.learnMonthlyCheckEnabled);
+  const mixed = useScopedSettingsMixed(MONTHLY_CHECK_SETTING_KEYS);
+  const updateSettings = useUpdateScopedSettings();
+  const ready = availability === "ready";
+
+  return (
+    <SettingsRow
+      {...searchableSetting("learn-monthly-check")}
+      serverScoped={ready}
+      settingKeys={ready ? MONTHLY_CHECK_SETTING_KEYS : []}
+      description={gt`Once a month, Heurel reads the web pages of each course again. Only if one changed, it sends parts of it to your AI provider to find lessons that may be out of date. Your lessons stay as they are.`}
+      status={
+        <div className="space-y-1">
+          {selector}
+          {ready ? <p>{gt`Applies to ${{ computer: computerLabel }}.`}</p> : null}
+        </div>
+      }
+      resetAction={
+        ready && enabled && !mixed ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset Check courses for updates to default`}
+            onClick={() => updateSettings({ learnMonthlyCheckEnabled: false })}
+          />
+        ) : null
+      }
+      control={
+        availability === "loading" ? (
+          <Spinner size="sm" aria-label={gt`Loading…`} />
+        ) : availability === "unavailable" ? (
+          <span className="text-xs text-muted-foreground">
+            {gt({ context: "setting value cannot be read" })`Unavailable`}
+          </span>
+        ) : (
+          <ScopedSwitch
+            settingKeys={MONTHLY_CHECK_SETTING_KEYS}
+            checked={enabled}
+            onCheckedChange={(checked) =>
+              updateSettings({ learnMonthlyCheckEnabled: Boolean(checked) })
+            }
+            aria-label={gt`Check courses for updates every month`}
+          />
+        )
+      }
+    />
+  );
+}
+
+/** A Learn setting of one computer, or of all, that only some servers have. */
+function ComputerSettingRow({
+  capability,
+  Content,
+}: {
+  readonly capability: "learnAutoWriteNextChapter" | "learnFreshness";
+  readonly Content: ComponentType<ComputerSettingProps>;
+}) {
   const gt = useGT();
   const outerScope = useOptionalSettingsScope();
   const { environments } = useEnvironments();
@@ -303,8 +364,7 @@ function AutoWriteNextChapterRow() {
     (environment) => environment.connection.phase === "connected",
   );
   const supporting = connectedEnvironments.filter(
-    (environment) =>
-      environment.serverConfig?.environment.capabilities.learnAutoWriteNextChapter === true,
+    (environment) => environment.serverConfig?.environment.capabilities[capability] === true,
   );
   const canSelectAll = supporting.length > 1 && supporting.length === connectedEnvironments.length;
   const preferredMachine = selectedMachine ?? outerScope?.search.machine;
@@ -372,7 +432,7 @@ function AutoWriteNextChapterRow() {
       search={machineScope === undefined ? {} : { machine: machineScope }}
       onChange={(next) => setSelectedMachine(next.machine ?? ALL_ENVIRONMENTS_VALUE)}
     >
-      <AutoWriteNextChapterRowContent
+      <Content
         computerLabel={computerLabel}
         selector={selector}
         availability={ready ? "ready" : loading ? "loading" : "unavailable"}
@@ -395,7 +455,11 @@ export function LearnSettingsPanel() {
     <SettingsPageContainer>
       <LearnAboutYouSettings />
       <SettingsSection id="learn-lessons-section" title={gt`Lessons`}>
-        <AutoWriteNextChapterRow />
+        <ComputerSettingRow
+          capability="learnAutoWriteNextChapter"
+          Content={AutoWriteNextChapterRowContent}
+        />
+        <ComputerSettingRow capability="learnFreshness" Content={MonthlyCheckRowContent} />
         <SettingsRow
           {...searchableSetting("learn-sounds")}
           devicePreference

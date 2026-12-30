@@ -41,9 +41,14 @@ const website = Effect.fn("test.website")(function* (
   const layer = PublicPage.layerTest({ resolve, address: PUBLIC, port });
   const open = (address: string) =>
     PublicPage.PublicPage.use((pages) => pages.open(new URL(address))).pipe(Effect.provide(layer));
+  const openIfChanged = (address: string, known: PublicPage.PageValidators) =>
+    PublicPage.PublicPage.use((pages) => pages.openIfChanged(new URL(address), known)).pipe(
+      Effect.provide(layer),
+    );
   return {
     requests,
     open,
+    openIfChanged,
     problem: (address: string) => Effect.map(Effect.flip(open(address)), (error) => error.reason),
   };
 });
@@ -148,6 +153,33 @@ it.effect("sends nothing of the learner's and says what the website answered", (
     const inBrowser = yield* Effect.flip(site.open("http://site.test/403"));
     expect(inBrowser.mayOpenInBrowser).toBe(true);
     expect(yield* site.problem("http://unknown.example/")).toMatch(/^no-(such-site|connection)$/);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("asks whether a page changed, and takes 304 for an answer only then", () =>
+  Effect.gen(function* () {
+    const conditions: unknown[] = [];
+    const site = yield* website({
+      "/moved": redirect("/page"),
+      "/page": ({ headers }, response) => {
+        conditions.push([headers["if-none-match"], headers["if-modified-since"]]);
+        const isSame = headers["if-none-match"] === '"2"';
+        response.writeHead(isSame ? 304 : 200, { etag: '"2"', "last-modified": "yesterday" });
+        response.end(isSame ? undefined : "Hello");
+      },
+      "/odd": (_request, response) => response.writeHead(304).end(),
+    });
+    const page = yield* site.openIfChanged("http://site.test/page", { lastModified: "last week" });
+    expect(page?.validators).toEqual({ etag: '"2"', lastModified: "yesterday" });
+    expect(yield* site.openIfChanged("http://site.test/moved", page!.validators!)).toBeUndefined();
+    expect(conditions).toEqual([
+      [undefined, "last week"],
+      ['"2"', undefined],
+    ]);
+    expect(yield* site.problem("http://site.test/odd")).toBe("site-down");
+    expect(yield* Effect.flip(site.openIfChanged("http://site.test/odd", {}))).toMatchObject({
+      reason: "site-down",
+    });
   }).pipe(Effect.scoped),
 );
 

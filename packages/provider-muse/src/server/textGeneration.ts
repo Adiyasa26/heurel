@@ -50,6 +50,11 @@ import {
   normalizeLearnSourceComparison,
 } from "@heurel/provider-core/server/learnConflictPrompts";
 import {
+  buildLearnOutdatedLessonsPrompt,
+  LearnOutdatedLessonsLenientRawOutput,
+  normalizeLearnOutdatedLessons,
+} from "@heurel/provider-core/server/learnFreshnessPrompts";
+import {
   buildLearnSourcePatchesPrompt,
   LearnSourcePatchesLenientRawOutput,
   normalizeLearnSourcePatches,
@@ -527,6 +532,23 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     return normalizeLearnSourceComparison(generated);
   });
 
+  const findOutdatedLearnLessons: ProviderTextGeneration["findOutdatedLearnLessons"] = Effect.fn(
+    "MuseTextGeneration.findOutdatedLearnLessons",
+  )(function* (input) {
+    const generated = yield* runMuseJson({
+      operation: "findOutdatedLearnLessons",
+      prompt: buildLearnOutdatedLessonsPrompt(input).prompt,
+      outputSchema: LearnOutdatedLessonsLenientRawOutput,
+      modelSelection: input.modelSelection,
+    }).pipe(
+      timeoutResponse({
+        operation: "findOutdatedLearnLessons",
+        responseTimeout: input.responseTimeout,
+      }),
+    );
+    return normalizeLearnOutdatedLessons(generated);
+  });
+
   const proposeLearnSourcePatches: ProviderTextGeneration["proposeLearnSourcePatches"] = Effect.fn(
     "MuseTextGeneration.proposeLearnSourcePatches",
   )(function* (input) {
@@ -559,5 +581,6 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     simplifyLearnPassage,
     proposeLearnSourcePatches,
     compareLearnSources,
+    findOutdatedLearnLessons,
   } satisfies ProviderTextGeneration;
 });

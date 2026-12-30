@@ -118,6 +118,10 @@ import type {
   LearnListSourceConflictsResult,
   LearnResolveSourceConflictInput,
   LearnSourceConflict,
+  LearnCheckFreshnessInput,
+  LearnCheckFreshnessResult,
+  LearnFreshness,
+  LearnFreshnessInput,
 } from "@heurel/contracts/learn";
 import type {
   LearnObservationRequestEvent,
@@ -533,6 +537,18 @@ const learnEnvironment = {
     label: "environment-data:learn:resolveSourceConflict",
     tag: WS_METHODS.learnResolveSourceConflict,
   }),
+  getFreshness: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:getFreshness",
+    tag: WS_METHODS.learnGetFreshness,
+  }),
+  checkFreshnessNow: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:checkFreshnessNow",
+    tag: WS_METHODS.learnCheckFreshnessNow,
+  }),
+  dismissFreshness: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:dismissFreshness",
+    tag: WS_METHODS.learnDismissFreshness,
+  }),
 };
 
 /** Library Home's snapshot query atom, keyed `{ environmentId, input: {} }`. */
@@ -714,6 +730,9 @@ export interface LearnStudioPermissions extends LearnPermissions {
   readonly canReadSourceConflicts: boolean;
   readonly canCompareSources: boolean;
   readonly canResolveSourceConflict: boolean;
+  readonly canReadFreshness: boolean;
+  readonly canCheckFreshness: boolean;
+  readonly canDismissFreshness: boolean;
 }
 
 export function useLearnPermissions(environmentId: EnvironmentId | null): LearnStudioPermissions {
@@ -804,6 +823,15 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
   const canResolveSourceConflict = useAtomValue(
     learnEnvironment.resolveSourceConflict.permissionAtom(environmentId),
   );
+  const canReadFreshness = useAtomValue(
+    learnEnvironment.getFreshness.permissionAtom(environmentId),
+  );
+  const canCheckFreshness = useAtomValue(
+    learnEnvironment.checkFreshnessNow.permissionAtom(environmentId),
+  );
+  const canDismissFreshness = useAtomValue(
+    learnEnvironment.dismissFreshness.permissionAtom(environmentId),
+  );
   return {
     canProposePatch,
     canResolvePatch,
@@ -844,6 +872,9 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
     canReadSourceConflicts,
     canCompareSources,
     canResolveSourceConflict,
+    canReadFreshness,
+    canCheckFreshness,
+    canDismissFreshness,
   };
 }
 
@@ -1134,6 +1165,13 @@ export interface LearnStudioRpcClient extends LearnRpcClient {
   readonly resolveSourceConflict: (
     input: LearnResolveSourceConflictInput,
   ) => Promise<LearnCallResult<LearnSourceConflict>>;
+  readonly getFreshness: (input: LearnFreshnessInput) => Promise<LearnCallResult<LearnFreshness>>;
+  readonly checkFreshnessNow: (
+    input: LearnCheckFreshnessInput,
+  ) => Promise<LearnCallResult<LearnCheckFreshnessResult>>;
+  readonly dismissFreshness: (
+    input: LearnFreshnessInput,
+  ) => Promise<LearnCallResult<LearnFreshness>>;
 }
 
 export interface LearnLibraryRpcClient {
@@ -1493,6 +1531,15 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
   const runResolveSourceConflict = useAtomCommand(learnEnvironment.resolveSourceConflict, {
     reportFailure: false,
   });
+  const runGetFreshness = useAtomCommand(learnEnvironment.getFreshness, {
+    reportFailure: false,
+  });
+  const runCheckFreshnessNow = useAtomCommand(learnEnvironment.checkFreshnessNow, {
+    reportFailure: false,
+  });
+  const runDismissFreshness = useAtomCommand(learnEnvironment.dismissFreshness, {
+    reportFailure: false,
+  });
 
   const requireEnvironment = <A>(): LearnCallResult<A> => ({
     ok: false,
@@ -1837,6 +1884,30 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
       return toLearnCallResult(
         m,
         await runResolveSourceConflict({ environmentId, input }),
+        m(msg("Failed to save your choice.")),
+      );
+    },
+    getFreshness: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runGetFreshness({ environmentId, input }),
+        m(msg("Failed to load what may be out of date.")),
+      );
+    },
+    checkFreshnessNow: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runCheckFreshnessNow({ environmentId, input }),
+        m(msg("Failed to check for updates.")),
+      );
+    },
+    dismissFreshness: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runDismissFreshness({ environmentId, input }),
         m(msg("Failed to save your choice.")),
       );
     },

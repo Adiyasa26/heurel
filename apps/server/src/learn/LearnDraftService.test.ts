@@ -322,6 +322,7 @@ const makeHarness = (
     Layer.provide(
       Layer.succeed(PublicPage.PublicPage, {
         open: options.openPage ?? (() => Effect.die("This test opens no web page.")),
+        openIfChanged: () => Effect.undefined,
         accept: ({ url }) => Effect.succeed(new URL(url)),
       }),
     ),

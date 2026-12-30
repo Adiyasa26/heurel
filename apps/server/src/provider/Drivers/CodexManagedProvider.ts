@@ -416,6 +416,8 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
       protect("simplifyLearnPassage", nativeGeneration.simplifyLearnPassage(value)),
     compareLearnSources: (value) =>
       protect("compareLearnSources", nativeGeneration.compareLearnSources(value)),
+    findOutdatedLearnLessons: (value) =>
+      protect("findOutdatedLearnLessons", nativeGeneration.findOutdatedLearnLessons(value)),
     proposeLearnSourcePatches: (value) =>
       protect("proposeLearnSourcePatches", nativeGeneration.proposeLearnSourcePatches(value)),
   } satisfies ProviderTextGeneration;

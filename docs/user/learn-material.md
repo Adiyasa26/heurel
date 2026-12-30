@@ -77,4 +77,12 @@ Choose **Compare sources** under **Your material**, pick up to 4 items, and deci
 
 A lesson on the topic shows a button that opens the disagreement, until you have decided. Lessons that are still locked are left out.
 
+### Find lessons that may be out of date
+
+Choose **Check for updates now** under **Your material**. Heurel reads the web pages of the course again and compares them with the text your lessons were written from. In the desktop app it also looks at your version of the app the course teaches. If nothing changed, nothing is sent to an AI provider. If something changed, Heurel sends the changed parts of up to 3 sources and the titles and headings of your lessons.
+
+**Review** lists the lessons that may be out of date, with the reason. It is a hint, not a proof: open the lesson and its source to be sure. Your lessons, checks, and progress never change by themselves. **Dismiss** hides the bar above the map, and you can still find the list in the course details.
+
+To let Heurel check by itself, open **Settings → Learn → Lessons** and turn on **Check courses for updates every month**. It is off at first. Heurel then checks each course at most once in 30 days, and leaves out archived courses and courses that are being written. Pages that open only in a browser are not checked.
+
 You can add material and review suggested changes on web and desktop.

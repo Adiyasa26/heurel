@@ -1,5 +1,7 @@
 import { type CourseSourceReviewBridge, useLearnCourseMaterials } from "./useLearnCourseMaterials";
 import { LearnCompareSources } from "./LearnCompareSources";
+import { LearnFreshnessBanner, LearnFreshnessDialog, LearnUpdateCheck } from "./LearnFreshness";
+import { type LearnFreshnessBridge, useLearnFreshness } from "./useLearnFreshness";
 import { LearnSourceConflictsDialog } from "./LearnSourceConflictsDialog";
 import { type SourceConflictsBridge, useLearnSourceConflicts } from "./useLearnSourceConflicts";
 import { LearnCourseMaterials } from "./LearnCourseMaterials";
@@ -23,6 +25,7 @@ import type {
   LearnNodeDocument,
   LearnNoteRecord,
   LearnPatchRecord,
+  LearnFreshness,
   LearnSourceConflict,
   LearnSimplification,
   LearnTreeSnapshot,
@@ -202,6 +205,9 @@ vi.mock(import("../../rpc/learn"), async (original) => {
       canReadSourceConflicts: true,
       canCompareSources: true,
       canResolveSourceConflict: true,
+      canReadFreshness: true,
+      canCheckFreshness: true,
+      canDismissFreshness: true,
     }),
   };
 });
@@ -976,6 +982,74 @@ describe("course material", () => {
     await userEvent.click(button("Open source"));
     expect(openSource).toHaveBeenCalledWith(first);
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("checks for updates, shows what may be out of date, and puts it aside", async () => {
+    let freshness: LearnFreshness = { isDismissed: false, flaggedLessons: [] };
+    const answers = [
+      { pages: 2, unreadablePages: 2, postponedPages: 0 },
+      { pages: 2, unreadablePages: 0, postponedPages: 1 },
+    ];
+    const check = vi.fn<LearnFreshnessBridge["check"]>(async () => {
+      const counts = answers.shift()!;
+      if (counts.unreadablePages === 0) {
+        freshness = {
+          checkedAt: "2026-12-30T00:00:00.000Z",
+          isDismissed: false,
+          flaggedLessons: [
+            { slug: "bevel", reason: "The shortcut changed.", sourceTitle: "Bevel manual" },
+            { slug: "gone", reason: "A lesson that is not here any more." },
+          ],
+        };
+      }
+      return ok({ freshness, ...counts });
+    });
+    const openLesson = vi.fn();
+    function Updates() {
+      const state = useLearnFreshness({
+        courseKey: "modeling",
+        target: undefined,
+        canCheck: true,
+        canDismiss: true,
+        lessonTitle: (slug) => (slug === "bevel" ? "Bevel edges" : undefined),
+        openLesson,
+        read: async () => ok(freshness),
+        check,
+        dismiss: async () => {
+          freshness = { ...freshness, isDismissed: true };
+          return ok(freshness);
+        },
+      })!;
+      return (
+        <div className="w-96">
+          <LearnFreshnessBanner freshness={state} />
+          <LearnUpdateCheck freshness={state} hasPages />
+          {state.isReviewing && <LearnFreshnessDialog freshness={state} />}
+        </div>
+      );
+    }
+    await using _screen = await render(<Updates />);
+    const banner = page.getByTestId("learn-freshness-banner");
+    await userEvent.click(button("Check for updates now"));
+    await expect.element(page.getByText("Pages that could not be read: 2")).toBeVisible();
+    await expect.element(page.getByText("No lesson looks out of date.")).not.toBeInTheDocument();
+    await expect.element(banner).not.toBeInTheDocument();
+
+    await userEvent.click(button("Check for updates now"));
+    await expect.element(banner.getByText("Lessons that may be out of date: 1")).toBeVisible();
+    await expect.element(page.getByText("Changed pages left for the next check: 1")).toBeVisible();
+    await userEvent.click(banner.getByRole("button", { name: "Review" }));
+    await expect.element(page.getByText("The shortcut changed.")).toBeVisible();
+    await expect.element(page.getByText("Changed source: Bevel manual")).toBeVisible();
+    await userEvent.click(button("Open the lesson Bevel edges"));
+    expect(openLesson).toHaveBeenCalledWith("bevel");
+
+    await userEvent.click(banner.getByRole("button", { name: "Dismiss" }));
+    await expect.element(banner).not.toBeInTheDocument();
+    // Course details still lead back to them.
+    await userEvent.click(button("Review"));
+    await expect.element(page.getByRole("dialog").getByText("Bevel edges")).toBeVisible();
+    await expect.element(button("Dismiss")).not.toBeInTheDocument();
   });
 
   it("offers to suggest changes from an added page, and reviews what comes back", async () => {

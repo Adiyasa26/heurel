@@ -24,7 +24,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
-import { findLearnCourseProjectId, isLearnCourseWriting } from "./learnCourseRuns.ts";
+import { isLearnCourseBusy } from "./learnCourseRuns.ts";
 import * as LearnDraftRepository from "./LearnDraftRepository.ts";
 import { type LearnError, LearnInvalidRequestError, LearnMaterialError } from "./LearnErrors.ts";
 import { classifyLearnGenerationFailure } from "./LearnIntakeService.ts";
@@ -168,21 +168,13 @@ const make = Effect.gen(function* () {
       : entry;
   });
 
-  /** A failed read counts as writing. A paused chapter does too: its writer goes on later. */
   const requireIdle = Effect.fnUntraced(function* (
     entry: LearnRegistryRepository.LearnRegistryEntry,
   ) {
-    const isBusy =
-      entry.writing !== undefined ||
-      (yield* drafts.list).some(
-        (draft) => draft.destination?.courseUid === entry.courseUid && draft.phase !== "ready",
-      ) ||
-      (yield* findLearnCourseProjectId(entry).pipe(
-        Effect.flatMap((projectId) => isLearnCourseWriting({ ...entry, projectId })),
-        Effect.provideService(ProjectService.ProjectService, projects),
-        Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
-        Effect.orElseSucceed(() => true),
-      ));
+    const isBusy = yield* isLearnCourseBusy(entry, yield* drafts.list).pipe(
+      Effect.provideService(ProjectService.ProjectService, projects),
+      Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+    );
     if (isBusy) return yield* new LearnMaterialError({ reason: "course-writing" });
   });
 
