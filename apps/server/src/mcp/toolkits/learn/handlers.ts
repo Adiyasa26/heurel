@@ -12,6 +12,7 @@ import type { LearnObservationResponseInput } from "@heurel/contracts/learnObser
 import { isLearnCheckTimedOut } from "@heurel/shared/learnTree";
 
 import type { LearnError } from "../../../learn/LearnErrors.ts";
+import * as LearnCourseSearchService from "../../../learn/LearnCourseSearchService.ts";
 import * as LearnService from "../../../learn/LearnService.ts";
 import * as LearnSourceReader from "../../../learn/LearnSourceReader.ts";
 import * as LearnObservationBroker from "../../LearnObservationBroker.ts";
@@ -120,6 +121,17 @@ export const layer = McpToolAccess.toLayer(LearnToolkit, {
       const reader = yield* LearnSourceReader.LearnSourceReader;
       const text = yield* reader
         .read({ ...input, caller: { threadId: caller.id, projectId: caller.projectId } })
+        .pipe(Effect.mapError(toMcpFailure));
+      return { text };
+    }),
+  ),
+  learn_search_course: McpToolAccess.readsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { caller } = yield* loadCaller();
+      if (caller === undefined) return yield* unavailable();
+      const courses = yield* LearnCourseSearchService.LearnCourseSearchService;
+      const text = yield* courses
+        .search({ ...input, projectId: caller.projectId })
         .pipe(Effect.mapError(toMcpFailure));
       return { text };
     }),

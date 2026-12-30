@@ -1,0 +1,28 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { searchLearnItems } from "./learnSearchRanking.ts";
+
+describe("searchLearnItems", () => {
+  const items = [
+    { value: "intro", title: "Welcome", text: "This course is about the market and the market." },
+    { value: "dividend", title: "Income", text: `${"Some words. ".repeat(80)}A dividend is paid.` },
+    { value: "title", title: "Dividends", text: "Cash for owners." },
+    { value: "ja", title: "注文", text: "指値注文は価格を決めます。" },
+  ];
+  const find = (query: string) =>
+    searchLearnItems(items, query, { limit: 2, snippetChars: 60 }).map(({ value }) => value);
+
+  it("ranks rare words above common ones, in every language", () => {
+    expect(find("the dividend")).toHaveLength(2);
+    expect(find("dividend").toSorted()).toEqual(["dividend", "title"]);
+    expect(find("価格")).toEqual(["ja"]);
+    expect(find("bond")).toEqual([]);
+    expect(find("?!")).toEqual([]);
+  });
+
+  it("shows the found words in a short piece of the text", () => {
+    const [hit] = searchLearnItems(items, "paid", { limit: 1, snippetChars: 60 });
+    expect(hit!.snippet).toContain("paid");
+    expect(hit!.snippet.length).toBeLessThanOrEqual(62);
+  });
+});

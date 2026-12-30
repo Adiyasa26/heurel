@@ -488,6 +488,8 @@ export interface LearnNoteLesson {
   readonly locked: boolean;
   /** The text that the learner reads, with every accepted change. */
   readonly material: string;
+  /** All that a locked lesson shows. */
+  readonly teaser: string;
 }
 
 export interface LearnNoteCourse {
@@ -1523,12 +1525,12 @@ const unlockCheckFor = (state: Assembled, node: AssembledNode) => {
   return { blockers, sample };
 };
 
+const teaserOf = (node: AssembledNode) =>
+  (node.source.cue.trim() || deriveLearnCue(node.source.material, node.title)).slice(0, 600);
+
 const lockedPreview = (state: Assembled, node: AssembledNode): LearnNodeDocument => {
   const { blockers, sample } = unlockCheckFor(state, node);
-  const teaser = (node.source.cue.trim() || deriveLearnCue(node.source.material, node.title)).slice(
-    0,
-    600,
-  );
+  const teaser = teaserOf(node);
   return {
     courseId: state.courseId,
     slug: node.slug,
@@ -2848,6 +2850,7 @@ const make = Effect.gen(function* () {
               title: node.title,
               locked: node.status === "locked",
               material: node.projection.material,
+              teaser: teaserOf(node),
             };
       },
     };

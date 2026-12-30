@@ -2,6 +2,12 @@ import { scopeThreadRef } from "@heurel/client-runtime/environment";
 import { LearnLockedPreview } from "./LearnLockedPreview";
 import { LearnUnlockCheck } from "./LearnPretestDialog";
 import { unmetLearnPrerequisiteChain } from "@heurel/shared/learnTree";
+import { LearnCitationOpenContext, type OpenLearnCitation } from "./LearnCitationLink";
+import {
+  findLearnCitedNote,
+  isLearnNoteInLesson,
+  openLearnSourceCitation,
+} from "./learnCitation.logic";
 import { LearnSources } from "./LearnSourceLink";
 import { useLearnCourseMaterials } from "./useLearnCourseMaterials";
 import { LearnMaterialDialogs } from "./LearnCourseMaterials";
@@ -154,7 +160,7 @@ import {
   LEARN_SNAP_PROMPTS,
 } from "./learnTutor.logic";
 import { useLearnProfilePrompt } from "./useLearnProfilePrompt";
-import { useLearnNotes } from "./useLearnNotes";
+import { type LearnNoteTarget, useLearnNotes } from "./useLearnNotes";
 import { useLearnSimplifications } from "./useLearnSimplifications";
 import { readTutorExplicitModelSelection, useLearnTutor } from "./useLearnTutor";
 import { useLearnVersionDriftDeltaPack } from "./useLearnVersionDriftDeltaPack";
@@ -176,6 +182,7 @@ type LearnPaneClient = LearnRpcClient &
     Pick<
       LearnStudioRpcClient,
       | "dismissEscalation"
+      | "getNotebook"
       | "getUnlockCheck"
       | "unlockByCheck"
       | "recordWager"
@@ -1091,10 +1098,35 @@ export function LearnPaneView({
     node: nodeDoc,
     modelSelection,
   });
+  const [noteTarget, setNoteTarget] = useState<
+    (LearnNoteTarget & { readonly slug: string }) | null
+  >(null);
+  const openCitation: OpenLearnCitation = async (citation) => {
+    if (!tree || !workspaceRoot) return false;
+    if (citation.kind === "source") return openLearnSourceCitation(materials, citation);
+    if (citation.kind === "lesson") {
+      const { passage, slug } = citation;
+      if (!tree.nodes.some((node) => node.slug === slug)) return false;
+      selectNode(slug);
+      setNoteTarget(passage === undefined ? null : { passage, slug });
+      return true;
+    }
+    const note = await findLearnCitedNote(
+      client,
+      { workspaceRoot, courseId: tree.courseId },
+      citation.noteId,
+    );
+    if (note === undefined || !isLearnNoteInLesson(note)) return false;
+    selectNode(note.nodeSlug);
+    setNoteTarget({ noteId: note.id, reattach: false, slug: note.nodeSlug });
+    return true;
+  };
   const notes = useLearnNotes({
     environmentId,
     workspaceRoot,
     node: nodeDoc,
+    target: noteTarget?.slug === nodeDoc?.slug ? noteTarget : null,
+    onTargetSettled: () => setNoteTarget(null),
     modelSelection,
     modelLabel: undefined,
     continueInTutor:
@@ -2022,7 +2054,11 @@ export function LearnPaneView({
       </div>
     </LearnQuickHelpContext>
   );
-  return <LearnSources value={materials}>{content}</LearnSources>;
+  return (
+    <LearnSources value={materials}>
+      <LearnCitationOpenContext value={openCitation}>{content}</LearnCitationOpenContext>
+    </LearnSources>
+  );
 }
 
 function LearnNodePager({

@@ -1,6 +1,7 @@
 import { layoutLearnMarginCards } from "@heurel/client-runtime/learn-margin-layout";
 import type { LearnShownPart } from "@heurel/client-runtime/learn-selection";
 import { type LearnShownLesson, toLearnShownAnchor } from "@heurel/client-runtime/learn-simplified";
+import { learnPassageAnchor } from "@heurel/shared/learnCitations";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
   LearnLessonNote,
@@ -35,6 +36,8 @@ const SHOWN_NOTE_HIGHLIGHT_NAME = "heurel-learn-note-shown";
 const SHOWN_NOTE_MS = 1_200;
 /** How long a passage can take to appear before it must be in a closed part of the lesson. */
 const PASSAGE_WAIT_MS = 1_500;
+/** The passage of a tutor's link, among the ranges of the notes. No note has this id. */
+const LINKED_PASSAGE = "linked passage";
 const DRAFT_HIGHLIGHT_NAME = "heurel-learn-anchor-draft";
 
 /** A passage the learner is writing about. */
@@ -204,8 +207,17 @@ export function LearnMarginNotes({
     .filter((note) => note.orphaned !== true)
     .toSorted((left, right) => (left.anchor?.start ?? 0) - (right.anchor?.start ?? 0));
   const orphans = notes.notes.filter((note) => note.orphaned === true);
+  const { target } = notes;
+  const linked =
+    target !== null && "passage" in target
+      ? learnPassageAnchor(lesson.material, target.passage)
+      : undefined;
   const anchors = JSON.stringify(
-    [...inPlace, ...firstQuestions].flatMap(({ anchor, id, simplified }) => {
+    [
+      ...inPlace,
+      ...firstQuestions,
+      { id: LINKED_PASSAGE, anchor: linked, simplified: undefined },
+    ].flatMap(({ anchor, id, simplified }) => {
       const shown =
         anchor === undefined ? null : toLearnShownAnchor(lesson, { anchor, simplified });
       return shown === null ? [] : [{ id, anchor: shown }];
@@ -252,7 +264,10 @@ export function LearnMarginNotes({
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- registers CSS Custom Highlight ranges for the passages with cards
   useEffect(() => {
     const active = activeId === null ? undefined : ranges.get(activeId);
-    const disposeAll = setNamedHighlights(NOTE_HIGHLIGHT_NAME, [...ranges.values()]);
+    const disposeAll = setNamedHighlights(
+      NOTE_HIGHLIGHT_NAME,
+      [...ranges].flatMap(([id, range]) => (id === LINKED_PASSAGE ? [] : [range])),
+    );
     const disposeActive = setNamedHighlights(
       ACTIVE_NOTE_HIGHLIGHT_NAME,
       active === undefined ? [] : [active],
@@ -267,7 +282,9 @@ export function LearnMarginNotes({
     const target = event.target instanceof Element ? event.target : null;
     if (event.button !== 0 || target?.closest("a, button, input, textarea, [role=button]")) return;
     if (view.getSelection()?.isCollapsed === false) return;
-    const hit = [...ranges].findLast(([, range]) => contains(range, event.clientX, event.clientY));
+    const hit = [...ranges].findLast(
+      ([id, range]) => id !== LINKED_PASSAGE && contains(range, event.clientX, event.clientY),
+    );
     if (hit === undefined) return;
     notes.setActiveId(hit[0]);
     if (rail === null) setSheetOpen(true);
@@ -306,12 +323,25 @@ export function LearnMarginNotes({
     }, PASSAGE_WAIT_MS);
   };
 
-  const { target } = notes;
   const revealedTarget = useRef<LearnNotes["target"]>(null);
   const showTarget = useEffectEvent(({ isLate }: { readonly isLate: boolean }) => {
-    const note = notes.notes.find(({ id }) => id === target?.noteId);
+    if (target === null) return;
+    if ("passage" in target) {
+      const range = ranges.get(LINKED_PASSAGE);
+      if (range !== undefined) pointAt(range);
+      else if (linked !== undefined && !isLate) {
+        if (revealedTarget.current !== target) {
+          revealedTarget.current = target;
+          onReveal?.(linked);
+        }
+        return;
+      }
+      notes.settleTarget();
+      return;
+    }
+    const note = notes.notes.find(({ id }) => id === target.noteId);
     if (note === undefined) return;
-    if (target?.reattach === true) {
+    if (target.reattach) {
       notes.setReattachId(note.id);
       notes.settleTarget();
       return;

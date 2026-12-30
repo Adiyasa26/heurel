@@ -21,6 +21,12 @@ Turn on **Private to me** to keep a card out of the course folder. Heurel then s
 
 If a lesson is rewritten and the text of a card is gone, the card moves under **Text changed**. Choose **Re-attach**, select the new text, and choose **Attach here**.
 
+## Ask about the whole course
+
+In the tutor chat, ask about anything in the course, such as "Where did we talk about dividends?". Your tutor can search the lessons, your shared notes and the files you added, and its answer can link to what it found. Choose a link to go to that paragraph, note or page.
+
+The search stays in this course. It leaves out private cards, files you have not allowed yet, and the text of locked lessons apart from their introduction.
+
 ## Extra lessons from your tutor
 
 When you get stuck, or when you ask for more practice, your tutor can suggest an extra lesson. The suggestion waits above the course map. **Preview** shows the whole lesson before you decide.

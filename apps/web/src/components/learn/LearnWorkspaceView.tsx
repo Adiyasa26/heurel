@@ -1,5 +1,11 @@
 import * as Schema from "effect/Schema";
 
+import { LearnCitationOpenContext, type OpenLearnCitation } from "./LearnCitationLink";
+import {
+  findLearnCitedNote,
+  isLearnNoteInLesson,
+  openLearnSourceCitation,
+} from "./learnCitation.logic";
 import { LearnSources } from "./LearnSourceLink";
 import {
   type CourseMaterials,
@@ -2104,6 +2110,32 @@ export function LearnWorkspaceView({
     useLearnStudioStore.getState().setLessonOpen(false);
     onViewChange?.("notebook");
   };
+  const openCitation: OpenLearnCitation = async (citation) => {
+    if (!tree || workspaceRoot === null) return false;
+    if (citation.kind === "source") return openLearnSourceCitation(materials, citation);
+    if (citation.kind === "lesson") {
+      const { passage, slug } = citation;
+      if (!tree.nodes.some((node) => node.slug === slug)) return false;
+      openLesson(slug);
+      if (passage !== undefined) setNoteTarget({ passage, slug });
+      return true;
+    }
+    const note = await findLearnCitedNote(
+      client,
+      { workspaceRoot, courseId: tree.courseId },
+      citation.noteId,
+    );
+    if (note === undefined) return false;
+    if (isLearnNoteInLesson(note)) {
+      openLesson(note.nodeSlug);
+      setNoteTarget({ noteId: note.id, reattach: false, slug: note.nodeSlug });
+      return true;
+    }
+    if (notebook === null) return false;
+    setNotebookPlace({ ...LEARN_NOTEBOOK_START, noteId: note.id });
+    openNotebook();
+    return true;
+  };
   const changeCourseView = (next: "path" | "graph") => {
     if (notebookShown) {
       setMapArrival(selectedSlug === null ? null : { slug: selectedSlug, unlocked: [] });
@@ -3869,7 +3901,11 @@ export function LearnWorkspaceView({
       </div>
     </LearnQuickHelpContext>
   );
-  return <LearnSources value={materialsWithConnected}>{content}</LearnSources>;
+  return (
+    <LearnSources value={materialsWithConnected}>
+      <LearnCitationOpenContext value={openCitation}>{content}</LearnCitationOpenContext>
+    </LearnSources>
+  );
 }
 
 /** The threads sidebar, resizable beside the stage or a sheet over it on narrow windows. */
