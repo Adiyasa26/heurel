@@ -4134,7 +4134,15 @@ const make = Effect.gen(function* () {
     target?: string,
   ) =>
     NodeCrypto.createHmac("sha256", pretestKey)
-      .update(JSON.stringify([state.courseId, target, sample.questions, sample.answerKey]))
+      .update(
+        JSON.stringify([
+          state.courseId,
+          LearnCourseResults.learnResultsKeyOf(state.results.found),
+          target,
+          sample.questions,
+          sample.answerKey,
+        ]),
+      )
       .digest("hex");
 
   const unlockCheck = (state: Assembled, input: LearnGetUnlockCheckInput) =>

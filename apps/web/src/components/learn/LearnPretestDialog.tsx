@@ -8,7 +8,7 @@ import type {
 } from "@heurel/contracts/learn";
 import { part, plural, T, useGT, Var } from "gt-react";
 import { CheckCircle2Icon } from "lucide-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import {
@@ -45,6 +45,14 @@ interface UnlockCheckProps {
 
 export function LearnUnlockCheck({ input, commands, onUnlocked }: UnlockCheckProps) {
   const [open, setOpen] = useState(false);
+  const mounted = useRef(false);
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- ignore late unlock responses after leaving this lesson or progress record
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <Button onClick={() => setOpen(true)}>
@@ -55,7 +63,9 @@ export function LearnUnlockCheck({ input, commands, onUnlocked }: UnlockCheckPro
           <LearnPretestDialogBody
             input={input}
             commands={commands}
-            onUnlocked={onUnlocked}
+            onUnlocked={(tree) => {
+              if (mounted.current) onUnlocked(tree);
+            }}
             onOpenChange={setOpen}
             canSubmit
           />

@@ -655,8 +655,8 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
         writeText(root, "checks/verify.mjs", 'console.log("ok");');
         yield* Effect.gen(function* () {
           const learn = yield* LearnService.LearnService;
-          const tree = yield* learn.openCourse({ workspaceRoot: root });
-          const target = { workspaceRoot: root, nodeSlug: "target", resultsKey: tree.resultsKey };
+          yield* learn.openCourse({ workspaceRoot: root });
+          const target = { workspaceRoot: root, nodeSlug: "target" };
           const preview = yield* learn.readNode(target);
           expect(preview.previewOnly).toBe(true);
           expect(preview.teaser).toHaveLength(600);
@@ -706,9 +706,30 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
             questionId,
             selectedIndices: [i === 0 ? 0 : 1],
           }));
+          yield* learn.dismissPretest({ workspaceRoot: root });
+          const db = new NodeSqlite.DatabaseSync(
+            NodePath.join(root, ".heurel-learn", "progress.sqlite"),
+          );
+          try {
+            db.prepare("UPDATE course SET results_key = ?").run("other-progress");
+          } finally {
+            db.close();
+          }
+          expect(
+            yield* Effect.flip(
+              learn.unlockByCheck({
+                ...practiceRef,
+                sampleRevision: check.sampleRevision,
+                answers,
+                unassisted: true,
+              }),
+            ),
+          ).toMatchObject({ reason: "unlock-check-changed" });
+          const fresh = yield* learn.getUnlockCheck(practiceRef);
           const attempt = {
             ...practiceRef,
-            sampleRevision: check.sampleRevision,
+            resultsKey: "other-progress",
+            sampleRevision: fresh.sampleRevision,
             answers,
             unassisted: true,
           };
@@ -728,7 +749,7 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
           expect(updated.nodes.filter((n) => n.testedOut)).toHaveLength(10);
           expect(updated.nodes.find((n) => n.slug === "practice")?.status).toBe("active");
           expect(updated.nodes.find((n) => n.slug === "target")?.status).toBe("stub");
-          expect(updated.pretest).toBeUndefined();
+          expect(updated.pretest?.status).toBe("dismissed");
           expect((yield* learn.readNode(target)).baseMaterial).toContain("Private lesson content.");
           const practice = yield* learn.readNode({ ...target, nodeSlug: "practice" });
           expect(practice.exercisePath).toBe("exercises/private.ts");
