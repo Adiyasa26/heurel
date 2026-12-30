@@ -2,7 +2,7 @@ import type { LearnCitation } from "@heurel/shared/learnCitations";
 import { T } from "gt-react";
 import { createContext, use, useState } from "react";
 
-import { InlineButton } from "../ui/button";
+import { LEARN_LINK_CLASS } from "./LearnSourceLink";
 
 /** Opens a place in the course on screen. False when the course does not have it. */
 export type OpenLearnCitation = (citation: LearnCitation) => Promise<boolean>;
@@ -22,12 +22,14 @@ export function LearnCitationLink({
   if (open === null) return <span>{label}</span>;
   return (
     <>
-      <InlineButton
+      <button
+        type="button"
+        className={LEARN_LINK_CLASS}
         data-markdown-copy={label}
         onClick={() => void open(citation).then((opened) => setIsMissing(!opened))}
       >
         <bdi>{label}</bdi>
-      </InlineButton>
+      </button>
       {isMissing ? (
         <span role="status" className="text-xs text-muted-foreground">
           {" "}
