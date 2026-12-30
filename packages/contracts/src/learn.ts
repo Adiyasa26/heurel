@@ -1757,11 +1757,15 @@ export const LearnGetPretestResult = Schema.Struct({
 });
 export type LearnGetPretestResult = typeof LearnGetPretestResult.Type;
 
+export const LEARN_PRETEST_MAX_SELECTIONS = 20;
+
 /** One learner selection for a sampled pretest question. */
 export const LearnPretestAnswer = Schema.Struct({
   nodeSlug: LearnSlug,
   questionId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
-  selectedIndices: Schema.Array(NonNegativeInt).check(Schema.isMaxLength(20)),
+  selectedIndices: Schema.Array(NonNegativeInt).check(
+    Schema.isMaxLength(LEARN_PRETEST_MAX_SELECTIONS),
+  ),
 });
 export type LearnPretestAnswer = typeof LearnPretestAnswer.Type;
 

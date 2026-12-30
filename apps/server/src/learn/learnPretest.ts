@@ -1,3 +1,4 @@
+import { LEARN_PRETEST_MAX_SELECTIONS } from "@heurel/contracts/learn";
 import type {
   LearnCluster,
   LearnCognitiveType,
@@ -127,6 +128,7 @@ const toAutoGradableQuestion = (
     return undefined;
   }
   const correctIndices = normalizeIndices(rawCorrect);
+  if (correctIndices.length > LEARN_PRETEST_MAX_SELECTIONS) return undefined;
   if (question.kind === "single-choice" && correctIndices.length !== 1) return undefined;
   const figure = findLinkedFigure(question, node.visualPrimitives);
   return {

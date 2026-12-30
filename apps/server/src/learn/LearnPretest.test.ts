@@ -35,6 +35,7 @@ import * as LearnService from "./LearnService.ts";
 import {
   MAX_PRETEST_QUESTIONS,
   sampleLearnPretest,
+  sampleLearnUnlockCheck,
   type LearnPretestCandidateNode,
 } from "./learnPretest.ts";
 
@@ -116,6 +117,14 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
             explanation: "Should never leak",
           },
           {
+            id: "too-many-selections",
+            kind: "multi-choice",
+            prompt: "Select all that apply.",
+            options: Array.from({ length: 22 }, (_, i) => String(i)),
+            correctIndices: Array.from({ length: 21 }, (_, i) => i),
+            explanation: "Cannot submit all 21 correct choices.",
+          },
+          {
             id: `q-plain-${index + 1}`,
             kind: "single-choice",
             prompt: `Plain question ${index + 1}`,
@@ -144,6 +153,7 @@ describe("Step 5-3: Optional course pretest (Check what I know)", () => {
       },
     }));
 
+    expect(sampleLearnUnlockCheck(nodes).questions[0]?.questionId).toBe("q-plain-1");
     const sample = sampleLearnPretest(nodes, [{ id: "ch-1" }, { id: "ch-2" }]);
     expect(sample.available).toBe(true);
     expect(sample.eligibleNodeCount).toBe(nodes.length);

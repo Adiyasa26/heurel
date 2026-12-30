@@ -1,3 +1,4 @@
+import { LEARN_PRETEST_MAX_SELECTIONS } from "@heurel/contracts/learn";
 import type {
   LearnGetUnlockCheckInput,
   LearnGetUnlockCheckResult,
@@ -298,6 +299,9 @@ function LearnPretestDialogBody(
                             question.kind === "single-choice"
                               ? `pretest-${currentIndex}`
                               : undefined
+                          }
+                          disabled={
+                            !checked && currentSelection.length >= LEARN_PRETEST_MAX_SELECTIONS
                           }
                           checked={checked}
                           onChange={() =>
