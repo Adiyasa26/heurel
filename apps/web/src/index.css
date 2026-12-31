@@ -5206,6 +5206,7 @@ code {
     }
     @media (hover: hover) and (pointer: fine) {
       .learn-volume-options {
+        z-index: 2;
         padding-bottom: 11px;
       }
       &:hover > .learn-case-book:enabled {
@@ -5257,7 +5258,7 @@ code {
         transition: opacity 0.35s 0.1s;
       }
     }
-    .learn-volume-options {
+    .learn-shelf-volume .learn-volume-options {
       padding-bottom: 5px;
     }
     [data-open] > & {
@@ -5325,11 +5326,13 @@ code {
       left: 7px;
       white-space: nowrap;
     }
-    .learn-cupboard-doors:hover > & {
-      transform: rotateY(-4deg);
-      filter: brightness(1.14);
-      & + & {
-        transform: rotateY(4deg);
+    @media (prefers-reduced-motion: no-preference) {
+      .learn-cupboard-doors:hover > & {
+        transform: rotateY(-4deg);
+        filter: brightness(1.14);
+        & + & {
+          transform: rotateY(4deg);
+        }
       }
     }
     [data-open] > .learn-cupboard-doors > & {

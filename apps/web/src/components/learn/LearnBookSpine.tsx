@@ -159,6 +159,9 @@ export function LearnBook({
   return (
     <SharedTooltipTrigger
       side="bottom"
+      sideOffset={upright ? 18 : 4}
+      className={upright ? "data-[side=top]:-translate-y-6" : undefined}
+      disabled={upright ? false : undefined}
       label={
         upright ? (
           <span className="grid max-w-60 gap-1 py-0.5 text-start">

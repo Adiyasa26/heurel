@@ -45,6 +45,9 @@ export function LearnDraftFolder({
   return (
     <SharedTooltipTrigger
       side="bottom"
+      sideOffset={orientation === "shelf" ? 18 : 4}
+      className={orientation === "shelf" ? "data-[side=top]:-translate-y-6" : undefined}
+      disabled={orientation === "shelf" ? false : undefined}
       label={
         <>
           <span dir="auto" className="wrap-anywhere">

@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { part, plural, T, useGT } from "gt-react";
-import { PlusIcon, SearchIcon } from "lucide-react";
-import { use, useEffect, useState } from "react";
+import { PlusIcon, SearchIcon, XIcon } from "lucide-react";
+import { use, useEffect, useRef, useState } from "react";
 import { cn } from "~/lib/utils";
 import { LearnHeaderUtilities } from "../sidebar/SidebarChrome";
 import { Button } from "../ui/button";
@@ -38,6 +38,12 @@ function Library({
   const gt = useGT();
   const { library, environmentId, drafts, archivedDrafts, permissions } = studio;
   const [query, setQuery] = useState("");
+  const search = useRef<HTMLInputElement>(null);
+  const shelves = useRef<HTMLDivElement>(null);
+  const changeQuery = (value: string) => {
+    setQuery(value);
+    shelves.current?.scrollTo({ top: 0 });
+  };
   const [topic, setTopic] = useState("");
   const [scrolled, setScrolled] = useState(false);
   const [hidden, setHidden] = useState<readonly HTMLElement[]>([]);
@@ -102,13 +108,29 @@ function Library({
                 <SearchIcon aria-hidden="true" />
               </InputGroupAddon>
               <InputGroupInput
+                ref={search}
                 type="search"
                 size="sm"
                 value={query}
                 placeholder={gt({ context: "search field placeholder" })`Search`}
                 aria-label={gt`Search your library`}
-                onChange={(event) => setQuery(event.currentTarget.value)}
+                onChange={(event) => changeQuery(event.currentTarget.value)}
               />
+              {query && (
+                <InputGroupAddon align="inline-end">
+                  <Button
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    aria-label={gt`Clear search`}
+                    onClick={() => {
+                      changeQuery("");
+                      search.current?.focus();
+                    }}
+                  >
+                    <XIcon />
+                  </Button>
+                </InputGroupAddon>
+              )}
             </InputGroup>
             <Button
               variant="outline"
@@ -160,8 +182,9 @@ function Library({
             )}
           </div>
           <div
+            ref={shelves}
             data-learn-shelves=""
-            className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto will-change-scroll [scrollbar-gutter:stable]"
+            className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto will-change-scroll max-md:scroll-pt-14 [scrollbar-gutter:stable]"
             onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 4)}
           >
             <div
