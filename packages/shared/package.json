@@ -229,6 +229,7 @@
     "./learnProfile": "./src/learnProfile.ts",
     "./learnQuoteVerify": "./src/learnQuoteVerify.ts",
     "./learnMaterials": "./src/learnMaterials.ts",
+    "./learnKnowledge": "./src/learnKnowledge.ts",
     "./pageAddress": "./src/pageAddress.ts",
     "./learnPlanning": "./src/learnPlanning.ts",
     "./learnLook": "./src/learnLook.ts",

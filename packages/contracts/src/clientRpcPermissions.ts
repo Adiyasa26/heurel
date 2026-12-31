@@ -139,6 +139,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.learnDeleteSimplification]: AuthFilesystemWriteScope,
   [WS_METHODS.learnSuggestChangesFromSource]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnListSourceConflicts]: AuthFilesystemReadScope,
+  [WS_METHODS.learnGetKnowledge]: AuthFilesystemReadScope,
   [WS_METHODS.learnCompareCourseSources]: AuthOrchestrationOperateScope,
   [WS_METHODS.learnResolveSourceConflict]: AuthFilesystemWriteScope,
   [WS_METHODS.learnGetFreshness]: AuthFilesystemReadScope,

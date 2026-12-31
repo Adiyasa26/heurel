@@ -69,6 +69,7 @@ import {
 } from "./LearnErrors.ts";
 import * as LearnGitHistory from "./LearnGitHistory.ts";
 import { classifyLearnGenerationFailure } from "./LearnIntakeService.ts";
+import * as LearnKnowledgeStore from "./LearnKnowledgeStore.ts";
 import * as LearnMaterialService from "./LearnMaterialService.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
 import {
@@ -438,6 +439,7 @@ const make = Effect.gen(function* () {
   const overlay = yield* LearnOverlayService.LearnOverlayService;
   const registry = yield* LearnRegistryRepository;
   const shelf = yield* LearnShelfRepository.LearnShelfRepository;
+  const knowledge = yield* LearnKnowledgeStore.LearnKnowledgeStore;
   const drafts = yield* LearnDraftRepository.LearnDraftRepository;
   const chats = yield* LearnChats.LearnChats;
   const chapterWriter = yield* LearnChapterWriter.LearnChapterWriter;
@@ -1125,6 +1127,14 @@ const make = Effect.gen(function* () {
                   }),
                 ),
               );
+              yield* knowledge.removeCourse(entry.courseUid).pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning("learn course delete could not remove its saved picture", {
+                    courseUid: entry.courseUid,
+                    cause,
+                  }),
+                ),
+              );
             }
             return { entry, allDrafts };
           }),
@@ -1360,6 +1370,7 @@ export const layer = Layer.effect(LearnLibraryService, make).pipe(
       LearnChats.layer,
       LearnDraftRepository.layer,
       LearnRegistryRepositoryLayer,
+      LearnKnowledgeStore.layer,
       LearnShelfRepository.layer,
       LearnOverlayService.layer,
       LearnMaterialService.layer,

@@ -355,6 +355,7 @@ import * as LearnMaterialService from "./learn/LearnMaterialService.ts";
 import * as FirecrawlLocal from "./webReader/FirecrawlLocal.ts";
 import * as LearnIntakeService from "./learn/LearnIntakeService.ts";
 import * as LearnFreshnessService from "./learn/LearnFreshnessService.ts";
+import * as LearnKnowledge from "./learn/LearnKnowledge.ts";
 import * as LearnLibraryService from "./learn/LearnLibraryService.ts";
 import * as LearnMapIds from "./learn/LearnMapIds.ts";
 import * as LearnNotesDraftService from "./learn/LearnNotesDraftService.ts";
@@ -3535,6 +3536,7 @@ const layerWsRpc = (
         const learnSourceConflicts = yield* LearnSourceConflictService.LearnSourceConflictService;
         const learnFreshness = yield* LearnFreshnessService.LearnFreshnessService;
         const firecrawlLocal = yield* FirecrawlLocal.FirecrawlLocal;
+        const learnKnowledge = yield* LearnKnowledge.LearnKnowledge;
         const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
         const learnProfile = yield* LearnProfileService.LearnProfileService;
         const learnPracticeReview = yield* LearnPracticeReviewService.LearnPracticeReviewService;
@@ -3802,6 +3804,9 @@ const layerWsRpc = (
                       writeLessonIds: learnMapIds.write(input.workspaceRoot),
                     }),
                   ),
+                  Effect.tap(({ courseUid }) =>
+                    courseUid === undefined ? Effect.void : learnKnowledge.courseOpened(courseUid),
+                  ),
                 )
               : learn.getTree(input)
             ).pipe(Effect.mapError(toLearnRpcError)),
@@ -3884,6 +3889,8 @@ const layerWsRpc = (
             learnIntake.planIntake(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnGenerateWarmup]: (input) =>
             learnIntake.generateWarmup(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnGetKnowledge]: (input) =>
+            learnKnowledge.get(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnListLibrary]: (input) =>
             learnLibrary.listLibrary(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnGetDraft]: (input) => learnDrafts.get(input),
@@ -5589,6 +5596,7 @@ export const layer = Layer.unwrap(
     const learnSourceConflicts = yield* LearnSourceConflictService.LearnSourceConflictService;
     const learnFreshness = yield* LearnFreshnessService.LearnFreshnessService;
     const firecrawlLocal = yield* FirecrawlLocal.FirecrawlLocal;
+    const learnKnowledge = yield* LearnKnowledge.LearnKnowledge;
     const learnLibrary = yield* LearnLibraryService.LearnLibraryService;
     const learnProfile = yield* LearnProfileService.LearnProfileService;
     const learnNotes = yield* LearnNoteService.LearnNoteService;
@@ -5663,6 +5671,7 @@ export const layer = Layer.unwrap(
                     learnSourceReview,
                   ),
                   Layer.succeed(FirecrawlLocal.FirecrawlLocal, firecrawlLocal),
+                  Layer.succeed(LearnKnowledge.LearnKnowledge, learnKnowledge),
                   Layer.succeed(LearnLibraryService.LearnLibraryService, learnLibrary),
                   Layer.succeed(LearnProfileService.LearnProfileService, learnProfile),
                   LearnIntakeService.layer.pipe(

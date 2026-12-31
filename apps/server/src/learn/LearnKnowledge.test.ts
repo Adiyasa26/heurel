@@ -1,0 +1,315 @@
+// oxlint-disable effecttsgo/node-builtin-import -- the index is made from real course folders on disk
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+
+import * as ServerConfig from "../config.ts";
+import * as LearnKnowledge from "./LearnKnowledge.ts";
+import * as LearnKnowledgeStore from "./LearnKnowledgeStore.ts";
+import * as LearnLibraryService from "./LearnLibraryService.ts";
+import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
+import * as LearnService from "./LearnService.ts";
+
+const SECRET = "marmalade";
+const AT = "2026-12-30T10:00:00.000Z";
+
+const temporaryFolder = Effect.acquireRelease(
+  Effect.sync(() =>
+    NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "heurel-knowledge-"))),
+  ),
+  (dir) => Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+);
+
+const writeText = (root: string, rel: string, content: string) => {
+  const full = NodePath.join(root, rel);
+  NodeFS.mkdirSync(NodePath.dirname(full), { recursive: true });
+  NodeFS.writeFileSync(full, content, "utf8");
+};
+
+const readFolder = (dir: string): string =>
+  NodeFS.existsSync(dir)
+    ? NodeFS.readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => NodeFS.readFileSync(NodePath.join(entry.parentPath, entry.name), "utf8"))
+        .join("\n")
+    : "";
+
+const writeCourse = (root: string, id: string) => {
+  writeText(
+    root,
+    "course/tree.json",
+    JSON.stringify({
+      id,
+      title: `Course ${id}`,
+      nodes: [
+        { slug: "loops", title: "Loops", kind: "article" },
+        { slug: "fix", title: "Fix a loop", kind: "hands-on", prerequisites: ["loops"] },
+      ],
+    }),
+  );
+  writeText(root, "course/nodes/loops/material.md", `# Loops\n\nA text about ${SECRET} loops.`);
+  writeText(
+    root,
+    "course/nodes/fix/material.md",
+    "---\nkind: hands-on\ncheck:\n  command: node checks/fix.mjs\n---\n\n# Fix a loop\n\nFix it.",
+  );
+  writeText(root, "checks/fix.mjs", "process.exit(0);\n");
+  // The JSON files cannot be parsed, so opening one of them would fail the read.
+  writeText(root, ".heurel-learn/journal.md", `I wrote ${SECRET} here.`);
+  for (const file of ["margin-notes.json", "journal-proposals.json"]) {
+    writeText(root, `.heurel-learn/overlay/${id}/${file}`, `not json: ${SECRET}`);
+  }
+};
+
+const progressWithSecrets = JSON.stringify({
+  version: 1,
+  activeNodeSlug: "fix",
+  lastActiveAt: AT,
+  lastSessionHandoff: { nodeSlug: "fix", summary: SECRET, updatedAt: AT },
+  nodes: {
+    fix: {
+      hintLevel: 0,
+      lastCheck: {
+        passed: true,
+        exitCode: 0,
+        output: SECRET,
+        truncated: false,
+        usedDirenv: false,
+        ranAt: AT,
+        verifier: "shell",
+      },
+      checkHistory: [{ ranAt: AT, passed: true }],
+    },
+  },
+  mistakes: [
+    {
+      id: "mistake-1",
+      nodeSlug: "fix",
+      category: "concept",
+      summary: SECRET,
+      status: "active",
+      cleanReps: 0,
+      requiredCleanReps: 2,
+      createdAt: AT,
+      updatedAt: AT,
+    },
+  ],
+});
+
+/** Lists the registered courses as the library does; a test deletes one by taking it out. */
+const layerLibrary = Layer.effect(
+  LearnLibraryService.LearnLibraryService,
+  Effect.gen(function* () {
+    const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+    return {
+      listLibrary: () =>
+        Effect.map(registry.list, (entries) => ({
+          drafts: [],
+          courses: entries.map(({ courseId, courseUid, edition, workspaceRoot }) => ({
+            courseId,
+            courseUid,
+            edition,
+            workspaceRoot,
+            title: courseId,
+            ...(NodeFS.existsSync(workspaceRoot) ? {} : { issue: "missing_folder" }),
+          })),
+        })),
+    } as unknown as LearnLibraryService.LearnLibraryService["Service"];
+  }),
+);
+
+const makeLayer = (home: string) =>
+  LearnKnowledge.layer.pipe(
+    Layer.provide(layerLibrary),
+    Layer.provideMerge(Layer.merge(LearnService.layer, LearnKnowledgeStore.layer)),
+    Layer.provideMerge(LearnRegistryRepository.layer),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), home)),
+    Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+  );
+
+const register = Effect.fn("test.register")(function* (courseUid: string, workspaceRoot: string) {
+  const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+  const entry = LearnRegistryRepository.createLearnRegistryEntry({
+    courseUid,
+    courseId: courseUid,
+    workspaceRoot,
+    at: AT,
+  });
+  yield* registry.modify((entries) =>
+    Effect.succeed({ next: [...entries, entry], result: undefined }),
+  );
+});
+
+describe("LearnKnowledge", () => {
+  it.live("keeps results and titles, and never the learner's own words", () =>
+    Effect.gen(function* () {
+      const folder = yield* temporaryFolder;
+      const home = NodePath.join(folder, "home");
+      const [studied, fresh] = [NodePath.join(folder, "studied"), NodePath.join(folder, "fresh")];
+      writeCourse(studied, "studied");
+      writeCourse(fresh, "fresh");
+      writeText(studied, ".heurel-learn/progress/studied.json", progressWithSecrets);
+
+      yield* Effect.gen(function* () {
+        const knowledge = yield* LearnKnowledge.LearnKnowledge;
+        const learn = yield* LearnService.LearnService;
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        writeText(stateDir, "learn-state/profile.json", SECRET);
+        writeText(stateDir, "learn-state/courses/studied/private-notes.json", SECRET);
+        yield* register("studied", studied);
+        yield* register("fresh", fresh);
+
+        const read = yield* knowledge.get({ live: true });
+        expect(
+          read.courses.map(({ courseUid, lessons, source }) => ({
+            courseUid,
+            source,
+            states: lessons.map(({ shownIn, state }) => ({ state, shownIn })),
+          })),
+        ).toEqual([
+          {
+            courseUid: "fresh",
+            source: "available",
+            states: [{ state: "none" }, { state: "none" }],
+          },
+          {
+            courseUid: "studied",
+            source: "available",
+            states: [{ state: "alone", shownIn: "fix" }, { state: "alone" }],
+          },
+        ]);
+        // The library asks this on the way to the index.
+        yield* learn.getOverview({ workspaceRoot: fresh });
+
+        NodeFS.renameSync(studied, `${studied}-unplugged`);
+        const unplugged = yield* knowledge.get({ live: true });
+        expect(unplugged.courses[1]).toEqual({ ...read.courses[1], source: "missing" });
+        expect(yield* knowledge.get({ live: false })).toEqual(unplugged);
+
+        const saved = readFolder(NodePath.join(stateDir, "learn-state", "knowledge"));
+        expect(saved).toContain("Fix a loop");
+        expect(saved + JSON.stringify([read, unplugged])).not.toContain(SECRET);
+      }).pipe(Effect.provide(makeLayer(home)));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("counts a lesson passed alone that is locked again, and marks a changed check", () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryFolder;
+      const slugs = ["redone", "alone", "changed"];
+      writeText(
+        root,
+        "course/tree.json",
+        JSON.stringify({
+          id: "locked",
+          title: "Locked",
+          nodes: slugs.map((slug) => ({
+            slug,
+            title: slug,
+            kind: "hands-on",
+            prerequisites: slug === "redone" ? [] : ["redone"],
+          })),
+        }),
+      );
+      for (const slug of slugs) {
+        writeText(
+          root,
+          `course/nodes/${slug}/material.md`,
+          `---\nkind: hands-on\ncheck:\n  command: node checks/fix.mjs\n---\n\n# ${slug}\n\nText.`,
+        );
+      }
+      writeText(root, "checks/fix.mjs", "process.exit(0);\n");
+      const passed = JSON.parse(progressWithSecrets).nodes.fix;
+      writeText(
+        root,
+        ".heurel-learn/progress/locked.json",
+        JSON.stringify({
+          version: 1,
+          activeNodeSlug: "redone",
+          lastActiveAt: AT,
+          nodes: {
+            alone: passed,
+            changed: { ...passed, passedAssessmentRevision: "of an older check" },
+          },
+        }),
+      );
+      yield* Effect.gen(function* () {
+        const learn = yield* LearnService.LearnService;
+        const tree = yield* learn.getTree({ workspaceRoot: root });
+        expect(tree.nodes.map((node) => node.status)).toEqual(["active", "locked", "locked"]);
+        const read = yield* learn.readKnowledge({ workspaceRoot: root });
+        expect(read.lessons.map((lesson) => lesson.state)).toEqual(["none", "alone", "changed"]);
+      }).pipe(Effect.provide(makeLayer(NodePath.join(root, "home"))));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("tells a course that lost its private folder from another course in its place", () =>
+    Effect.gen(function* () {
+      const folder = yield* temporaryFolder;
+      const root = NodePath.join(folder, "course");
+      writeCourse(root, "map-id");
+      writeText(root, ".heurel-learn/progress/map-id.json", progressWithSecrets);
+      yield* Effect.gen(function* () {
+        const knowledge = yield* LearnKnowledge.LearnKnowledge;
+        yield* register("one", root);
+        const look = Effect.map(knowledge.get({ live: true }), ({ courses }) =>
+          courses.map(({ lessons, source }) => [source, ...lessons.map(({ slug }) => slug)]),
+        );
+        expect(yield* look).toEqual([["available", "loops", "fix"]]);
+
+        NodeFS.rmSync(NodePath.join(root, ".heurel-learn"), { recursive: true });
+        const treeFile = NodePath.join(root, "course/tree.json");
+        const tree = JSON.parse(NodeFS.readFileSync(treeFile, "utf8"));
+        writeText(root, "course/tree.json", JSON.stringify({ ...tree, id: "another-id" }));
+        expect(yield* look).toEqual([["available", "loops", "fix"]]);
+
+        writeText(root, ".heurel-learn/progress/another-id.json", progressWithSecrets);
+        yield* look;
+        NodeFS.rmSync(root, { recursive: true });
+        const nodes = [{ slug: "chords", title: "Chords", kind: "article" }];
+        writeText(root, "course/tree.json", JSON.stringify({ id: "x", title: "Guitar", nodes }));
+        expect(yield* look).toEqual([["missing", "loops", "fix"]]);
+      }).pipe(Effect.provide(makeLayer(NodePath.join(folder, "home"))));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("never brings back a deleted course, or an older look at one", () =>
+    Effect.gen(function* () {
+      const folder = yield* temporaryFolder;
+      const root = NodePath.join(folder, "course");
+      yield* Effect.gen(function* () {
+        const store = yield* LearnKnowledgeStore.LearnKnowledgeStore;
+        const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+        const course = { courseUid: "one", workspaceRoot: root };
+        yield* register("one", root);
+        const entry = (title: string) => () => ({
+          version: 1 as const,
+          courseUid: "one",
+          courseId: "one",
+          title,
+          source: "available" as const,
+          readAt: AT,
+          chapters: [],
+          lessons: [],
+        });
+
+        const slow = yield* store.beginLook;
+        yield* store.saveCourse(yield* store.beginLook, course, entry("Newer"));
+        yield* store.saveCourse(slow, course, entry("Older"));
+        expect((yield* store.getCourse("one"))?.title).toBe("Newer");
+
+        const whileDeleting = yield* store.beginLook;
+        yield* registry.modify(() => Effect.succeed({ next: [], result: undefined }));
+        yield* store.removeCourse("one");
+        yield* store.saveCourse(whileDeleting, course, entry("Back"));
+        expect(yield* store.getCourse("one")).toBeUndefined();
+      }).pipe(Effect.provide(makeLayer(NodePath.join(folder, "home"))));
+    }).pipe(Effect.scoped),
+  );
+});

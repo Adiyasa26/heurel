@@ -2814,6 +2814,66 @@ export type LearnLibrarySnapshot = typeof LearnLibrarySnapshot.Type;
 export const LearnListLibraryInput = Schema.Struct({});
 export type LearnListLibraryInput = typeof LearnListLibraryInput.Type;
 
+/** What the learner showed for one lesson. Its own result, whether or not the lesson is locked now. */
+const LearnKnowledgeState = Schema.Literals([
+  /** The course's results cannot be read. */
+  "unknown",
+  /** Passed alone, and the check changed since. */
+  "changed",
+  "tested-out",
+  "alone",
+  "with-help",
+  /** An article that was read. Reading never proves anything. */
+  "read",
+  "none",
+]);
+
+export const LearnKnowledgeLesson = Schema.Struct({
+  slug: LearnSlug,
+  lessonId: Schema.optional(LearnLessonId),
+  title: Schema.String,
+  cluster: Schema.optional(LearnSlug),
+  kind: LearnNodeKind,
+  role: Schema.optional(LearnNodeRole),
+  /** False while the lesson is only planned. */
+  written: Schema.Boolean,
+  hasCheck: Schema.Boolean,
+  state: LearnKnowledgeState,
+  /** The practice lesson that proved this article. */
+  shownIn: Schema.optional(LearnSlug),
+});
+export type LearnKnowledgeLesson = typeof LearnKnowledgeLesson.Type;
+
+/** A course as the map of all courses shows it: titles and results, never a lesson's text. */
+export const LearnKnowledgeCourse = Schema.Struct({
+  courseUid: LearnCourseUid,
+  courseId: LearnCourseId,
+  title: Schema.String,
+  workspaceRoot: Schema.String,
+  /** A course that is not available keeps its last picture. */
+  source: Schema.Literals(["available", "missing", "unreadable"]),
+  isArchived: Schema.Boolean,
+  createdAt: IsoDateTime,
+  /** When Heurel last read the course. Missing when nothing was ever saved of it. */
+  readAt: Schema.optional(IsoDateTime),
+  chapters: Schema.Array(
+    Schema.Struct({ id: LearnCluster.fields.id, title: LearnCluster.fields.title }),
+  ),
+  /** In course order, without the lessons that the learner split off. */
+  lessons: Schema.Array(LearnKnowledgeLesson),
+});
+export type LearnKnowledgeCourse = typeof LearnKnowledgeCourse.Type;
+
+/** Not live answers from what was saved last; live reads every course first. */
+export const LearnGetKnowledgeInput = Schema.Struct({ live: Schema.Boolean });
+export type LearnGetKnowledgeInput = typeof LearnGetKnowledgeInput.Type;
+
+export const LearnKnowledge = Schema.Struct({
+  /** The oldest course first, so a course keeps its place. */
+  courses: Schema.Array(LearnKnowledgeCourse),
+});
+export type LearnKnowledge = typeof LearnKnowledge.Type;
+
 export const LearnGetDraftInput = Schema.Struct({
   draftId: Schema.optional(LearnDraftId),
   planningThreadId: Schema.optional(ThreadId),
