@@ -652,6 +652,8 @@ import {
   LearnSuggestChangesFromSourceResult,
   LearnCompareCourseSourcesInput,
   LearnCompareCourseSourcesResult,
+  LearnGetKnowledgeInput,
+  LearnKnowledge,
   LearnListSourceConflictsInput,
   LearnListSourceConflictsResult,
   LearnCheckFreshnessInput,
@@ -976,6 +978,7 @@ export const WS_METHODS = {
   learnPlanIntake: "learn.planIntake",
   learnGenerateWarmup: "learn.generateWarmup",
   learnListLibrary: "learn.listLibrary",
+  learnGetKnowledge: "learn.getKnowledge",
   learnGetDraft: "learn.getDraft",
   learnSubscribeDrafts: "learn.subscribeDrafts",
   learnEnsureDraft: "learn.ensureDraft",
@@ -2196,6 +2199,12 @@ const WsLearnPlanIntakeRpc = Rpc.make(WS_METHODS.learnPlanIntake, {
 const WsLearnGenerateWarmupRpc = Rpc.make(WS_METHODS.learnGenerateWarmup, {
   payload: LearnGenerateWarmupInput,
   success: LearnGenerateWarmupResult,
+  error: LearnRpcFailure,
+});
+
+const WsLearnGetKnowledgeRpc = Rpc.make(WS_METHODS.learnGetKnowledge, {
+  payload: LearnGetKnowledgeInput,
+  success: LearnKnowledge,
   error: LearnRpcFailure,
 });
 
@@ -3652,6 +3661,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnPlanIntakeRpc,
   WsLearnGenerateWarmupRpc,
   WsLearnListLibraryRpc,
+  WsLearnGetKnowledgeRpc,
   WsLearnGetDraftRpc,
   WsLearnSubscribeDraftsRpc,
   WsLearnEnsureDraftRpc,

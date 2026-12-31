@@ -1,0 +1,228 @@
+import type {
+  LearnGetKnowledgeInput,
+  LearnGetTreeInput,
+  LearnKnowledge as LearnKnowledgeAnswer,
+  LearnKnowledgeCourse,
+} from "@heurel/contracts/learn";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+
+import type { LearnError } from "./LearnErrors.ts";
+import * as LearnKnowledgeStore from "./LearnKnowledgeStore.ts";
+import * as LearnLibraryService from "./LearnLibraryService.ts";
+import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
+import * as LearnService from "./LearnService.ts";
+
+const COURSES_AT_ONCE = 4;
+
+/**
+ * What the learner can do over all courses. Results stay in their course: this is an index of them
+ * that is made again whenever a course is read, and never writes into a course folder.
+ */
+export class LearnKnowledge extends Context.Service<
+  LearnKnowledge,
+  {
+    readonly get: (
+      input: LearnGetKnowledgeInput,
+    ) => Effect.Effect<LearnKnowledgeAnswer, LearnError>;
+    /** Brings one course up to date in the background, so opening it never waits. */
+    readonly courseOpened: (input: Pick<LearnGetTreeInput, "workspaceRoot">) => Effect.Effect<void>;
+  }
+>()("heurel/learn/LearnKnowledge") {}
+
+type Entry = LearnKnowledgeStore.LearnKnowledgeEntry;
+type RegistryEntry = LearnRegistryRepository.LearnRegistryEntry;
+type Unavailable = Exclude<LearnKnowledgeCourse["source"], "available">;
+
+/** An unplugged course keeps what the learner showed; one that cannot be read may say otherwise now. */
+const unavailableEntry = (entry: Entry, source: Unavailable): Entry =>
+  entry.source === source
+    ? entry
+    : {
+        ...entry,
+        source,
+        lessons:
+          source === "missing"
+            ? entry.lessons
+            : entry.lessons.map(({ shownIn: _shownIn, ...lesson }) => ({
+                ...lesson,
+                state: "unknown",
+              })),
+      };
+
+const make = Effect.gen(function* () {
+  const learn = yield* LearnService.LearnService;
+  const library = yield* LearnLibraryService.LearnLibraryService;
+  const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+  const store = yield* LearnKnowledgeStore.LearnKnowledgeStore;
+  const serviceScope = yield* Effect.scope;
+
+  const toCourse = (
+    { archivedAt, courseId, courseUid, createdAt, title, workspaceRoot }: RegistryEntry,
+    entry: Entry | undefined,
+    source: Unavailable = "missing",
+  ): LearnKnowledgeCourse => {
+    const registered = {
+      courseUid,
+      workspaceRoot,
+      createdAt,
+      isArchived: archivedAt !== undefined,
+    };
+    if (entry === undefined) {
+      return {
+        ...registered,
+        courseId,
+        title: title ?? courseId,
+        source,
+        chapters: [],
+        lessons: [],
+      };
+    }
+    const { pinned: _pinned, version: _version, ...picture } = entry;
+    return { ...picture, ...registered };
+  };
+
+  const markUnavailable = Effect.fnUntraced(function* (course: RegistryEntry, source: Unavailable) {
+    const look = yield* store.beginLook(course);
+    return yield* store.saveCourse(look, (current) => current && unavailableEntry(current, source));
+  });
+
+  const readCourse = Effect.fn("LearnKnowledge.readCourse")(function* (course: RegistryEntry) {
+    const { courseUid, workspaceRoot } = course;
+    const look = yield* store.beginLook(course);
+    const read = yield* learn.readKnowledge({ workspaceRoot }).pipe(
+      Effect.catchTags({
+        LearnWorkspaceInvalidError: () => Effect.succeed("missing" as const),
+        LearnCourseNotFoundError: () => Effect.succeed("missing" as const),
+      }),
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not read a Learn course for the map of all courses.", {
+          courseUid,
+          cause,
+        }).pipe(Effect.as("unreadable" as const)),
+      ),
+    );
+    const readAt = DateTime.formatIso(yield* DateTime.now);
+    return yield* store.saveCourse(look, (current) => {
+      if (typeof read === "string") return current && unavailableEntry(current, read);
+      const { courseUid: foundUid, ...picture } = read;
+      const isSameCourse =
+        foundUid === undefined ? current?.pinned !== true : foundUid === courseUid;
+      if (!isSameCourse) return current && unavailableEntry(current, "missing");
+      return {
+        version: 1,
+        courseUid,
+        pinned: foundUid !== undefined,
+        source: "available",
+        readAt,
+        ...picture,
+      };
+    });
+  });
+
+  const refreshAll = Effect.fn("LearnKnowledge.refreshAll")(function* () {
+    const rows = (yield* library.listLibrary({})).courses.filter(
+      (row) => row.issue !== "duplicate",
+    );
+    const entries = new Map((yield* registry.list).map((entry) => [entry.courseUid, entry]));
+    // The saved answer shows the library's courses too, so what it left out loses its picture.
+    const shown = new Set<string>(rows.map((row) => row.courseUid));
+    yield* Effect.forEach(
+      [...entries.keys()].filter((courseUid) => !shown.has(courseUid)),
+      store.removeCourse,
+      { concurrency: COURSES_AT_ONCE },
+    );
+    const courses = yield* Effect.forEach(
+      rows,
+      Effect.fnUntraced(function* (row) {
+        const course = entries.get(row.courseUid);
+        // Deleted since the library was read.
+        if (course === undefined) return [];
+        if (row.issue === "missing_folder") {
+          return [toCourse(course, yield* markUnavailable(course, "missing"), "missing")];
+        }
+        if (row.issue === "unreadable") {
+          return [toCourse(course, yield* markUnavailable(course, "unreadable"), "unreadable")];
+        }
+        return [toCourse(course, yield* readCourse(course), "unreadable")];
+      }),
+      { concurrency: COURSES_AT_ONCE },
+    );
+    return courses.flat();
+  });
+
+  const savedCourses = Effect.fn("LearnKnowledge.savedCourses")(function* () {
+    const courses = yield* Effect.forEach(
+      yield* registry.list,
+      Effect.fnUntraced(function* (course) {
+        const entry = yield* store.getCourse(course.courseUid);
+        return entry === undefined ? [] : [toCourse(course, entry)];
+      }),
+      { concurrency: 8 },
+    );
+    return courses.flat();
+  });
+
+  let running: Fiber.Fiber<ReadonlyArray<LearnKnowledgeCourse>, LearnError> | undefined;
+  /** One at a time, for everyone who asks. In the server's scope, so none of them can end it. */
+  const refreshedCourses = Effect.suspend(() =>
+    running === undefined
+      ? refreshAll().pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              running = undefined;
+            }),
+          ),
+          Effect.forkIn(serviceScope),
+          Effect.tap((fiber) =>
+            Effect.sync(() => {
+              running = fiber;
+            }),
+          ),
+        )
+      : Effect.succeed(running),
+  ).pipe(Effect.flatMap(Fiber.join));
+
+  const refreshInBackground = Effect.fn("LearnKnowledge.refreshInBackground")(
+    function* (find: (entry: RegistryEntry) => boolean) {
+      const course = (yield* registry.list).find(find);
+      if (course !== undefined) yield* readCourse(course);
+    },
+    Effect.catch((cause) =>
+      Effect.logWarning("Could not update a course for the map of all courses.", { cause }),
+    ),
+    Effect.forkIn(serviceScope),
+    Effect.asVoid,
+  );
+
+  yield* learn.onResultSaved(({ courseUid }) =>
+    refreshInBackground((entry) => entry.courseUid === courseUid),
+  );
+
+  const courseOpened: LearnKnowledge["Service"]["courseOpened"] = ({ workspaceRoot }) => {
+    const key = LearnRegistryRepository.learnRegistryPathKey(workspaceRoot);
+    return refreshInBackground(
+      (entry) => LearnRegistryRepository.learnRegistryPathKey(entry.workspaceRoot) === key,
+    );
+  };
+
+  const get: LearnKnowledge["Service"]["get"] = Effect.fn("LearnKnowledge.get")(function* ({
+    live,
+  }) {
+    const courses = yield* live ? refreshedCourses : savedCourses();
+    return {
+      courses: courses.toSorted(
+        (a, b) => a.createdAt.localeCompare(b.createdAt) || a.courseUid.localeCompare(b.courseUid),
+      ),
+    };
+  });
+
+  return LearnKnowledge.of({ get, courseOpened });
+});
+
+export const layer = Layer.effect(LearnKnowledge, make).pipe(
+  Layer.provide(Layer.mergeAll(LearnRegistryRepository.layer, LearnKnowledgeStore.layer)),
+);

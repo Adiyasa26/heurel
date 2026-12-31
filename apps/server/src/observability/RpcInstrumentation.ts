@@ -241,6 +241,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.learnPlanIntake]: "learn",
   [WS_METHODS.learnGenerateWarmup]: "learn",
   [WS_METHODS.learnListLibrary]: "learn",
+  [WS_METHODS.learnGetKnowledge]: "learn",
   [WS_METHODS.learnGetDraft]: "learn",
   [WS_METHODS.learnSubscribeDrafts]: "learn",
   [WS_METHODS.learnEnsureDraft]: "learn",

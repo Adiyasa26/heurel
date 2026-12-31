@@ -37,6 +37,7 @@ import {
   type LearnGlossaryEntry,
   type LearnJournalEntry,
   type LearnJournalProposal,
+  type LearnKnowledgeCourse,
   type LearnKnowledgeRelationship,
   type LearnListResultsInput,
   type LearnMarkReadInput,
@@ -102,6 +103,7 @@ import {
   parseSafeCheckArgv,
 } from "@heurel/shared/learnCompiler";
 import { computeFsrsRetrievability, isFsrsDue, reviewFsrsCard } from "@heurel/shared/learnFsrs";
+import { type LearnKnowledgeFacts, learnKnowledgeResults } from "@heurel/shared/learnKnowledge";
 import type { LearnNotebookCourse } from "@heurel/shared/learnNotebook";
 import { parseLearnPracticeUrl } from "@heurel/shared/learnPracticeUrl";
 import {
@@ -279,6 +281,14 @@ export class LearnService extends Context.Service<
      * Which course a folder holds, also when its map is broken. A course that was never opened has
      * no uid. With `isUnreadable` it can have one that nobody can read.
      */
+    /**
+     * What the learner showed in each authored lesson, for the index over all courses. It never opens
+     * a private file besides the results, and never changes the course: results in an older format are
+     * unknown until the learner opens it.
+     */
+    readonly readKnowledge: (input: {
+      readonly workspaceRoot: string;
+    }) => Effect.Effect<LearnCourseKnowledge, LearnError>;
     readonly findCourseUid: (input: {
       readonly workspaceRoot: string;
     }) => Effect.Effect<
@@ -522,6 +532,13 @@ export interface LearnCourseOverview extends LearnCourseResults.LearnCourseSumma
   readonly courseIdSource: LearnCourseIdSource;
   readonly courseUid?: string | undefined;
   readonly goal?: string | undefined;
+}
+
+export interface LearnCourseKnowledge extends Pick<
+  LearnKnowledgeCourse,
+  "courseId" | "title" | "chapters" | "lessons"
+> {
+  readonly courseUid?: string | undefined;
 }
 
 interface CourseNode {
@@ -2409,7 +2426,8 @@ const make = Effect.gen(function* () {
     readonly resultsKey?: string | undefined;
   }
 
-  const readFiles = Effect.fn("LearnService.readFiles")(function* (input: CourseInput) {
+  /** The lessons without anything that the learner wrote: the journal is left empty. */
+  const readLessonFiles = Effect.fn("LearnService.readLessonFiles")(function* (input: CourseInput) {
     const workspace = yield* overlay.resolveWorkspace(input.workspaceRoot);
     const mapRead = yield* readMap(workspace, input.courseId);
     const { found } = mapRead;
@@ -2417,10 +2435,20 @@ const make = Effect.gen(function* () {
       workspace,
       course: yield* loadCourse(workspace, mapRead),
       patches: yield* overlay.readPatches(workspace, found.courseId),
-      journal: yield* overlay.readJournal(workspace),
-      journalProposals: yield* overlay.readJournalProposals(workspace, found.courseId),
+      journal: [],
+      journalProposals: [],
     };
     return { found, files };
+  });
+
+  const readFiles = Effect.fn("LearnService.readFiles")(function* (input: CourseInput) {
+    const { files, found } = yield* readLessonFiles(input);
+    const withJournal: CourseFiles = {
+      ...files,
+      journal: yield* overlay.readJournal(files.workspace),
+      journalProposals: yield* overlay.readJournalProposals(files.workspace, found.courseId),
+    };
+    return { found, files: withJournal };
   });
 
   const excludedFilesForNode = (
@@ -2797,11 +2825,76 @@ const make = Effect.gen(function* () {
       };
       // Only a course without a readable progress file needs its lessons for this.
       const noted = yield* results.lookAtSummary(found, () =>
-        readFiles(input).pipe(Effect.map(({ files }) => toCourseMap(describeCourse(files, [])))),
+        readLessonFiles(input).pipe(
+          Effect.map(({ files }) => toCourseMap(describeCourse(files, []))),
+        ),
       );
       return { ...noted, ...course, title };
     },
   );
+
+  const readKnowledge: LearnService["Service"]["readKnowledge"] = Effect.fn(
+    "LearnService.readKnowledge",
+  )(function* (input) {
+    const { files, found } = yield* readLessonFiles(input);
+    const described = describeCourse(files, []);
+    const looked = yield* results.look(found, toCourseMap(described));
+    const state = assemble(
+      looked.lessons.length === 0 ? described : describeCourse(files, looked.lessons),
+      looked,
+    );
+    const areResultsKnown = looked.issue === undefined;
+    const lessons = state.nodes.filter((node) => !node.isOverlaySplit);
+    const facts = yield* Effect.forEach(
+      lessons,
+      Effect.fnUntraced(function* (node) {
+        const progress = nodeProgress(state.progress, node.slug);
+        const statusBeforeLocks = masteryBeforeLocks(node, progress).status;
+        // Reading the check's files is only worth it for a lesson that it can change.
+        const checkChanged =
+          areResultsKnown &&
+          statusBeforeLocks === "owned" &&
+          progress.passedAssessmentRevision !== undefined &&
+          hasCheckChangedSincePass(
+            statusBeforeLocks,
+            progress,
+            yield* computeNodeAssessmentRevision(node, state.workspace),
+          );
+        return {
+          slug: node.slug,
+          kind: node.kind,
+          role: node.role,
+          prerequisites: node.prerequisites,
+          companionOf: node.companionOf,
+          hasCheck: node.hasCheck,
+          handsOn: node.handsOn,
+          statusBeforeLocks,
+          testedOut: progress.testedOut === true,
+          checkChanged,
+          isRead: progress.readAt !== undefined,
+        } satisfies LearnKnowledgeFacts;
+      }),
+      { concurrency: 8 },
+    );
+    const shown = learnKnowledgeResults(facts, areResultsKnown);
+    return {
+      courseId: found.courseId,
+      courseUid: looked.found.courseUid,
+      title: state.course.title,
+      chapters: (state.course.clusters ?? []).map(({ id, title }) => ({ id, title })),
+      lessons: lessons.map((node, index) => ({
+        slug: node.slug,
+        ...lessonIdOf(state, node),
+        title: node.title,
+        ...(node.cluster === undefined ? {} : { cluster: node.cluster }),
+        kind: node.kind,
+        ...(node.role === undefined ? {} : { role: node.role }),
+        written: node.readiness !== "planned",
+        hasCheck: node.hasCheck,
+        ...shown[index]!,
+      })),
+    };
+  });
 
   /** Without the authored id, which only names a course that has nothing else to go by. */
   const findUnread = Effect.fnUntraced(function* (workspaceRoot: string) {
@@ -5467,6 +5560,7 @@ const make = Effect.gen(function* () {
     getTree,
     openCourse,
     getOverview,
+    readKnowledge,
     findCourseUid,
     listResults,
     chooseResults,

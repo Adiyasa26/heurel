@@ -88,7 +88,11 @@ describe("RPC authorization scopes", () => {
   });
 
   it("lets readers see connected courses and requires operate access to update them", () => {
-    for (const method of [WS_METHODS.learnGetTree, WS_METHODS.learnConnectedCourses]) {
+    for (const method of [
+      WS_METHODS.learnGetTree,
+      WS_METHODS.learnConnectedCourses,
+      WS_METHODS.learnGetKnowledge,
+    ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemReadScope);
     }
     expect(requiredScopeForRpcMethod(WS_METHODS.learnUpdateConnectedCourse)).toBe(
