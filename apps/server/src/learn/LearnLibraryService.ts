@@ -69,6 +69,7 @@ import {
 } from "./LearnErrors.ts";
 import * as LearnGitHistory from "./LearnGitHistory.ts";
 import { classifyLearnGenerationFailure } from "./LearnIntakeService.ts";
+import { removeCourseFromIdeas } from "./learnIdeas.ts";
 import * as LearnKnowledgeStore from "./LearnKnowledgeStore.ts";
 import * as LearnMaterialService from "./LearnMaterialService.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
@@ -1135,6 +1136,18 @@ const make = Effect.gen(function* () {
                   }),
                 ),
               );
+              yield* knowledge
+                .changeLinks((links) =>
+                  Effect.succeed({ next: removeCourseFromIdeas(links, entry.courseUid) }),
+                )
+                .pipe(
+                  Effect.catch((cause) =>
+                    Effect.logWarning("learn course delete could not remove its shared ideas", {
+                      courseUid: entry.courseUid,
+                      cause,
+                    }),
+                  ),
+                );
             }
             return { entry, allDrafts };
           }),

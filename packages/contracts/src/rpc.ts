@@ -653,6 +653,10 @@ import {
   LearnCompareCourseSourcesInput,
   LearnCompareCourseSourcesResult,
   LearnGetKnowledgeInput,
+  LearnIdeaChange,
+  LearnJoinIdeasInput,
+  LearnKeepIdeasApartInput,
+  LearnSeparateIdeaInput,
   LearnKnowledge,
   LearnListSourceConflictsInput,
   LearnListSourceConflictsResult,
@@ -979,6 +983,9 @@ export const WS_METHODS = {
   learnGenerateWarmup: "learn.generateWarmup",
   learnListLibrary: "learn.listLibrary",
   learnGetKnowledge: "learn.getKnowledge",
+  learnJoinIdeas: "learn.joinIdeas",
+  learnKeepApart: "learn.keepApart",
+  learnSeparateIdea: "learn.separateIdea",
   learnGetDraft: "learn.getDraft",
   learnSubscribeDrafts: "learn.subscribeDrafts",
   learnEnsureDraft: "learn.ensureDraft",
@@ -2205,6 +2212,24 @@ const WsLearnGenerateWarmupRpc = Rpc.make(WS_METHODS.learnGenerateWarmup, {
 const WsLearnGetKnowledgeRpc = Rpc.make(WS_METHODS.learnGetKnowledge, {
   payload: LearnGetKnowledgeInput,
   success: LearnKnowledge,
+  error: LearnRpcFailure,
+});
+
+const WsLearnJoinIdeasRpc = Rpc.make(WS_METHODS.learnJoinIdeas, {
+  payload: LearnJoinIdeasInput,
+  success: LearnIdeaChange,
+  error: LearnRpcFailure,
+});
+
+const WsLearnKeepApartRpc = Rpc.make(WS_METHODS.learnKeepApart, {
+  payload: LearnKeepIdeasApartInput,
+  success: LearnIdeaChange,
+  error: LearnRpcFailure,
+});
+
+const WsLearnSeparateIdeaRpc = Rpc.make(WS_METHODS.learnSeparateIdea, {
+  payload: LearnSeparateIdeaInput,
+  success: LearnIdeaChange,
   error: LearnRpcFailure,
 });
 
@@ -3662,6 +3687,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnGenerateWarmupRpc,
   WsLearnListLibraryRpc,
   WsLearnGetKnowledgeRpc,
+  WsLearnJoinIdeasRpc,
+  WsLearnKeepApartRpc,
+  WsLearnSeparateIdeaRpc,
   WsLearnGetDraftRpc,
   WsLearnSubscribeDraftsRpc,
   WsLearnEnsureDraftRpc,

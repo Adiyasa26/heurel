@@ -1,15 +1,28 @@
 import type {
   LearnGetKnowledgeInput,
+  LearnIdeaChange,
+  LearnJoinIdeasInput,
+  LearnKeepIdeasApartInput,
   LearnKnowledge as LearnKnowledgeAnswer,
   LearnKnowledgeCourse,
+  LearnSeparateIdeaInput,
 } from "@heurel/contracts/learn";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 
 import type { LearnError } from "./LearnErrors.ts";
+import {
+  joinIdeas,
+  keepIdeasApart,
+  learnIdeaCourses,
+  type LearnIdeaLinks,
+  learnIdeasAnswer,
+  separateIdea,
+} from "./learnIdeas.ts";
 import * as LearnKnowledgeStore from "./LearnKnowledgeStore.ts";
 import * as LearnLibraryService from "./LearnLibraryService.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
@@ -29,6 +42,14 @@ export class LearnKnowledge extends Context.Service<
     ) => Effect.Effect<LearnKnowledgeAnswer, LearnError>;
     /** Brings one course up to date in the background, so opening it never waits. */
     readonly courseOpened: (courseUid: string) => Effect.Effect<void>;
+    /** These change what the learner decided, and never a result. */
+    readonly joinIdeas: (input: LearnJoinIdeasInput) => Effect.Effect<LearnIdeaChange, LearnError>;
+    readonly keepApart: (
+      input: LearnKeepIdeasApartInput,
+    ) => Effect.Effect<LearnIdeaChange, LearnError>;
+    readonly separateIdea: (
+      input: LearnSeparateIdeaInput,
+    ) => Effect.Effect<LearnIdeaChange, LearnError>;
   }
 >()("heurel/learn/LearnKnowledge") {}
 
@@ -65,11 +86,18 @@ const isAt = (workspaceRoot: string) => {
     LearnRegistryRepository.learnRegistryPathKey(entry.workspaceRoot) === key;
 };
 
+/** The oldest first, so a course keeps its place whatever happens to the others. */
+const inOrder = (courses: ReadonlyArray<LearnKnowledgeCourse>) =>
+  courses.toSorted(
+    (a, b) => a.createdAt.localeCompare(b.createdAt) || a.courseUid.localeCompare(b.courseUid),
+  );
+
 const make = Effect.gen(function* () {
   const learn = yield* LearnService.LearnService;
   const library = yield* LearnLibraryService.LearnLibraryService;
   const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
   const store = yield* LearnKnowledgeStore.LearnKnowledgeStore;
+  const random = yield* SecureRandom.SecureRandom;
   const serviceScope = yield* Effect.scope;
 
   const toCourse = (
@@ -223,18 +251,73 @@ const make = Effect.gen(function* () {
 
   yield* learn.onResultSaved(({ courseUid }) => refreshInBackground(courseUid));
 
+  const ideaCourses = (courses: ReadonlyArray<LearnKnowledgeCourse>) =>
+    Effect.map(registry.list, (entries) =>
+      learnIdeaCourses(
+        inOrder(courses),
+        new Map(
+          entries.flatMap(({ courseUid, forkedFrom }) =>
+            forkedFrom === undefined ? [] : [[courseUid, forkedFrom] as const],
+          ),
+        ),
+      ),
+    );
+
   const get: LearnKnowledge["Service"]["get"] = Effect.fn("LearnKnowledge.get")(function* ({
     live,
   }) {
     const courses = yield* live ? refreshedCourses : savedCourses();
+    const { areDamaged, links } = yield* store.links;
     return {
-      courses: courses.toSorted(
-        (a, b) => a.createdAt.localeCompare(b.createdAt) || a.courseUid.localeCompare(b.courseUid),
-      ),
+      ...learnIdeasAnswer(links, yield* ideaCourses(courses)),
+      ...(areDamaged ? { areIdeasDamaged: true } : {}),
+      courses: inOrder(courses),
     };
   });
 
-  return LearnKnowledge.of({ get, courseOpened: refreshInBackground });
+  /** From the saved pictures, which are what the learner saw. */
+  const changeIdeas = (
+    change: (
+      links: LearnIdeaLinks,
+      courses: ReturnType<typeof learnIdeaCourses>,
+    ) => ReturnType<typeof joinIdeas>,
+  ) =>
+    store
+      .changeLinks((links) =>
+        Effect.gen(function* () {
+          return change(links, yield* ideaCourses(yield* savedCourses()));
+        }),
+      )
+      .pipe(Effect.map(({ outcome }): LearnIdeaChange => ({ outcome })));
+
+  const join: LearnKnowledge["Service"]["joinIdeas"] = Effect.fn("LearnKnowledge.joinIdeas")(
+    function* ({ evenIfKeptApart = false, lessons }) {
+      const id = yield* random.uuidV4().pipe(Effect.orDie);
+      return yield* changeIdeas((links, courses) =>
+        joinIdeas(links, courses, { lessons, evenIfKeptApart, id }),
+      );
+    },
+  );
+
+  const keepApart: LearnKnowledge["Service"]["keepApart"] = Effect.fn("LearnKnowledge.keepApart")(
+    function* (input) {
+      return yield* changeIdeas((links, courses) => keepIdeasApart(links, courses, input));
+    },
+  );
+
+  const separate: LearnKnowledge["Service"]["separateIdea"] = Effect.fn(
+    "LearnKnowledge.separateIdea",
+  )(function* (input) {
+    return yield* changeIdeas((links, courses) => separateIdea(links, courses, input));
+  });
+
+  return LearnKnowledge.of({
+    get,
+    courseOpened: refreshInBackground,
+    joinIdeas: join,
+    keepApart,
+    separateIdea: separate,
+  });
 });
 
 export const layer = Layer.effect(LearnKnowledge, make).pipe(

@@ -2,15 +2,18 @@ import { LearnCourseUid, LearnKnowledgeCourse } from "@heurel/contracts/learn";
 import { writeFileStringAtomically } from "@heurel/shared/atomicWrite";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
 import { LearnStorageError } from "./LearnErrors.ts";
+import { EMPTY_IDEA_LINKS, LearnIdeaLinks } from "./learnIdeas.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 
 /** What is kept of a course. Where it is and whether it is archived comes from the registry. */
@@ -30,15 +33,20 @@ const LearnKnowledgeEntryJson = Schema.fromJsonString(LearnKnowledgeEntry);
 const decodeEntry = Schema.decodeUnknownOption(LearnKnowledgeEntryJson);
 const encodeEntry = Schema.encodeEffect(LearnKnowledgeEntryJson);
 
+const LearnIdeaLinksJson = Schema.fromJsonString(LearnIdeaLinks);
+const decodeLinks = Schema.decodeUnknownEffect(LearnIdeaLinksJson);
+const encodeLinks = Schema.encodeEffect(LearnIdeaLinksJson);
+
 interface LearnKnowledgeCourseAt {
   readonly courseUid: string;
   readonly workspaceRoot: string;
 }
 
 /**
- * `<stateDir>/learn-state/knowledge/courses/<courseUid>.json`: a copy of what the courses say, which
- * can be deleted at any time, so a file that fails is logged and never costs the learner an answer.
- * Below the library, because deleting a course removes its file.
+ * In `<stateDir>/learn-state/knowledge`. `courses/<courseUid>.json` is a copy of what the courses
+ * say, which can be deleted at any time, so a file that fails is logged and never costs the learner
+ * an answer. `links.json` holds the learner's own decisions, which nothing can make again.
+ * Below the library, because deleting a course removes it from both.
  */
 export class LearnKnowledgeStore extends Context.Service<
   LearnKnowledgeStore,
@@ -61,6 +69,15 @@ export class LearnKnowledgeStore extends Context.Service<
       courseUid: string,
       look?: number,
     ) => Effect.Effect<void, LearnStorageError>;
+    readonly links: Effect.Effect<{
+      readonly links: LearnIdeaLinks;
+      /** Something is lost or cannot be read, which the learner must see. */
+      readonly areDamaged: boolean;
+    }>;
+    /** One at a time. `change` answers without `next` when nothing changes. */
+    readonly changeLinks: <A extends { readonly next?: LearnIdeaLinks | undefined }, E>(
+      change: (current: LearnIdeaLinks) => Effect.Effect<A, E>,
+    ) => Effect.Effect<A, E | LearnStorageError>;
   }
 >()("heurel/learn/LearnKnowledgeStore") {}
 
@@ -153,7 +170,84 @@ const make = Effect.gen(function* () {
     (effect, courseUid) => locks.withLock(courseUid, effect),
   );
 
-  return LearnKnowledgeStore.of({ getCourse, beginLook, saveCourse, removeCourse });
+  const linksPath = path.join(config.stateDir, "learn-state", "knowledge", "links.json");
+  const linksLock = yield* Semaphore.make(1);
+  /** Until the next start, so the learner sees it although the file starts again. */
+  let wereSetAside = false;
+
+  /** Fails when the file is there and cannot be read or set aside, so it is never written over. */
+  const readLinks = Effect.fnUntraced(function* () {
+    const text = yield* fileSystem.readFileString(linksPath).pipe(
+      Effect.map((read): string | undefined => read),
+      Effect.catch((cause) =>
+        cause.reason._tag === "NotFound"
+          ? Effect.undefined
+          : Effect.fail(new LearnStorageError({ operation: "read", path: linksPath, cause })),
+      ),
+    );
+    if (text === undefined) return EMPTY_IDEA_LINKS;
+    return yield* decodeLinks(text).pipe(
+      Effect.catch((cause) =>
+        Effect.gen(function* () {
+          const stamp = (yield* DateTime.now).epochMilliseconds;
+          const backup = path.join(path.dirname(linksPath), `links.corrupt.${stamp}.json`);
+          yield* fileSystem
+            .rename(linksPath, backup)
+            .pipe(
+              Effect.mapError(
+                (failure) =>
+                  new LearnStorageError({ operation: "write", path: backup, cause: failure }),
+              ),
+            );
+          wereSetAside = true;
+          yield* Effect.logError("The learner's shared ideas are unreadable and were set aside.", {
+            path: linksPath,
+            backup,
+            cause,
+          });
+          return EMPTY_IDEA_LINKS;
+        }),
+      ),
+    );
+  });
+
+  const links: LearnKnowledgeStore["Service"]["links"] = readLinks().pipe(
+    Effect.map((read) => ({ links: read, areDamaged: wereSetAside })),
+    Effect.catch((cause) =>
+      Effect.logWarning("Could not read the learner's shared ideas.", { cause }).pipe(
+        Effect.as({ links: EMPTY_IDEA_LINKS, areDamaged: true }),
+      ),
+    ),
+    linksLock.withPermits(1),
+  );
+
+  const changeLinks: LearnKnowledgeStore["Service"]["changeLinks"] = (change) =>
+    linksLock.withPermits(1)(
+      Effect.gen(function* () {
+        const changed = yield* change(yield* readLinks());
+        if (changed.next === undefined) return changed;
+        yield* encodeLinks(changed.next).pipe(
+          Effect.flatMap((contents) =>
+            writeFileStringAtomically({ filePath: linksPath, contents }),
+          ),
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          Effect.mapError(
+            (cause) => new LearnStorageError({ operation: "write", path: linksPath, cause }),
+          ),
+        );
+        return changed;
+      }),
+    );
+
+  return LearnKnowledgeStore.of({
+    getCourse,
+    beginLook,
+    saveCourse,
+    removeCourse,
+    links,
+    changeLinks,
+  });
 });
 
 export const layer = Layer.effect(LearnKnowledgeStore, make).pipe(

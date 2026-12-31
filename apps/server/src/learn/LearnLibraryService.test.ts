@@ -669,8 +669,25 @@ describe("LearnLibraryService", () => {
             privateNotes,
             JSON.stringify({ version: 1, notes: [privateNote("managed-course")] }),
           );
+          const links = path.join(baseDir, "userdata/learn-state/knowledge/links.json");
+          const lessonOf = (courseUid: string) => ({ courseUid, slug: "loops", title: "Loops" });
+          const [mine, ...others] = [managed.courseUid, "other", "third"].map(lessonOf);
+          const ideas = [
+            { id: "two", lessons: [mine, others[0]] },
+            { id: "three", lessons: [mine, ...others] },
+          ];
+          yield* fileSystem.makeDirectory(path.dirname(links), { recursive: true });
+          yield* fileSystem.writeFileString(
+            links,
+            JSON.stringify({ version: 1, ideas, apart: [[mine, others[0]], others] }),
+          );
           yield* library.deleteCourse({ courseUid: managed.courseUid });
           expect(yield* fileSystem.exists(managedRoot)).toBe(false);
+          expect(JSON.parse(yield* fileSystem.readFileString(links))).toEqual({
+            version: 1,
+            ideas: [{ id: "three", lessons: others }],
+            apart: [others],
+          });
           expect(yield* fileSystem.exists(privateNotes)).toBe(false);
           expect(harness.deletedProjects).toContain("project-managed");
           const after = yield* library.listLibrary({});

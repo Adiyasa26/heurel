@@ -279,6 +279,51 @@ describe("LearnKnowledge", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("keeps what the learner decided about ideas, and never a result", () =>
+    Effect.gen(function* () {
+      const folder = yield* temporaryFolder;
+      const home = NodePath.join(folder, "home");
+      const [one, two] = [NodePath.join(folder, "one"), NodePath.join(folder, "two")];
+      writeCourse(one, "one");
+      writeCourse(two, "two");
+      writeText(one, ".heurel-learn/progress/one.json", progressWithSecrets);
+      const knowledgeDir = yield* Effect.gen(function* () {
+        const knowledge = yield* LearnKnowledge.LearnKnowledge;
+        yield* register("one", one);
+        yield* register("two", two);
+        const before = yield* knowledge.get({ live: true });
+        expect(before.suggestions.map(({ lesson }) => lesson.slug)).toEqual(["loops", "fix"]);
+        const [loops, fix] = before.suggestions;
+        expect(yield* knowledge.joinIdeas({ lessons: [loops!.lesson, ...loops!.others] })).toEqual({
+          outcome: "saved",
+        });
+        yield* knowledge.keepApart(fix!);
+        const { courses } = yield* knowledge.get({ live: true });
+        expect(courses).toMatchObject(before.courses.map(({ lessons }) => ({ lessons })));
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        return NodePath.join(stateDir, "learn-state", "knowledge");
+      }).pipe(Effect.provide(makeLayer(home)));
+
+      NodeFS.rmSync(NodePath.join(knowledgeDir, "courses"), { recursive: true });
+      yield* Effect.gen(function* () {
+        const knowledge = yield* LearnKnowledge.LearnKnowledge;
+        const { ideas, suggestions } = yield* knowledge.get({ live: true });
+        expect(ideas.map(({ lessons }) => lessons.map(({ courseUid }) => courseUid))).toEqual([
+          ["two", "one"],
+        ]);
+        expect(suggestions).toEqual([]);
+
+        writeText(knowledgeDir, "links.json", "not json");
+        const damaged = yield* knowledge.get({ live: false });
+        expect(damaged).toMatchObject({ ideas: [], areIdeasDamaged: true });
+        expect(NodeFS.readdirSync(knowledgeDir)).toEqual([
+          "courses",
+          expect.stringMatching(/^links\.corrupt\.\d+\.json$/),
+        ]);
+      }).pipe(Effect.provide(makeLayer(home)));
+    }).pipe(Effect.scoped),
+  );
+
   it.live("never brings back a deleted course, or an older look at one", () =>
     Effect.gen(function* () {
       const folder = yield* temporaryFolder;
