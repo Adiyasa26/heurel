@@ -90,6 +90,7 @@ export function LearnPageHeader({
   className,
   ...props
 }: Omit<ComponentPropsWithoutRef<"header">, "children"> & {
+  /** `false` puts the brand where a page with a sidebar shows it, so it never moves between them. */
   readonly hasSidebar: boolean;
   readonly breadcrumb: ReactNode;
   readonly actions?: ReactNode;
@@ -100,7 +101,11 @@ export function LearnPageHeader({
       electron={isElectron}
       reserveNativeControls={isElectron}
       hasSidebar={hasSidebar}
-      className={cn("relative justify-between max-sm:gap-1", className)}
+      className={cn(
+        "relative justify-between max-sm:gap-1",
+        !hasSidebar && "sm:pl-(--workspace-titlebar-content-left)",
+        className,
+      )}
       {...props}
     >
       <LearnHeading hasSidebar={hasSidebar}>{breadcrumb}</LearnHeading>

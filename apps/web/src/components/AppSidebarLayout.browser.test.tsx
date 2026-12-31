@@ -65,30 +65,34 @@ async function renderedSidebar(path: string, modalPath?: string) {
 }
 
 describe("app sidebar mode", () => {
-  it("keeps Heurel's left sidebar off Learn while keeping the toggle on Learn and course planning", async () => {
+  it("keeps the thread sidebar off Learn, with a toggle only where Learn has a sidebar of its own", async () => {
     const hidden = { label: null, threads: false, toggle: false };
-    // Learn renders its own sidebar beside the page, so the shell keeps only the toggle.
+    // Courses and planning render their own sidebar, so the shell keeps only the toggle.
     const learnSidebar = { label: null, threads: false, toggle: true };
     const threadSidebar = { label: "Threads", threads: true, toggle: true };
 
     expect({
       index: await renderedSidebar("/"),
-      learn: await renderedSidebar("/learn"),
+      library: await renderedSidebar("/learn"),
+      course: await renderedSidebar("/learn?course=music"),
       learnPlanning: await renderedSidebar("/learn/new"),
       heurel: await renderedSidebar("/heurel"),
       thread: await renderedSidebar("/environment-one/thread-one"),
-      settingsFromLearn: await renderedSidebar("/learn", "/settings/general"),
+      settingsFromLibrary: await renderedSidebar("/learn", "/settings/general"),
+      settingsFromCourse: await renderedSidebar("/learn?course=music", "/settings/general"),
       settingsFromPlanning: await renderedSidebar("/learn/new", "/settings/general"),
       usageFromIndex: await renderedSidebar("/", "/usage"),
       settingsFromHeurel: await renderedSidebar("/heurel", "/settings/general"),
       settingsFromThread: await renderedSidebar("/environment-one/thread-one", "/settings/general"),
     }).toEqual({
       index: hidden,
-      learn: learnSidebar,
+      library: hidden,
+      course: learnSidebar,
       learnPlanning: learnSidebar,
       heurel: threadSidebar,
       thread: threadSidebar,
-      settingsFromLearn: learnSidebar,
+      settingsFromLibrary: hidden,
+      settingsFromCourse: learnSidebar,
       settingsFromPlanning: learnSidebar,
       usageFromIndex: hidden,
       settingsFromHeurel: threadSidebar,

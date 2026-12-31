@@ -10,6 +10,7 @@ import {
   learnDraftDisplayTitle,
   learnPaperStatus,
 } from "./learnLibrary.logic";
+import { LearnShelfMark } from "./LearnBookSpine";
 import { LearnPaperStack, paperStatusLabel, type LearnPaperStackProps } from "./LearnPaperStack";
 import { useVolumeDrag } from "./LearnShelfDrag";
 
@@ -69,6 +70,7 @@ export function LearnDraftFolder({
         />
       }
     >
+      {attention && <LearnShelfMark kind="waiting" />}
       <LearnPaperStack
         seed={draft.id}
         title={title}

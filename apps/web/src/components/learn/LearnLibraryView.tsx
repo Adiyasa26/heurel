@@ -1,187 +1,180 @@
-import { useNavigate } from "@tanstack/react-router";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { part, plural, T, useGT } from "gt-react";
-import { ArrowRightIcon, PlusIcon, SearchIcon } from "lucide-react";
-import { use, useState } from "react";
+import { PlusIcon, SearchIcon } from "lucide-react";
+import { use, useEffect, useState } from "react";
+import { cn } from "~/lib/utils";
+import { LearnHeaderUtilities } from "../sidebar/SidebarChrome";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
+import { useSidebarMobile } from "../ui/sidebar";
 import { Spinner } from "../ui/spinner";
-import { LearnBookCover } from "./LearnBookSpine";
-import { LearnLibraryCollection, navigateLibraryBooks } from "./LearnLibraryCollection";
+import { LearnBookcase, navigateLearnBookcase } from "./LearnBookcase";
+import { learnBookCloth } from "./LearnBookSpine";
+import { LearnFirstCourse } from "./LearnFirstCourse";
 import { LearnLibraryCrumb } from "./LearnLibraryCrumb";
 import { LearnPageHeader } from "./LearnPageHeader";
-import { LearnPaperStack } from "./LearnPaperStack";
-import { LearnLibraryContext, resumeSearch } from "./useLearnLibrary";
-import { useLearnStarters } from "./LearnPlanningView";
+import { createLearnShelfWatch, LearnShelfWatch } from "./learnShelfWatch";
+import { LearnLibraryContext } from "./useLearnLibrary";
+import { useCurrentLearnCourse } from "./useLearnShelves";
+
+// Libraries seen empty since the app started: the first thing that lands in one unfolds its case.
+const seenEmpty = new Set<EnvironmentId>();
+
+const PAGE_EDGE = "px-(--workspace-gutter) md:px-(--learn-case-edge)";
 
 export function LearnLibraryView() {
   const studio = use(LearnLibraryContext);
-  const navigate = useNavigate();
+  const { setOpenMobile } = useSidebarMobile();
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- the library has no sidebar, so a sheet left open by the page before would come back with the next page
+  useEffect(() => setOpenMobile(false), [setOpenMobile]);
+  return studio ? <Library studio={studio} /> : null;
+}
+
+function Library({
+  studio,
+}: {
+  studio: NonNullable<React.ContextType<typeof LearnLibraryContext>>;
+}) {
   const gt = useGT();
-  const starters = useLearnStarters();
+  const { library, environmentId, drafts, archivedDrafts, permissions } = studio;
   const [query, setQuery] = useState("");
-  if (!studio) return null;
-  const { library, permissions, environmentId, groups, drafts, archivedDrafts, plan, refresh } =
-    studio;
-  const progress = library?.courses.find(
-    (course) => course.workspaceRoot === library.resume?.workspaceRoot,
-  )?.progress;
-  const resume = library?.resume;
-  const empty = library && !library.courses.length && !drafts.length && !archivedDrafts.length;
-  const searching = query.trim().length > 0;
-  const courseCount = groups.active.length + groups.completed.length;
-  // Until the learner chose the results of a course, nobody knows its progress.
-  const known = [...groups.active, ...groups.completed].filter((c) => !c.resultsIssue);
-  const inProgress = known.filter(
-    (c) => c.progress.mastered > 0 && c.progress.mastered < c.progress.total,
-  ).length;
-  const masteredModules = known.reduce((sum, c) => sum + c.progress.mastered, 0);
+  const [starting, setStarting] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const [hidden, setHidden] = useState<readonly HTMLElement[]>([]);
+  const [watch] = useState(() => createLearnShelfWatch(setHidden));
+  const [unfold] = useState(() => seenEmpty.has(environmentId));
+  const current = useCurrentLearnCourse(studio);
+  const isEmpty = library && !library.courses.length && !drafts.length && !archivedDrafts.length;
+  const showsFirst = isEmpty || starting;
+  const waiting = hidden.filter((mark) => mark.dataset.learnMark === "waiting");
+  const isCurrentHidden = hidden.some((mark) => mark.dataset.learnMark === "current");
+  const count = waiting.length;
+  const showWaiting = () => {
+    const book = waiting[0]?.closest<HTMLElement>('[data-slot="learn-book"]');
+    book?.scrollIntoView({ block: "center" });
+    book?.focus({ preventScroll: true });
+  };
   return (
-    <div className="surface-grain flex min-h-0 flex-1 flex-col bg-background">
+    <div className="surface-grain flex min-h-0 flex-1 flex-col bg-background [--learn-case-edge:min(calc(var(--workspace-titlebar-content-left)+0.375rem),4rem)]">
       <LearnPageHeader
         data-testid="learn-library-header"
-        hasSidebar
-        breadcrumb={<LearnLibraryCrumb current />}
+        hasSidebar={false}
+        breadcrumb={<LearnLibraryCrumb current offersCourse={!!showsFirst} />}
+        actions={<LearnHeaderUtilities />}
       />
-      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
+      {showsFirst ? (
         <div
-          onKeyDown={navigateLibraryBooks}
-          className="mx-auto grid max-w-6xl grid-cols-1 gap-10 px-4 pt-6 pb-16 sm:px-9 lg:px-12"
+          ref={() => {
+            seenEmpty.add(environmentId);
+          }}
+          className="flex min-h-0 flex-1 overflow-y-auto"
         >
-          {!library ? (
-            studio.failed ? (
-              <div className="grid justify-items-center gap-3">
-                <T>Could not load your library.</T>
-                <Button onClick={refresh}>
-                  <T>Try again</T>
-                </Button>
-              </div>
-            ) : (
-              <div className="mx-auto">
-                <Spinner />
-              </div>
-            )
-          ) : null}
-          {empty && (
-            <section className="mx-auto flex max-w-2xl flex-col items-center gap-6 py-6 text-center">
-              <div aria-hidden="true" className="w-52 sm:w-72">
-                <LearnPaperStack
-                  seed="first-course"
-                  title={gt`New course`}
-                  status="draft"
-                  size="desk"
-                />
-              </div>
-              <h1
-                data-slot="learn-welcome-title"
-                className="font-serif max-w-lg text-4xl font-medium tracking-tight text-balance sm:text-5xl"
-              >
-                <T>Your first course starts with a question.</T>
-              </h1>
-              <Button size="lg" disabled={!permissions.canEnsureDraft} onClick={() => void plan()}>
-                <PlusIcon />
-                <T>New course</T>
-              </Button>
-              <div className="flex flex-wrap justify-center gap-2">
-                {starters.map((s) => (
-                  <Button
-                    key={s.id}
-                    size="sm"
-                    variant="outline"
-                    disabled={!permissions.canEnsureDraft}
-                    onClick={() => void plan(undefined, s.id)}
-                  >
-                    {s.label}
-                  </Button>
-                ))}
-              </div>
-            </section>
-          )}
-          {library && !empty ? (
-            <section className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-              <div className="grid gap-1.5">
-                <h1
-                  data-slot="learn-welcome-title"
-                  className="font-serif text-3xl font-medium tracking-tight sm:text-4xl"
-                >
-                  <T>Your library</T>
-                </h1>
-                <p className="flex flex-wrap gap-x-2 text-sm text-muted-foreground tabular-nums">
-                  <span>
-                    {gt`${plural(
-                      { count: courseCount },
-                      {
-                        one: part`${{ count: courseCount }} course`,
-                        other: part`${{ count: courseCount }} courses`,
-                      },
-                    )}`}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>{gt`${{ count: inProgress }} in progress`}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    {gt`${plural(
-                      { count: masteredModules },
-                      {
-                        one: part`${{ count: masteredModules }} module mastered`,
-                        other: part`${{ count: masteredModules }} modules mastered`,
-                      },
-                    )}`}
-                  </span>
-                </p>
-              </div>
-              <InputGroup className="w-56 max-sm:w-full">
-                <InputGroupAddon align="inline-start">
-                  <SearchIcon aria-hidden="true" />
-                </InputGroupAddon>
-                <InputGroupInput
-                  type="search"
-                  size="sm"
-                  value={query}
-                  placeholder={gt`Search your library`}
-                  aria-label={gt`Search your library`}
-                  onChange={(event) => setQuery(event.currentTarget.value)}
-                />
-              </InputGroup>
-            </section>
-          ) : null}
-          {resume && !searching && (
-            <section className="grid gap-4">
-              <h2 className="text-xl font-semibold tracking-tight">
-                <T>Continue learning</T>
-              </h2>
-              <div
-                data-heurel-sheet
-                className="surface-grain flex flex-wrap items-center gap-5 rounded-2xl border bg-card p-5 shadow-sm sm:p-7"
-              >
-                <LearnBookCover
-                  seed={resume.courseUid}
-                  title={resume.courseTitle}
-                  mastered={progress?.mastered ?? 0}
-                  total={progress?.total ?? 0}
-                />
-                <div className="min-w-0 flex-[1_1_14rem] space-y-1.5 wrap-anywhere">
-                  <p className="text-sm text-muted-foreground">{resume.courseTitle}</p>
-                  <h3 className="text-xl font-semibold tracking-tight">
-                    {resume.nodeTitle ?? resume.nodeSlug}
-                  </h3>
-                  {resume.handoffSummary && (
-                    <p className="text-sm text-muted-foreground">{resume.handoffSummary}</p>
-                  )}
-                </div>
-                <Button
-                  onClick={() =>
-                    void navigate({ to: "/learn", search: resumeSearch(environmentId, resume) })
-                  }
-                >
-                  <T>Resume lesson</T>
-                  <ArrowRightIcon />
-                </Button>
-              </div>
-            </section>
-          )}
-          {library && !empty && <LearnLibraryCollection query={query} />}
+          <LearnFirstCourse studio={studio} starting={starting} onStarting={setStarting} />
         </div>
-      </div>
+      ) : !library ? (
+        <div className="m-auto grid justify-items-center gap-3">
+          {studio.failed ? (
+            <>
+              <T>Could not load your library.</T>
+              <Button onClick={studio.refresh}>
+                <T>Try again</T>
+              </Button>
+            </>
+          ) : (
+            <Spinner />
+          )}
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col" onKeyDown={navigateLearnBookcase}>
+          <h1 data-slot="learn-welcome-title" className="sr-only">
+            <T>Library</T>
+          </h1>
+          <div
+            data-scrolled={scrolled || undefined}
+            className={cn(
+              "learn-case-top relative z-3 flex items-center gap-3 pt-1.5 pb-1",
+              PAGE_EDGE,
+            )}
+          >
+            <InputGroup className="w-70 max-md:w-auto max-md:flex-1">
+              <InputGroupAddon align="inline-start">
+                <SearchIcon aria-hidden="true" />
+              </InputGroupAddon>
+              <InputGroupInput
+                type="search"
+                size="sm"
+                value={query}
+                placeholder={gt({ context: "search field placeholder" })`Search`}
+                aria-label={gt`Search your library`}
+                onChange={(event) => setQuery(event.currentTarget.value)}
+              />
+            </InputGroup>
+            <Button
+              variant="outline"
+              disabled={!permissions.canEnsureDraft}
+              onClick={() => void studio.plan()}
+            >
+              <PlusIcon />
+              <T>New course</T>
+            </Button>
+            {(count > 0 || (current && isCurrentHidden)) && (
+              <div
+                className={cn(
+                  "ms-auto flex min-w-0 items-center gap-3.5 max-md:absolute max-md:end-(--workspace-gutter) max-md:top-full max-md:mt-2 max-md:rounded-md max-md:border max-md:bg-(--surface-raised) max-md:p-1.5 max-md:shadow-md",
+                  isCurrentHidden && "max-md:start-(--workspace-gutter)",
+                )}
+              >
+                {count > 0 && (
+                  <Button variant="warning-outline" size="sm-pill" onClick={showWaiting}>
+                    {gt`${plural(
+                      { count },
+                      {
+                        one: part`${{ count }} needs your OK`,
+                        other: part`${{ count }} need your OK`,
+                      },
+                    )}`}
+                  </Button>
+                )}
+                {current && isCurrentHidden && (
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <span
+                      aria-hidden="true"
+                      className="learn-case-mini"
+                      style={{ backgroundColor: learnBookCloth(current.course.courseUid) }}
+                    />
+                    <span dir="auto" className="min-w-0 truncate font-serif text-base">
+                      {current.course.title}
+                    </span>
+                    <button
+                      type="button"
+                      className="learn-case-resume max-md:ms-auto"
+                      onClick={current.open}
+                    >
+                      {current.action === "start" ? <T>Start</T> : <T>Resume</T>}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+          <div
+            data-learn-shelves=""
+            className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto will-change-scroll [scrollbar-gutter:stable]"
+            onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 4)}
+          >
+            <div
+              ref={() => {
+                seenEmpty.delete(environmentId);
+              }}
+              className={cn("learn-case-page flex min-h-full flex-col py-2.5", PAGE_EDGE)}
+            >
+              <LearnShelfWatch value={watch}>
+                <LearnBookcase studio={studio} query={query} current={current} unfold={unfold} />
+              </LearnShelfWatch>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

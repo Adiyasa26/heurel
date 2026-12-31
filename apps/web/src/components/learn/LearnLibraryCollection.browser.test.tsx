@@ -11,7 +11,8 @@ import "../../index.css";
 import type { LearnCallResult, LearnLibraryRpcClient } from "../../rpc/learn";
 import { act, render } from "../../../test/render";
 import { LearnLibraryContext, useLearnLibrary, useLearnShelf } from "./useLearnLibrary";
-import { LearnLibraryCollection, navigateLibraryBooks } from "./LearnLibraryCollection";
+import { LearnBookcase } from "./LearnBookcase";
+import { LearnLibraryCollection } from "./LearnLibraryCollection";
 import { undoLatestThreadAction } from "~/hooks/showThreadUndoNotice";
 import { groupCourses } from "./learnLibrary.logic";
 
@@ -40,9 +41,13 @@ function Library({
   rename,
   updateShelf,
   drafts = [],
+  archived = [],
+  query = "",
   draftActions,
   sidebar,
 }: {
+  archived?: LearnLibraryCourse[];
+  query?: string;
   sidebar?: boolean;
   drafts?: LearnDraft[];
   draftActions?: Pick<LearnLibraryRpcClient, "deleteDraft" | "ensureDraft">;
@@ -55,39 +60,37 @@ function Library({
     undefined,
     updateShelf ?? studio.actions.updateShelf,
   );
+  const value: typeof studio = {
+    ...studio,
+    ...order,
+    groups: groupCourses([...courses, ...archived]),
+    drafts,
+    permissions: {
+      ...studio.permissions,
+      canRenameCourse: true,
+      canUpdateShelf: true,
+      canDeleteDraft: true,
+    },
+    actions: {
+      ...studio.actions,
+      getDraft: async ({ draftId }) => ({
+        ok: true,
+        data: drafts.find((draft) => draft.id === draftId) ?? null,
+      }),
+      ...draftActions,
+      renameCourse: async (input) => {
+        rename?.(input);
+        return { ok: true, data: courses[0]! };
+      },
+    },
+  };
   return (
-    <LearnLibraryContext
-      value={{
-        ...studio,
-        ...order,
-        groups: groupCourses(courses),
-        drafts,
-        permissions: {
-          ...studio.permissions,
-          canRenameCourse: true,
-          canUpdateShelf: true,
-          canDeleteDraft: true,
-        },
-        actions: {
-          ...studio.actions,
-          getDraft: async ({ draftId }) => ({
-            ok: true,
-            data: drafts.find((draft) => draft.id === draftId) ?? null,
-          }),
-          ...draftActions,
-          renameCourse: async (input) => {
-            rename?.(input);
-            return { ok: true, data: courses[0]! };
-          },
-        },
-      }}
-    >
-      <div onKeyDown={navigateLibraryBooks}>
-        <LearnLibraryCollection
-          query=""
-          {...(sidebar ? { sidebar: { activeWorkspaceRoot: null, activeDraftId: null } } : {})}
-        />
-      </div>
+    <LearnLibraryContext value={value}>
+      {sidebar ? (
+        <LearnLibraryCollection query="" activeWorkspaceRoot={null} activeDraftId={null} />
+      ) : (
+        <LearnBookcase studio={value} query={query} current={null} />
+      )}
     </LearnLibraryContext>
   );
 }
@@ -204,6 +207,31 @@ it("opens and closes the sidebar's drawers by click or pull, leaving each ajar a
   await expect.element(front(/^Courses/)).toHaveAttribute("aria-expanded", "true");
   await expect.poll(() => height(/^Courses/)).toBeGreaterThan(80);
   localStorage.clear();
+});
+it("keeps archived courses out of reach until their doors open, or a search finds one", async () => {
+  const archived = [
+    { ...courses[0]!, courseUid: "Sudoku", title: "Sudoku", status: "archived" },
+  ].map((course) => ({ ...course, workspaceRoot: "/study/Sudoku", status: "archived" as const }));
+  await using screen = await render(<Library archived={archived} />);
+  const doors = screen.getByRole("button", { name: "Archived (1)" });
+  const book = screen.getByRole("button", { name: "Sudoku", exact: true });
+  const height = () => screen.getByTestId("learn-bookcase").element().clientHeight;
+  await expect.element(doors).toHaveAttribute("aria-expanded", "false");
+  const isReachable = () => !book.element().closest("[inert]");
+  expect(isReachable()).toBe(false);
+  const shut = height();
+  (doors.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(isReachable).toBe(true);
+  expect(height()).toBe(shut);
+  (book.element() as HTMLElement).focus();
+  await userEvent.click(
+    screen.container.querySelector<HTMLElement>(".learn-cupboard + * .learn-case-plate")!,
+  );
+  await expect.poll(isReachable).toBe(false);
+  await expect.element(doors).toHaveFocus();
+  await screen.rerender(<Library archived={archived} query="sud" />);
+  await expect.poll(isReachable).toBe(true);
 });
 it("reorders by keyboard without opening a course and reports a refused arrangement", async () => {
   const pending = Promise.withResolvers<LearnCallResult<LearnShelf>>();

@@ -46,7 +46,11 @@ function latestProviderCheckedAt(
   );
 }
 
-export function SidebarProviderUpdatePill() {
+export function SidebarProviderUpdatePill({
+  placement = "sidebar",
+}: {
+  readonly placement?: "sidebar" | "topbar";
+}) {
   const gt = useGT();
   const messages = useMessages();
   const navigate = useNavigate();
@@ -157,7 +161,9 @@ export function SidebarProviderUpdatePill() {
 
   return (
     <div
-      className={`group/provider-update relative mx-(--sidebar-row-content-inset) flex min-h-7 shrink-0 items-center overflow-hidden rounded-lg text-2xs leading-4 font-medium transform-gpu transition-all duration-180 ease-drawer will-change-transform ${
+      className={`group/provider-update relative ${
+        placement === "topbar" ? "max-w-72" : "mx-(--sidebar-row-content-inset)"
+      } flex min-h-7 shrink-0 items-center overflow-hidden rounded-lg text-2xs leading-4 font-medium transform-gpu transition-all duration-180 ease-drawer will-change-transform ${
         PROVIDER_UPDATE_PILL_STYLES[displayedView.tone]
       } ${
         exitingKey === displayedView.key
@@ -198,7 +204,15 @@ export function SidebarProviderUpdatePill() {
             ) : (
               <DownloadIcon className="size-3.5 shrink-0" />
             )}
-            <span className="min-w-0 wrap-break-word">{displayedView.title}</span>
+            <span
+              className={
+                placement === "topbar"
+                  ? "min-w-0 truncate max-md:hidden"
+                  : "min-w-0 wrap-break-word"
+              }
+            >
+              {displayedView.title}
+            </span>
           </button>
         }
         label={displayedView.description}

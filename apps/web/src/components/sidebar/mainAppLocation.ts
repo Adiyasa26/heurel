@@ -4,7 +4,11 @@ import { GUEST_PAGE_PATH } from "../../guestPage";
 import { useLearnStudioStore } from "../../learnStudioStore";
 import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigation";
 import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../../threadRoutes";
-import { parseLearnStudioSearch, type LearnStudioSearch } from "../learn/learnRouteSearch";
+import {
+  isLearnLibraryHome,
+  parseLearnStudioSearch,
+  type LearnStudioSearch,
+} from "../learn/learnRouteSearch";
 
 /** Settings and Usage open as modals over the last main-app view. */
 export function isAppModalPage(pathname: string) {
@@ -207,11 +211,17 @@ export function isLearnSidebarPage(pathname: string) {
   return false;
 }
 
-/** Heurel pages that carry Learn's own left sidebar (library, courses, and course planning). */
-export function isLearnStudioSidebarPage(pathname: string) {
+/** Heurel pages that carry Learn's own left sidebar: courses and course planning, not the library. */
+export function isLearnStudioSidebarPage(pathname: string, search: unknown) {
   if (!isLearnSidebarPage(pathname)) return false;
-  const shownPath = isAppModalPage(pathname) ? getAppModalReturnPathname() : pathname;
-  return shownPath !== null && isStudio(shownPath);
+  if (isAppModalPage(pathname)) {
+    const shown = getAppModalReturnLearnSearch();
+    return shown !== null && !isLearnLibraryHome(shown);
+  }
+  return (
+    isStudio(pathname) &&
+    (pathname !== LEARN_PATH || !isLearnLibraryHome(parseLearnStudioSearch(search)))
+  );
 }
 
 /** Returns to Heurel at the last workspace the user had open. */

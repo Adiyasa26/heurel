@@ -21,6 +21,11 @@ export interface LearnStudioSearch {
   readonly zoom?: LearnZoomLevel;
 }
 
+/** The library itself: every course on its shelf, and nothing opened. */
+export function isLearnLibraryHome(search: LearnStudioSearch) {
+  return !search.planning && !search.course && !search.workspace;
+}
+
 const VALID_ZOOM_LEVELS: ReadonlySet<string> = new Set<LearnZoomLevel>([
   "material",
   "sheet",

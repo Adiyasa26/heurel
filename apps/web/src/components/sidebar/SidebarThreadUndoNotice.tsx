@@ -57,7 +57,11 @@ const SHORT_SUMMARY = {
 };
 
 /** Fills the free space in the sidebar footer's utility row, so it never moves or covers the list. */
-export function SidebarThreadUndoNotice() {
+export function SidebarThreadUndoNotice({
+  placement = "sidebar",
+}: {
+  readonly placement?: "sidebar" | "topbar";
+}) {
   const notice = useThreadUndoNotice((state) => state.notice);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const m = useMessages();
@@ -70,9 +74,10 @@ export function SidebarThreadUndoNotice() {
   const text = summary ?? shownSummary;
   if (!text) return null;
 
+  const Item = placement === "topbar" ? "div" : SidebarMenuItem;
   return (
-    <SidebarMenuItem
-      className="@container flex min-w-0 flex-1"
+    <Item
+      className={cn("@container flex min-w-0", placement === "topbar" ? "w-44 shrink" : "flex-1")}
       aria-hidden={!summary}
       inert={!summary}
     >
@@ -98,6 +103,6 @@ export function SidebarThreadUndoNotice() {
         </InlineButton>
         <span>{text}</span>
       </div>
-    </SidebarMenuItem>
+    </Item>
   );
 }

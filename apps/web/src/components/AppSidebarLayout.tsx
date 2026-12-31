@@ -446,10 +446,16 @@ export function AppSidebarLayout({
   // The rendered route, not the location: a navigation moves the location before its route
   // renders, and the outgoing page keeps its sidebar while the next one still loads.
   const renderedPathname = useMatches({ select: (matches) => matches.at(-1)?.pathname ?? "" });
+  const rendersLearnSidebar = useMatches({
+    select: (matches) => {
+      const shown = matches.at(-1);
+      return shown !== undefined && isLearnStudioSidebarPage(shown.pathname, shown.search);
+    },
+  });
   // Heurel draws its own left sidebar beside its page, so the thread sidebar stays out of it
-  // and the modals over it. The toggle stays for every Learn page, including course planning.
+  // and the modals over it. The library has no sidebar, so it has no toggle either.
   const effectiveShowSidebar = showSidebar && !isLearnSidebarPage(renderedPathname);
-  const showsLearnSidebar = showSidebar && isLearnStudioSidebarPage(renderedPathname);
+  const showsLearnSidebar = showSidebar && rendersLearnSidebar;
   const showSidebarControl = effectiveShowSidebar || showsLearnSidebar;
   const sidebarLabel = gt`Threads`;
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({

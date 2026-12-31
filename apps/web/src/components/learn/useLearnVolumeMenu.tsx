@@ -56,11 +56,7 @@ function volumeLink(env: string, item: Volume) {
   return url.href;
 }
 
-export function useLearnVolumeMenu(
-  studio: Studio,
-  compact: boolean,
-  onDeleted?: (item: Volume) => void,
-) {
+export function useLearnVolumeMenu(studio: Studio, onDeleted?: (item: Volume) => void) {
   const gt = useGT();
   const { actions, permissions: p, refresh } = studio;
   const [edit, setEdit] = useState<Edit | null>(null);
@@ -243,7 +239,7 @@ export function useLearnVolumeMenu(
           render={
             <Button
               variant="ghost-muted"
-              size={compact ? "icon-micro" : "icon-sm"}
+              size="icon-micro"
               aria-label={gt`Discard ${{ title }}`}
               aria-busy={pending}
               disabled={pending || !p.canDeleteDraft}
@@ -256,7 +252,7 @@ export function useLearnVolumeMenu(
       ) : (
         <Button
           variant="ghost-muted"
-          size={compact ? "icon-micro" : "icon-sm"}
+          size="icon-micro"
           aria-label={gt`Options for ${{ title }}`}
           aria-haspopup="menu"
           aria-expanded={openMenu === volumeId}

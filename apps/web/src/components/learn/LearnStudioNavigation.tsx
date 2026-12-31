@@ -115,7 +115,8 @@ function LearnStudioSidebarBody({
       <LearnLibraryCollection
         query={query}
         onOpen={leave}
-        sidebar={{ activeWorkspaceRoot, activeDraftId }}
+        activeWorkspaceRoot={activeWorkspaceRoot}
+        activeDraftId={activeDraftId}
       />
     </SidebarContent>
   );
