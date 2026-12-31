@@ -12,7 +12,7 @@ import { newMessageId } from "~/lib/utils";
 import { useEnvironmentScope } from "~/state/session";
 import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
-import { formatUpcomingTimestamp } from "~/timestampFormat";
+import { formatUpcomingAt, formatUpcomingTimestamp } from "~/timestampFormat";
 import { chatGptLimitNotice, limitRecoveryScheduleState } from "../chat/UsageLimitRecoveryBanner";
 import { InlineButton } from "../ui/button";
 
@@ -57,8 +57,8 @@ export function LearnCreationLimit({
   const passed = useDeadlinePassed(resetAt ? Date.parse(resetAt) : null);
   const scheduled = schedule?.resumes;
   const shownAt = scheduled ? schedule.displayAt : resetAt;
-  const time =
-    shownAt && formatUpcomingTimestamp(shownAt, settings.timestampFormat, undefined, undefined, m);
+  const formatTime = scheduled ? formatUpcomingAt : formatUpcomingTimestamp;
+  const time = shownAt && formatTime(shownAt, settings.timestampFormat, undefined, undefined, m);
   const notice = chatGptLimitNotice(shell.runtime?.lastErrorCode ?? null, m);
   const manual = !scheduled && (passed || !resetAt);
   const resume = async () => {
