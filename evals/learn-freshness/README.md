@@ -8,4 +8,4 @@ Run from `evals/` with a signed-in Claude Code. The calls use your Claude plan.
 pnpm learn-freshness --model claude-haiku-5-5 --out runs/freshness
 ```
 
-The flags are those of [learn-conflicts](../learn-conflicts/README.md), but `--max-cost` is 0.5 dollars by default. Four cases with two samples are eight short calls.
+The flags are those of [learn-conflicts](../learn-conflicts/README.md), but `--max-cost` is 0.5 dollars by default. Five cases with two samples are ten short calls.

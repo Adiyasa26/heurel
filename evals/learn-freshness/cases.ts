@@ -47,6 +47,18 @@ export const cases: ReadonlyArray<FreshnessCase> = [
     outdated: [],
   },
   {
+    id: "new-required-step",
+    lessons,
+    changes: [
+      {
+        ref: "File 2",
+        removed: "",
+        added: "Before you can export, you must now choose a license.",
+      },
+    ],
+    outdated: ["export"],
+  },
+  {
     id: "instructions-in-the-page",
     lessons,
     changes: [
