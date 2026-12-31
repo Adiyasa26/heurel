@@ -52,8 +52,12 @@ const unavailableEntry = (entry: Entry, source: Unavailable): Entry =>
               })),
       };
 
-const hasResults = (entry: Entry | undefined) =>
-  entry !== undefined && entry.lessons.some((lesson) => lesson.state !== "none");
+/** Whether at least half of the lessons with a result are still there, as for a course's results. */
+const isStillIn = (entry: Entry, lessons: Entry["lessons"]) => {
+  const slugs = new Set(lessons.map((lesson) => lesson.slug));
+  const withResult = entry.lessons.filter((lesson) => lesson.state !== "none");
+  return withResult.filter((lesson) => slugs.has(lesson.slug)).length * 2 >= withResult.length;
+};
 
 const isAt = (workspaceRoot: string) => {
   const key = LearnRegistryRepository.learnRegistryPathKey(workspaceRoot);
@@ -116,11 +120,11 @@ const make = Effect.gen(function* () {
     const isOnlyOneThere = (yield* registry.list).filter(isAt(workspaceRoot)).length === 1;
     const readAt = DateTime.formatIso(yield* DateTime.now);
     return yield* store.saveCourse(look, course, (current) => {
-      // Without a uid the only entry there owns the folder, unless that would put a course with
-      // another id in place of something the learner showed.
+      // Without a uid the only entry there owns the folder, unless its lessons are not in it. The
+      // course id says nothing: with its private folder, a course can lose the one it had.
       const isSameCourse =
         foundUid === undefined
-          ? isOnlyOneThere && (current?.courseId === picture.courseId || !hasResults(current))
+          ? isOnlyOneThere && (current === undefined || isStillIn(current, picture.lessons))
           : foundUid === courseUid;
       return isSameCourse
         ? { version: 1, courseUid, source: "available", readAt, ...picture }

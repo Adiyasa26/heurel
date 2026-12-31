@@ -249,6 +249,36 @@ describe("LearnKnowledge", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("tells a course that lost its private folder from another course in its place", () =>
+    Effect.gen(function* () {
+      const folder = yield* temporaryFolder;
+      const root = NodePath.join(folder, "course");
+      writeCourse(root, "map-id");
+      writeText(root, ".heurel-learn/progress/map-id.json", progressWithSecrets);
+      yield* Effect.gen(function* () {
+        const knowledge = yield* LearnKnowledge.LearnKnowledge;
+        yield* register("one", root);
+        const look = Effect.map(knowledge.get({ live: true }), ({ courses }) =>
+          courses.map(({ lessons, source }) => [source, ...lessons.map(({ slug }) => slug)]),
+        );
+        expect(yield* look).toEqual([["available", "loops", "fix"]]);
+
+        NodeFS.rmSync(NodePath.join(root, ".heurel-learn"), { recursive: true });
+        const treeFile = NodePath.join(root, "course/tree.json");
+        const tree = JSON.parse(NodeFS.readFileSync(treeFile, "utf8"));
+        writeText(root, "course/tree.json", JSON.stringify({ ...tree, id: "another-id" }));
+        expect(yield* look).toEqual([["available", "loops", "fix"]]);
+
+        writeText(root, ".heurel-learn/progress/another-id.json", progressWithSecrets);
+        yield* look;
+        NodeFS.rmSync(root, { recursive: true });
+        const nodes = [{ slug: "chords", title: "Chords", kind: "article" }];
+        writeText(root, "course/tree.json", JSON.stringify({ id: "x", title: "Guitar", nodes }));
+        expect(yield* look).toEqual([["missing", "loops", "fix"]]);
+      }).pipe(Effect.provide(makeLayer(NodePath.join(folder, "home"))));
+    }).pipe(Effect.scoped),
+  );
+
   it.live("never brings back a deleted course, or an older look at one", () =>
     Effect.gen(function* () {
       const folder = yield* temporaryFolder;
