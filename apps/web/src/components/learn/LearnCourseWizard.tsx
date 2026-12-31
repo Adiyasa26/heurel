@@ -20,12 +20,6 @@ import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { useEnvironmentSettings } from "~/hooks/useSettings";
-import { getCustomModelOptionsByInstance } from "~/modelSelection";
-import {
-  providerInstanceEntriesFor,
-  resolveProjectDefaultProviderModelSelection,
-} from "~/providerInstances";
 import type { LearnLibraryPermissions, LearnLibraryRpcClient } from "~/rpc/learn";
 import { useServerConfigs } from "~/state/entities";
 import { useEnvironmentProvidersIgnoringCheckedAt } from "~/state/environments";
@@ -36,6 +30,7 @@ import { LearnCourseGeneration } from "./LearnCourseGeneration";
 import { LearnWizardDesk } from "./LearnWizardDesk";
 import { createUnsentTopicSaver } from "./learnUnsentTopic";
 import { useLearnAgent } from "./useLearnAgent";
+import { useLearnTutorChoice } from "./useLearnTutorChoice";
 import { learnRequestError } from "./useLearnLibrary";
 
 export type WizardStep =
@@ -53,7 +48,6 @@ interface Props {
   /** The id a draft made here gets. */
   draftId: string;
   draft: LearnDraft | null;
-  starter?: string | undefined;
   materialUpload: typeof uploadLearnFile | null;
   pageReader: LearnPageReader | null;
   actions: Pick<
@@ -143,7 +137,6 @@ export function LearnCourseWizard({
   environmentId,
   draftId,
   draft: remote,
-  starter,
   materialUpload,
   pageReader,
   actions,
@@ -159,32 +152,18 @@ export function LearnCourseWizard({
     serverConfigs.get(environmentId)?.environment.capabilities.learnProfile === true;
   const supportsMaterial = materialUpload && permissions.canChangeMaterial;
   const [editing, setEditing] = useState(false);
-  const settings = useEnvironmentSettings(environmentId);
   const providers =
     useEnvironmentProvidersIgnoringCheckedAt().get(environmentId) ?? EMPTY_SERVER_PROVIDERS;
   const [written, setWritten] = useState<LearnDraft | null>(null);
   const draft = written && (!remote || written.revision > remote.revision) ? written : remote;
-  const [model, setModel] = useState<ModelSelection>();
   const unsavedModel = useRef<ModelSelection | null>(null);
   const agentFor = useLearnAgent(environmentId);
   const projectId = draft?.destination?.projectId ?? null;
-  const instanceEntries = providerInstanceEntriesFor(providers, settings, projectId);
-  const modelOptionsByInstance = getCustomModelOptionsByInstance(settings, providers);
-  const selectable = (selection: ModelSelection | null | undefined) =>
-    selection &&
-    instanceEntries.some(
-      (entry) => entry.instanceId === selection.instanceId && entry.enabled && entry.isAvailable,
-    ) &&
-    modelOptionsByInstance
-      .get(selection.instanceId)
-      ?.some((option) => option.slug === selection.model && !option.isUnavailable)
-      ? selection
-      : null;
-  const modelSelection =
-    selectable(model) ??
-    selectable(draft?.modelSelection) ??
-    selectable(settings.defaultModelSelection) ??
-    selectable(resolveProjectDefaultProviderModelSelection(providers, settings, projectId));
+  const { modelSelection, setModel, instanceEntries, modelOptionsByInstance } = useLearnTutorChoice(
+    environmentId,
+    projectId,
+    draft?.modelSelection,
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [planFailed, setPlanFailed] = useState<string | null>(null);
@@ -480,7 +459,7 @@ export function LearnCourseWizard({
           : null
       }
       draft={draft}
-      topic={topic || draft?.unsentTopic || starter || ""}
+      topic={topic || draft?.unsentTopic || ""}
       sent={sent}
       steps={steps}
       index={index}

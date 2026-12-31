@@ -4,19 +4,30 @@ import { use } from "react";
 import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
 import { THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS } from "../chat/threadDetailsPanelStyles";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
+import { WorkspaceBreadcrumbItem, WorkspaceBreadcrumbText } from "../WorkspaceBreadcrumb";
 import { LearnLibraryContext } from "./useLearnLibrary";
 
 /** The first step of every Learn breadcrumb: back to the library, or on to a new course. */
 export function LearnLibraryCrumb({
   current = false,
+  offersCourse = true,
 }: {
   /** On the library page itself, where the step has nowhere to go. */
   readonly current?: boolean;
+  /** False where the page has a "New course" button of its own. */
+  readonly offersCourse?: boolean;
 }) {
   const studio = use(LearnLibraryContext);
   const gt = useGT();
   if (!studio) return null;
+  if (current && !offersCourse)
+    return (
+      <WorkspaceBreadcrumbItem current className="shrink-0">
+        <WorkspaceBreadcrumbText>
+          <T>Library</T>
+        </WorkspaceBreadcrumbText>
+      </WorkspaceBreadcrumbItem>
+    );
   const newCourse = gt`New course`;
   return (
     <WorkspaceBreadcrumbItem current={current} className="shrink-0 [-webkit-app-region:no-drag]">

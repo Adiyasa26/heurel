@@ -59,7 +59,7 @@ import { environmentShell } from "~/state/shell";
 import { SidebarProvider } from "../ui/sidebar";
 import { CourseDetailsCard } from "./CourseDetailsCard";
 import { type LearnActivityTarget, LearnCourseGeneration } from "./LearnCourseGeneration";
-import { LearnLibraryCollection } from "./LearnLibraryCollection";
+import { LearnBookcase } from "./LearnBookcase";
 import { LearnPlanningView } from "./LearnPlanningView";
 import {
   LearnCourseWritingStatus,
@@ -626,21 +626,20 @@ it("shows tutor approval and helper question states on the generation page and l
     },
   };
   function Harness() {
-    const studio = useLearnLibrary(ENVIRONMENT_ID);
+    const library = useLearnLibrary(ENVIRONMENT_ID);
+    const studio: typeof library = {
+      ...library,
+      drafts: [generatingDraft],
+      live: new Map([[generatingDraft.id, generatingDraft]]),
+      actions: {
+        ...library.actions,
+        getDraft: async () => ({ ok: true, data: generatingDraft }),
+      },
+    };
     return (
-      <LearnLibraryContext
-        value={{
-          ...studio,
-          drafts: [generatingDraft],
-          live: new Map([[generatingDraft.id, generatingDraft]]),
-          actions: {
-            ...studio.actions,
-            getDraft: async () => ({ ok: true, data: generatingDraft }),
-          },
-        }}
-      >
+      <LearnLibraryContext value={studio}>
         <div className="flex h-screen flex-col">
-          <LearnLibraryCollection query="" />
+          <LearnBookcase studio={studio} query="" current={null} />
           <LearnPlanningView
             search={{ draft: generatingDraft.id }}
             environmentId={ENVIRONMENT_ID}
@@ -1443,7 +1442,11 @@ it("drives staged chapter writing states over the real stream, preserves focus, 
                 maximized={false}
                 layoutControls={null}
               />
-              <LearnLibraryCollection query="" />
+              <LearnBookcase
+                studio={{ ...studio, groups: groupCourses(taggedCourses) }}
+                query=""
+                current={null}
+              />
             </div>
           </LearnLibraryContext>
         </SidebarProvider>

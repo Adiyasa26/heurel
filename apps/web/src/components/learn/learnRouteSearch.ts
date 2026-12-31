@@ -11,7 +11,6 @@ export type LearnView = "map" | "lesson" | "notebook";
 export interface LearnStudioSearch {
   readonly view?: LearnView;
   readonly draft?: LearnDraftId;
-  readonly starter?: "language" | "data" | "music";
   /** Derived from the route path, never trusted as a search parameter. */
   readonly planning?: true;
   readonly env?: string;
@@ -19,6 +18,11 @@ export interface LearnStudioSearch {
   readonly course?: string;
   readonly node?: string;
   readonly zoom?: LearnZoomLevel;
+}
+
+/** The library itself: every course on its shelf, and nothing opened. */
+export function isLearnLibraryHome(search: LearnStudioSearch) {
+  return !search.planning && !search.course && !search.workspace;
 }
 
 const VALID_ZOOM_LEVELS: ReadonlySet<string> = new Set<LearnZoomLevel>([
@@ -44,11 +48,9 @@ export function parseLearnStudioSearch(raw: unknown): LearnStudioSearch {
   const course = readTrimmed(record.course);
   const node = readTrimmed(record.node);
   const draft = readTrimmed(record.draft);
-  const { starter } = record;
   const view = record.view === "intro" ? "map" : record.view;
   return {
     ...(view === "map" || view === "lesson" || view === "notebook" ? { view } : {}),
-    ...(starter === "language" || starter === "data" || starter === "music" ? { starter } : {}),
     ...(isLearnDraftId(draft) ? { draft } : {}),
     ...(env ? { env } : {}),
     ...(workspace && workspace.length <= 4096 ? { workspace } : {}),
@@ -69,7 +71,6 @@ export function learnStudioSearchKey(search: LearnStudioSearch | null): string |
     search.view,
     search.draft,
     search.planning,
-    search.starter,
   ]);
 }
 
@@ -82,19 +83,10 @@ export function parseLearnStudioSearchKey(key: string): LearnStudioSearch {
     return {};
   }
   if (!Array.isArray(parsed)) return {};
-  const [
-    env,
-    workspace,
-    course,
-    node,
-    zoom,
-    view,
-    draft,
-    planning,
-    starter,
-  ]: ReadonlyArray<unknown> = parsed;
+  const [env, workspace, course, node, zoom, view, draft, planning]: ReadonlyArray<unknown> =
+    parsed;
   return {
-    ...parseLearnStudioSearch({ env, workspace, course, node, zoom, view, draft, starter }),
+    ...parseLearnStudioSearch({ env, workspace, course, node, zoom, view, draft }),
     ...(planning === true ? { planning: true } : {}),
   };
 }

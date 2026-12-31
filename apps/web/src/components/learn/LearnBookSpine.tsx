@@ -1,12 +1,12 @@
-import { T, useGT } from "gt-react";
+import { part, plural, T, useGT } from "gt-react";
 import { PlusIcon } from "lucide-react";
-import { useState, type CSSProperties, type ComponentProps } from "react";
+import { use, type CSSProperties, type ComponentProps } from "react";
 
-import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { HeurelLogo } from "../HeurelLogo";
-import { useVolumeDrag, SortableVolume, type ShelfItem } from "./LearnShelfDrag";
+import { useVolumeDrag } from "./LearnShelfDrag";
+import { LearnShelfWatch } from "./learnShelfWatch";
 import { seedHash } from "./learnLibrary.logic";
 
 const BOOK_CLOTHS = [
@@ -28,9 +28,25 @@ function learnBookLook(seed: string) {
     ...(BOOK_CLOTHS[hash % BOOK_CLOTHS.length] ?? BOOK_CLOTHS[0]),
     binding: (["hubbed", "cartouche", "tooled", "archival"] as const)[(hash >>> 10) % 4],
     width: 52 + ((hash >>> 4) % 19),
-    height: 204 + ((hash >>> 13) % 33),
     length: 90 + ((hash >>> 20) % 10),
   };
+}
+
+/** Upright in the bookcase. One with a paper tag is wide enough for its words. */
+export const learnCaseBookWidth = (seed: string, tagged: boolean) =>
+  tagged ? 54 : 46 + ((seedHash(seed) >>> 4) % 9);
+export const LEARN_CASE_COVER_WIDTH = 162;
+
+function caseBookStyle(seed: string, tagged: boolean) {
+  const { cloth, ink } = learnBookLook(seed);
+  return {
+    "--book-cloth": cloth,
+    "--book-ink": ink,
+    "--book-width": `${learnCaseBookWidth(seed, tagged)}px`,
+    "--book-height": `${239 + ((seedHash(seed) >>> 13) % 27)}px`,
+    // Dark titles on light cloth are pressed the other way.
+    ...(ink === "#221910" ? { "--book-press": "#ffe9b555", "--book-mark": "#4a3014" } : {}),
+  } as CSSProperties;
 }
 
 /** The colour a book has on the shelf. */
@@ -46,7 +62,6 @@ function bookStyle(look: BookLook) {
     "--book-cloth": look.cloth,
     "--book-ink": look.ink,
     "--book-width": `${look.width}px`,
-    "--book-height": `${look.height}px`,
     "--book-length": `${look.length}%`,
   } as CSSProperties;
 }
@@ -79,39 +94,10 @@ function Progress({
   );
 }
 
+/** Sized so that the longest word of the title fits the cover. */
 function coverTitleFontSizePx(title: string) {
-  const longestWord = Math.max(
-    1,
-    ...title
-      .trim()
-      .split(/\s+/)
-      .map((word) => word.length),
-  );
-  return Math.max(9.5, Math.min(13.5, Math.round((142 / longestWord) * 10) / 10));
-}
-
-export function LearnBookCover({ seed, title, mastered, total }: Volume) {
-  const titleFontSize = coverTitleFontSizePx(title);
-  return (
-    <div
-      aria-hidden="true"
-      className="learn-book-cover w-28 shrink-0 sm:w-32"
-      style={bookStyle(learnBookLook(seed))}
-    >
-      <span className="learn-cover-hinge" />
-      <div className="learn-cover-frame">
-        <Colophon />
-        <span
-          className="line-clamp-4 max-w-full font-serif leading-tight font-semibold text-balance wrap-break-word"
-          style={{ fontSize: `${titleFontSize}px` }}
-        >
-          {title}
-        </span>
-        <span className="learn-book-diamond" />
-      </div>
-      <Progress mastered={mastered} total={total} />
-    </div>
-  );
+  const longestWord = Math.max(1, ...title.split(/\s+/).map((word) => word.length));
+  return Math.max(13, Math.min(22, Math.round(230 / longestWord)));
 }
 
 export interface LearnBookStatusTag {
@@ -119,12 +105,22 @@ export interface LearnBookStatusTag {
   readonly tone: "paused" | "attention" | "unfinished";
 }
 
+/** The current course shows its cover: what a press does, and the lesson it opens. */
+export interface LearnBookCoverAction {
+  readonly action: "resume" | "start";
+  readonly lesson: string | undefined;
+}
+
 interface LearnBookProps extends Volume {
   readonly subtitle?: string | null | undefined;
   readonly showProgress?: boolean;
-  readonly size?: "shelf" | "compact";
+  /** Upright in the bookcase, or lying in the sidebar's drawers. */
+  readonly size: "case" | "compact";
+  readonly cover?: LearnBookCoverAction | undefined;
+  /** The place on the shelf was measured for a paper tag. */
+  readonly tagged?: boolean;
   readonly active?: boolean;
-  readonly copy?: boolean;
+  readonly copy?: boolean | undefined;
   /** Never opened: a tag takes the place of the progress count. */
   readonly fresh?: boolean;
   /** Chapter-writing tag (`Paused`, `Needs your OK`, `Not finished`), taking the place of `New`/count. */
@@ -140,7 +136,9 @@ export function LearnBook({
   showProgress = true,
   mastered,
   total,
-  size = "shelf",
+  size,
+  cover,
+  tagged = false,
   active = false,
   copy,
   fresh = false,
@@ -155,11 +153,28 @@ export function LearnBook({
   const tagText = statusTag?.label ?? (fresh ? newLabel : null);
   const mastery = tagText ? `${tagText}. ${progress}` : progress;
   const look = learnBookLook(seed);
+  const upright = size === "case";
   return (
     <SharedTooltipTrigger
       side="bottom"
+      sideOffset={upright ? 18 : 4}
+      className={upright ? "data-[side=top]:-translate-y-6" : undefined}
+      disabled={upright ? false : undefined}
       label={
-        statusTag || subtitle ? (
+        upright ? (
+          <span className="grid max-w-60 gap-1 py-0.5 text-start">
+            <span dir="auto" className="font-serif text-base/tight text-balance wrap-anywhere">
+              {title}
+            </span>
+            {showProgress && mastered > 0 && (
+              <span className="learn-case-meter">
+                <span style={{ width: `${Math.min(1, mastered / total) * 100}%` }} />
+              </span>
+            )}
+            {showProgress && <span>{mastery}</span>}
+            {subtitle && <span dir="auto">{subtitle}</span>}
+          </span>
+        ) : statusTag || subtitle ? (
           <>
             {title}
             {statusTag && (
@@ -184,10 +199,11 @@ export function LearnBook({
           {...drag}
           type="button"
           data-slot="learn-book"
-          data-orientation={size === "compact" ? "horizontal" : "upright"}
+          data-orientation={upright ? "upright" : "horizontal"}
           data-binding={look.binding}
+          data-face={cover ? "cover" : undefined}
           aria-current={active ? "page" : undefined}
-          aria-label={copy ? gt`${{ title }}, copy` : title}
+          aria-label={cover ? coverLabel(gt, title, cover) : copy ? gt`${{ title }}, copy` : title}
           aria-description={
             showProgress
               ? subtitle
@@ -195,25 +211,166 @@ export function LearnBook({
                 : mastery
               : (subtitle ?? undefined)
           }
-          className="learn-book-spine"
-          style={bookStyle(look)}
+          className={upright ? "learn-case-book" : "learn-book-spine"}
+          style={upright ? caseBookStyle(seed, tagged) : bookStyle(look)}
           disabled={disabled}
           onClick={onClick}
         />
       }
     >
-      <SpineFace
-        seed={seed}
-        title={title}
-        total={total}
-        mastered={mastered}
-        active={active}
-        copy={copy}
-        showProgress={showProgress}
-        newLabel={fresh ? newLabel : undefined}
-        statusTag={statusTag}
-      />
+      {upright ? (
+        <CaseBookFace
+          title={title}
+          mastered={mastered}
+          total={total}
+          showProgress={showProgress}
+          copy={copy}
+          newLabel={fresh ? newLabel : undefined}
+          statusTag={statusTag}
+          cover={cover}
+        />
+      ) : (
+        <SpineFace
+          seed={seed}
+          title={title}
+          total={total}
+          mastered={mastered}
+          active={active}
+          copy={copy}
+          showProgress={showProgress}
+          newLabel={fresh ? newLabel : undefined}
+          statusTag={statusTag}
+        />
+      )}
     </SharedTooltipTrigger>
+  );
+}
+
+function coverLabel(gt: ReturnType<typeof useGT>, course: string, cover: LearnBookCoverAction) {
+  const { action, lesson } = cover;
+  if (action === "start")
+    return lesson
+      ? gt`Start ${{ course }}: ${{ lesson }}`
+      : gt({ context: "button that opens a course for the first time" })`Start ${{ course }}`;
+  return lesson
+    ? gt`Resume ${{ course }}: ${{ lesson }}`
+    : gt({ context: "button that opens a course where the learner left it" })`Resume ${{ course }}`;
+}
+
+/** Reports whether what it lies on is in view. It takes the whole size of its book or folder. */
+export function LearnShelfMark({ kind }: { readonly kind: "current" | "waiting" }) {
+  const watch = use(LearnShelfWatch);
+  return (
+    watch && (
+      <span
+        ref={watch}
+        aria-hidden="true"
+        data-learn-mark={kind}
+        className="pointer-events-none absolute inset-0"
+      />
+    )
+  );
+}
+
+function CaseBookFace({
+  title,
+  mastered,
+  total,
+  showProgress,
+  copy,
+  newLabel,
+  statusTag,
+  cover,
+}: Pick<
+  LearnBookProps,
+  "title" | "mastered" | "total" | "showProgress" | "copy" | "statusTag" | "cover"
+> & {
+  readonly newLabel?: string | undefined;
+}) {
+  const gt = useGT();
+  const tag = !showProgress ? null : statusTag ? (
+    <span className="learn-case-tag" data-writing-status={statusTag.tone}>
+      {statusTag.label}
+    </span>
+  ) : newLabel ? (
+    <span className="learn-case-tag" data-new="">
+      {newLabel}
+    </span>
+  ) : null;
+  const waiting = statusTag?.tone === "attention" && <LearnShelfMark kind="waiting" />;
+  if (cover)
+    return (
+      <>
+        <LearnShelfMark kind="current" />
+        {waiting}
+        <span className="learn-case-flag">
+          {cover.action === "start" ? (
+            <T context="flag on the course to open first">Start</T>
+          ) : (
+            <T context="flag on the course the learner had open last">Resume</T>
+          )}
+        </span>
+        <span
+          dir="auto"
+          className="learn-case-title"
+          style={{ fontSize: `${coverTitleFontSizePx(title)}px` }}
+        >
+          {title}
+        </span>
+        {tag ??
+          (showProgress && total > 0 && (
+            <span className="text-xs tracking-wide tabular-nums">
+              {mastered
+                ? `${mastered} / ${total}`
+                : gt`${plural(
+                    { count: total },
+                    {
+                      one: part`${{ count: total }} module`,
+                      other: part`${{ count: total }} modules`,
+                    },
+                  )}`}
+            </span>
+          ))}
+        {cover.lesson && (
+          <span dir="auto" className="learn-case-lesson">
+            {cover.lesson}
+          </span>
+        )}
+        <Colophon />
+        <span className="learn-case-ribbon" />
+      </>
+    );
+  const started = showProgress && !tag && mastered > 0;
+  const finished = started && mastered >= total;
+  return (
+    <>
+      {waiting}
+      <span className="learn-case-cap" />
+      <span dir="auto" className="learn-case-title">
+        {title}
+      </span>
+      {copy && (
+        <span className="learn-case-tag">
+          <T>Copy</T>
+        </span>
+      )}
+      <Colophon />
+      {tag ??
+        (started && (
+          <span className="learn-case-foot">
+            {finished ? (
+              <T context="on the spine of a finished course">Done</T>
+            ) : (
+              `${mastered}/${total}`
+            )}
+          </span>
+        ))}
+      {started && !finished && (
+        <span className="learn-case-progress">
+          <span style={{ width: `${(mastered / total) * 100}%` }} />
+        </span>
+      )}
+    </>
   );
 }
 
@@ -296,78 +453,17 @@ function SpineFace({
   );
 }
 
-/** Without `total` it is a book that already stands on the shelf, and says nothing of progress. */
-export function LearnBookStanding({
-  seed,
-  title,
-  total,
-}: Pick<Volume, "seed" | "title"> & { readonly total?: number }) {
-  const look = learnBookLook(seed);
+/** A book in a picture, as it stands in the bookcase. It says nothing of progress. */
+export function LearnBookStanding({ seed, title }: Pick<Volume, "seed" | "title">) {
   return (
     <span
       aria-hidden="true"
-      className="learn-book-spine"
-      data-orientation="upright"
-      data-binding={look.binding}
-      style={bookStyle(look)}
+      className="learn-case-book"
+      data-binding={learnBookLook(seed).binding}
+      style={caseBookStyle(seed, false)}
     >
-      <SpineFace
-        seed={seed}
-        title={title}
-        total={total ?? 0}
-        mastered={0}
-        showProgress={total !== undefined}
-      />
+      <CaseBookFace title={title} mastered={0} total={0} showProgress={false} />
     </span>
-  );
-}
-function packShelves(items: readonly ShelfItem[], width: number, gap: number, itemWidth?: number) {
-  const rows: { books: ShelfItem[]; used: number }[] = [];
-  for (const item of items) {
-    const spine = itemWidth ?? learnBookLook(item.seed).width;
-    let row = rows.at(-1);
-    if (!row || row.used + gap + spine > width) {
-      row = { books: [], used: 0 };
-      rows.push(row);
-    }
-    row.used += (row.books.length ? gap : 0) + spine;
-    row.books.push(item);
-  }
-  return rows;
-}
-
-export function LearnBookshelf({
-  items,
-  gap = 3,
-  itemWidth,
-}: {
-  items: readonly ShelfItem[];
-  gap?: number;
-  itemWidth?: number;
-}) {
-  const [width, setWidth] = useState(0);
-  const measure = (element: HTMLDivElement) =>
-    observeResize(element, ([entry]) => {
-      if (entry) setWidth(entry.contentRect.width);
-    });
-  return (
-    <div
-      data-testid="learn-library-shelves"
-      className="relative flex min-w-0 flex-wrap items-end px-2"
-      style={{ columnGap: gap }}
-    >
-      <div aria-hidden="true" ref={measure} className="absolute inset-x-2 top-0 h-0" />
-      {width > 0 &&
-        packShelves(items, width, gap, itemWidth).flatMap(({ books, used }) => [
-          ...books.map((item) => <SortableVolume key={item.id} item={item} width={itemWidth} />),
-          width - used >= gap + 30 && (
-            <div key={`end-${books[0]?.id}`} aria-hidden="true" className="learn-bookend" />
-          ),
-          <div key={`plank-${books[0]?.id}`} className="w-full">
-            <LearnShelfPlank className="-mx-2" />
-          </div>,
-        ])}
-    </div>
   );
 }
 

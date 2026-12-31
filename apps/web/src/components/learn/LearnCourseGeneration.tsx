@@ -32,7 +32,6 @@ import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { LearnBindingScene } from "./LearnBindingScene";
 import { LearnCreationLine, LearnCreationStatus, lostTutorConnection } from "./LearnCreationLine";
-import { courseEstimates } from "./LearnCoursePreview";
 import { learnDraftName } from "./learnLibrary.logic";
 import { useLearnAgent } from "./useLearnAgent";
 
@@ -441,7 +440,6 @@ export function LearnCourseGeneration({
             seed={draft.id}
             bookSeed={destination?.courseUid ?? draft.id}
             title={learnDraftName(draft)}
-            total={courseEstimates[draft.brief?.depth ?? "standard"].steps}
             agent={agentFor(draft.modelSelection)}
             courses={draft.linkedCourses}
             status={

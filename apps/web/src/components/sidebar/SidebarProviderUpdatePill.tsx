@@ -1,7 +1,8 @@
 import { Spinner } from "~/components/ui/spinner";
 import { useNavigate } from "@tanstack/react-router";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import type { ServerProvider } from "@heurel/contracts/server";
+import * as Atom from "effect/reactivity/Atom";
 import { CircleCheckIcon, DownloadIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useState, type CSSProperties } from "react";
@@ -46,11 +47,18 @@ function latestProviderCheckedAt(
   );
 }
 
-export function SidebarProviderUpdatePill() {
+// Shared, so a dismissed notice stays away when the sidebar and the library's top bar trade places.
+const dismissedKeysAtom = Atom.make<ReadonlySet<string>>(new Set<string>()).pipe(Atom.keepAlive);
+
+export function SidebarProviderUpdatePill({
+  placement = "sidebar",
+}: {
+  readonly placement?: "sidebar" | "topbar";
+}) {
   const gt = useGT();
   const messages = useMessages();
   const navigate = useNavigate();
-  const [dismissedKeys, setDismissedKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const [dismissedKeys, setDismissedKeys] = useAtom(dismissedKeysAtom);
   const [renderedView, setRenderedView] = useState<ProviderUpdateSidebarPillView | null>(null);
   const [pendingView, setPendingView] = useState<ProviderUpdateSidebarPillView | null>(null);
   const [exitingKey, setExitingKey] = useState<string | null>(null);
@@ -157,7 +165,9 @@ export function SidebarProviderUpdatePill() {
 
   return (
     <div
-      className={`group/provider-update relative mx-(--sidebar-row-content-inset) flex min-h-7 shrink-0 items-center overflow-hidden rounded-lg text-2xs leading-4 font-medium transform-gpu transition-all duration-180 ease-drawer will-change-transform ${
+      className={`group/provider-update relative ${
+        placement === "topbar" ? "max-w-72" : "mx-(--sidebar-row-content-inset)"
+      } flex min-h-7 shrink-0 items-center overflow-hidden rounded-lg text-2xs leading-4 font-medium transform-gpu transition-all duration-180 ease-drawer will-change-transform ${
         PROVIDER_UPDATE_PILL_STYLES[displayedView.tone]
       } ${
         exitingKey === displayedView.key
@@ -198,7 +208,15 @@ export function SidebarProviderUpdatePill() {
             ) : (
               <DownloadIcon className="size-3.5 shrink-0" />
             )}
-            <span className="min-w-0 wrap-break-word">{displayedView.title}</span>
+            <span
+              className={
+                placement === "topbar"
+                  ? "min-w-0 truncate max-md:hidden"
+                  : "min-w-0 wrap-break-word"
+              }
+            >
+              {displayedView.title}
+            </span>
           </button>
         }
         label={displayedView.description}

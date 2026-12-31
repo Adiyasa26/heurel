@@ -10,6 +10,7 @@ import {
   learnDraftDisplayTitle,
   learnPaperStatus,
 } from "./learnLibrary.logic";
+import { LearnShelfMark } from "./LearnBookSpine";
 import { LearnPaperStack, paperStatusLabel, type LearnPaperStackProps } from "./LearnPaperStack";
 import { useVolumeDrag } from "./LearnShelfDrag";
 
@@ -44,6 +45,9 @@ export function LearnDraftFolder({
   return (
     <SharedTooltipTrigger
       side="bottom"
+      sideOffset={orientation === "shelf" ? 18 : 4}
+      className={orientation === "shelf" ? "data-[side=top]:-translate-y-6" : undefined}
+      disabled={orientation === "shelf" ? false : undefined}
       label={
         <>
           <span dir="auto" className="wrap-anywhere">
@@ -69,6 +73,7 @@ export function LearnDraftFolder({
         />
       }
     >
+      {attention && <LearnShelfMark kind="waiting" />}
       <LearnPaperStack
         seed={draft.id}
         title={title}

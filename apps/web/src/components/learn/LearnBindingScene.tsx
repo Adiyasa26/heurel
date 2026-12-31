@@ -127,7 +127,6 @@ export function LearnBindingScene({
   seed,
   bookSeed,
   title,
-  total,
   agent,
   status,
   courses = [],
@@ -135,7 +134,6 @@ export function LearnBindingScene({
   seed: string;
   bookSeed: string;
   title: string | null;
-  total: number;
   agent: LearnPaperStackProps["agent"];
   status: "working" | "approval" | "question" | "failed" | "ready" | "paused" | "stopped";
   courses?: readonly LearnDraftLinkedCourse[];
@@ -190,7 +188,7 @@ export function LearnBindingScene({
           <Arrow />
         </div>
         <div className="learn-binding-book">
-          <LearnBookStanding seed={bookSeed} title={name} total={total} />
+          <LearnBookStanding seed={bookSeed} title={name} />
         </div>
       </div>
       <LearnShelfPlank />

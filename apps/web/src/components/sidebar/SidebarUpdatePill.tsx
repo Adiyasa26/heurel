@@ -129,11 +129,20 @@ function resolveSidebarUpdatePresentation({
   } as const;
 }
 
-export function SidebarUpdateArchitectureWarning() {
-  return isElectron ? <SidebarUpdateArchitectureWarningContent /> : null;
+export function SidebarUpdateArchitectureWarning({
+  placement = "sidebar",
+}: {
+  readonly placement?: SidebarUpdatePlacement;
+}) {
+  return isElectron ? <SidebarUpdateArchitectureWarningContent placement={placement} /> : null;
 }
 
-function SidebarUpdateArchitectureWarningContent() {
+function SidebarUpdateArchitectureWarningContent({
+  placement,
+}: {
+  readonly placement: SidebarUpdatePlacement;
+}) {
+  const gt = useGT();
   const state = useDesktopUpdateState();
   const messages = useMessages();
   const visible = shouldShowArm64IntelBuildWarning(state);
@@ -141,6 +150,23 @@ function SidebarUpdateArchitectureWarningContent() {
     state && visible ? getArm64IntelBuildWarningDescription(state, messages) : null;
 
   if (!visible || !description) return null;
+
+  if (placement === "topbar") {
+    const title = gt`Intel build on Apple Silicon`;
+    return (
+      <Popover>
+        <PopoverTrigger
+          render={<Button variant="warning-outline" size="icon-sm-pill" aria-label={title} />}
+        >
+          <TriangleAlertIcon />
+        </PopoverTrigger>
+        <PopoverPopup side="bottom" align="end" width="md">
+          <PopoverTitle>{title}</PopoverTitle>
+          <p className="mt-2 text-sm text-muted-foreground">{description}</p>
+        </PopoverPopup>
+      </Popover>
+    );
+  }
 
   return (
     <Alert variant="warning">

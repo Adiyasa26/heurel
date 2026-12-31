@@ -13,7 +13,7 @@ import { LearnPlanningView } from "./LearnPlanningView";
 import { LearnStudioSidebar } from "./LearnStudioNavigation";
 import { LearnWorkspaceView } from "./LearnWorkspaceView";
 import { isSameLearnWorkspaceRoot } from "./learnPane.logic";
-import type { LearnStudioSearch } from "./learnRouteSearch";
+import { isLearnLibraryHome, type LearnStudioSearch } from "./learnRouteSearch";
 import { LearnLibraryContext, useLearnLibrary } from "./useLearnLibrary";
 
 interface RouteProps {
@@ -94,13 +94,15 @@ function Studio({
     if (background || isAppModalPage(router.state.location.pathname)) return;
     void navigate({ to: "/learn", search: { ...search, ...patch }, replace: true });
   };
-  const home = !search.planning && !search.course && !search.workspace;
+  const home = isLearnLibraryHome(search);
   return (
     <LearnLibraryContext value={studio}>
-      <LearnStudioSidebar
-        activeWorkspaceRoot={search.planning || pending ? null : (workspaceRoot ?? null)}
-        activeDraftId={search.planning ? (search.draft ?? null) : (pending?.id ?? null)}
-      />
+      {home ? null : (
+        <LearnStudioSidebar
+          activeWorkspaceRoot={search.planning || pending ? null : (workspaceRoot ?? null)}
+          activeDraftId={search.planning ? (search.draft ?? null) : (pending?.id ?? null)}
+        />
+      )}
       <SidebarInset className="flex h-dvh min-h-0 flex-col overflow-hidden" inert={background}>
         <HiddenThreadContext value={background ?? false}>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">

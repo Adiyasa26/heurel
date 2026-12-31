@@ -1409,12 +1409,13 @@ describe("LearnWorkspaceView", () => {
             library: { courses, drafts: [], resume },
           }}
         >
-          <LearnLibraryView />
+          <SidebarProvider>
+            <LearnLibraryView />
+          </SidebarProvider>
         </LearnLibraryContext>
       );
     }
     await using screen = await render(<Library />, { router: "/learn" });
-    await expect.element(screen.getByText(resume.handoffSummary)).toBeVisible();
     // Copies share a title, so the shelf names the duplicate's book apart.
     await userEvent.click(screen.getByRole("button", { name: "Music, copy", exact: true }));
     await expect
@@ -1425,18 +1426,11 @@ describe("LearnWorkspaceView", () => {
         workspace: copy.workspaceRoot,
         view: "map",
       });
-    const opened = screen.router?.state.location.href;
-    await userEvent.click(
-      screen
-        .getByRole("group", { name: "Library" })
-        .getByRole("button", { name: "Library", exact: true }),
-    );
-    expect(screen.router?.state.location.href).toBe(opened);
     await userEvent.click(screen.getByRole("searchbox"));
     await userEvent.keyboard("music{ArrowDown}{ArrowRight}");
     await expect.element(screen.getByRole("button", { name: "Music, copy" })).toHaveFocus();
     await userEvent.clear(screen.getByRole("searchbox"));
-    await userEvent.click(screen.getByRole("button", { name: "Resume lesson" }));
+    await userEvent.click(screen.getByRole("button", { name: "Resume Music: Play a song" }));
     await expect
       .poll(() => screen.router?.state.location.search)
       .toEqual({
@@ -1446,6 +1440,58 @@ describe("LearnWorkspaceView", () => {
         node: resume.nodeSlug,
         workspace: resume.workspaceRoot,
       });
+  });
+
+  it("starts the first course from the topic typed in an empty library, and keeps the text when that fails", async () => {
+    const created: LearnDraft = {
+      id: "first",
+      topic: "Tie better knots",
+      phase: "drafting",
+      revision: 1,
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+      sources: [],
+      linkedCourses: [],
+    };
+    const ensureDraft = vi
+      .fn<LearnLibraryRpcClient["ensureDraft"]>()
+      .mockResolvedValueOnce({ ok: false, code: "unavailable", message: "" })
+      .mockResolvedValueOnce({ ok: true, data: created });
+    function Library() {
+      const studio = useLearnLibrary(ENVIRONMENT);
+      return (
+        <LearnLibraryContext
+          value={{
+            ...studio,
+            drafts: [],
+            archivedDrafts: [],
+            permissions: { ...studio.permissions, canEnsureDraft: true },
+            actions: { ...studio.actions, ensureDraft },
+            library: { courses: [], drafts: [] },
+          }}
+        >
+          <SidebarProvider>
+            <LearnLibraryView />
+          </SidebarProvider>
+        </LearnLibraryContext>
+      );
+    }
+    await using screen = await render(<Library />, { router: "/learn" });
+    const line = screen.getByRole("textbox", { name: "What do you want to learn?" });
+    await userEvent.click(screen.getByRole("button", { name: "Understand my data" }));
+    await expect.element(line).toHaveValue("Understand my data");
+    await expect.element(line).toHaveFocus();
+    expect(ensureDraft).not.toHaveBeenCalled();
+    await userEvent.fill(line, "  Tie better   knots ");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    await expect.element(line).toHaveValue("  Tie better   knots ");
+    await userEvent.click(screen.getByRole("button", { name: "Start", exact: true }));
+    await expect.poll(() => screen.router?.state.location.href).toContain("/learn/new?");
+    expect(screen.router?.state.location.search).toMatchObject({ draft: created.id });
+    const [first, second] = ensureDraft.mock.calls.map(([input]) => input);
+    expect(first).toMatchObject({ topic: created.topic, brief: { goal: created.topic } });
+    expect(second?.draftId).toBe(first?.draftId);
   });
 
   it("opens a saved draft from new course planning and returns directly to the library", async () => {

@@ -795,7 +795,6 @@ export function LearnWizardDesk({
               seed={seed}
               bookSeed={draft?.destination?.courseUid ?? seed}
               title={named ?? learnDraftName(draft)}
-              total={estimate.steps}
               agent={agent}
               status="working"
             />

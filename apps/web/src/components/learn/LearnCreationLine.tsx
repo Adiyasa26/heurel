@@ -27,6 +27,10 @@ import { LearnCreationLimit } from "./LearnCreationLimit";
 import { learnDraftName } from "./learnLibrary.logic";
 import { useLearnAgent } from "./useLearnAgent";
 
+/** One line for one course: asked for in an empty library, then followed while it is made. */
+export const LEARN_LINE_CLASS =
+  "flex min-h-12 items-center gap-2.5 rounded-md border border-input/45 bg-(--surface-raised) py-1.5 ps-4 pe-2 text-sm shadow-xs surface-grain @max-[32rem]/creation:gap-1";
+
 export type LearnCreationAttention = "approval" | "user_input" | null;
 
 /** A tutor that never began reports the same reason as one whose connection broke while it wrote. */
@@ -148,11 +152,7 @@ export function LearnCreationLine({
           onPending={onPending}
         />
       )}
-      <div
-        role="group"
-        aria-label={gt`Course creation`}
-        className="flex min-h-12 items-center gap-2.5 rounded-md border border-input/45 bg-card py-1.5 ps-4 pe-2 text-sm shadow-xs surface-grain @max-[32rem]/creation:gap-1"
-      >
+      <div role="group" aria-label={gt`Course creation`} className={LEARN_LINE_CLASS}>
         <div className="flex min-w-0 flex-1 items-baseline gap-2.5 @max-[32rem]/creation:flex-col @max-[32rem]/creation:gap-0">
           <span dir="auto" className="min-w-0 max-w-full truncate font-medium">
             {title}

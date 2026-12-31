@@ -50,7 +50,11 @@ type Strained = {
 
 const DISMISSALS_KEY = "heurel:host-pressure-dismissals";
 
-export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarning() {
+export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarning({
+  placement = "sidebar",
+}: {
+  readonly placement?: "sidebar" | "topbar";
+}) {
   const m = useMessages();
   const dismissLabelId = useId();
   const configs = useServerConfigs();
@@ -71,6 +75,7 @@ export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarni
   });
   const only = strained.length === 1 ? strained[0]! : null;
   if (strained.length === 0) return null;
+  const Item = placement === "topbar" ? "div" : SidebarMenuItem;
   // One icon in the footer utility row, so warnings never shift the thread list above.
   const fullTitle = m(
     only === null ? hostPressureSummary(strained) : hostPressureTitle(only.kinds[0]!, only.label),
@@ -80,7 +85,13 @@ export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarni
     setDismissals((current) => hideHostPressure(current, strained, choice, Date.now()));
   const canHideUntilClear = canHideHostPressureUntilClear(strained);
   return (
-    <SidebarMenuItem className="ms-auto shrink-0 [&+[data-sidebar-update]]:ms-0 @max-[14.5rem]:[&+[data-sidebar-update]]:-ms-0.5">
+    <Item
+      className={
+        placement === "topbar"
+          ? "shrink-0"
+          : "ms-auto shrink-0 [&+[data-sidebar-update]]:ms-0 @max-[14.5rem]:[&+[data-sidebar-update]]:-ms-0.5"
+      }
+    >
       <Popover>
         <SharedTooltipTrigger
           render={
@@ -101,7 +112,12 @@ export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarni
             <TriangleAlertIcon className="size-4" />
           </span>
         </SharedTooltipTrigger>
-        <PopoverPopup side="top" align="end" padding="compact" width="md">
+        <PopoverPopup
+          side={placement === "topbar" ? "bottom" : "top"}
+          align="end"
+          padding="compact"
+          width="md"
+        >
           {only === null ? (
             <MachinesDetails strained={strained} />
           ) : (
@@ -147,7 +163,7 @@ export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarni
           </div>
         </PopoverPopup>
       </Popover>
-    </SidebarMenuItem>
+    </Item>
   );
 });
 

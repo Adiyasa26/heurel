@@ -27,27 +27,6 @@ import { learnDraftDisplayTitle } from "./learnLibrary.logic";
 import type { LearnStudioSearch } from "./learnRouteSearch";
 import { LearnLibraryContext, useLearnDraft } from "./useLearnLibrary";
 
-export function useLearnStarters() {
-  const gt = useGT();
-  return [
-    {
-      id: "language",
-      label: gt`Speak Spanish on a trip`,
-      prompt: gt`I want to order food and ask for directions in Spanish on my next trip.`,
-    },
-    {
-      id: "data",
-      label: gt`Understand my data`,
-      prompt: gt`How can I use a spreadsheet to understand my monthly spending?`,
-    },
-    {
-      id: "music",
-      label: gt`Play a song by ear`,
-      prompt: gt`I want to learn to play a favorite song by ear. Where should I start?`,
-    },
-  ] as const;
-}
-
 /** Room for the creation page and its activity beside it. */
 const PANEL_MIN_PAGE_WIDTH = 900;
 
@@ -64,12 +43,11 @@ export function LearnPlanningView({
   const studio = use(LearnLibraryContext);
   const navigate = useNavigate();
   const background = use(HiddenThreadContext);
-  const starters = useLearnStarters();
   const [created, setCreated] = useState<LearnDraft>();
   // The id of the draft a blank page makes. It keys the wizard too, so the page a learner is typing
   // on stays mounted when its first autosave puts that draft in the URL.
   const [freshId, setFreshId] = useState(() => randomUUID());
-  const page = search.draft ?? search.starter ?? "";
+  const page = search.draft ?? "";
   const [shownPage, setShownPage] = useState(page);
   if (page !== shownPage) {
     setShownPage(page);
@@ -91,7 +69,6 @@ export function LearnPlanningView({
     !!search.draft,
   );
   const saved = draft === undefined && created?.id === search.draft ? created : draft;
-  const starter = starters.find((item) => item.id === search.starter)?.prompt;
   const activity = saved && opened?.draftId === saved.id ? opened : null;
   const isPanel = hasPanelRoom && !activity?.isExpanded;
   const isActivityPage = activity !== null && !isPanel;
@@ -178,7 +155,6 @@ export function LearnPlanningView({
             environmentId={environmentId}
             draftId={search.draft ?? freshId}
             draft={saved ?? null}
-            starter={starter}
             materialUpload={studio.materialUpload}
             pageReader={studio.pageReader}
             actions={studio.actions}

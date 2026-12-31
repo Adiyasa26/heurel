@@ -284,66 +284,77 @@ function LearnMarkButton({
   );
 }
 
-function SidebarUtilityItem({
-  icon,
-  label,
-  onClick,
-}: {
-  icon: ReactNode;
-  label: string;
-  onClick: () => void;
-}) {
+interface UtilityEntry {
+  readonly id: "settings" | "usage" | "wrapped";
+  readonly icon: ReactNode;
+  readonly label: string;
+  readonly to: "/settings" | "/usage" | "/wrapped";
+}
+
+function UtilityDot({ className }: { readonly className: string }) {
   return (
-    // Shrinks only when the footer row runs out of room.
-    <SidebarMenuItem className="min-w-0 *:max-w-full">
-      <SharedTooltipTrigger
-        render={
-          <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
-            {icon}
-          </SidebarMenuButton>
-        }
-        label={label}
-      />
-    </SidebarMenuItem>
+    <span aria-hidden className={cn("absolute right-1 top-1 size-2 rounded-full", className)} />
   );
+}
+
+/** The app pages reached from the sidebar's footer, or from the header of a page without one. */
+function useUtilityEntries(): readonly UtilityEntry[] {
+  const gt = useGT();
+  const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
+  const isWrappedUnopened = useWrappedUnopened();
+  const [hiddenEntries] = useHiddenNavigationEntries();
+  return [
+    {
+      id: "settings",
+      icon: (
+        <>
+          <SettingsIcon />
+          {hasMcpFailures ? <UtilityDot className="bg-warning ring-2 ring-sidebar" /> : null}
+        </>
+      ),
+      label: gt`Settings`,
+      to: "/settings",
+    },
+    ...(hiddenEntries.includes("usage")
+      ? []
+      : [
+          {
+            id: "usage",
+            icon: <ChartNoAxesColumnIcon />,
+            label: gt`Usage`,
+            to: "/usage",
+          } as const,
+        ]),
+    ...(WRAPPED_ENABLED
+      ? [
+          {
+            id: "wrapped",
+            icon: (
+              <>
+                <GiftIcon />
+                {isWrappedUnopened ? (
+                  <UtilityDot className="bg-primary ring-2 ring-sidebar" />
+                ) : null}
+              </>
+            ),
+            label: gt`Wrapped 2026`,
+            to: "/wrapped",
+          } as const,
+        ]
+      : []),
+  ];
 }
 
 const SidebarUtilityMenu = memo(function SidebarUtilityMenu({ learn }: { learn: boolean }) {
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
-  const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const isOnUtilityPage = useLocation({
     select: (location) => isSidebarUtilityPage(location.pathname),
   });
-  const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
-  const isWrappedUnopened = useWrappedUnopened();
-  const [hiddenEntries] = useHiddenNavigationEntries();
+  const entries = useUtilityEntries();
   const closeMobileSidebar = () => {
-    if (isMobile) {
-      setOpenMobile(false);
-    }
-  };
-  const handleSettingsClick = () => {
-    closeMobileSidebar();
-    void navigate({ to: "/settings" });
-  };
-
-  const handleUsageClick = () => {
-    if (isMobile) {
-      setOpenMobile(false);
-    }
-    void navigate({ to: "/usage" });
-  };
-
-  const handleWrappedClick = () => {
-    closeMobileSidebar();
-    void navigate({ to: "/wrapped" });
-  };
-
-  const handleBackClick = () => {
-    closeMobileSidebar();
-    void navigateToMainApp();
+    if (isMobile) setOpenMobile(false);
   };
 
   return (
@@ -351,7 +362,12 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({ learn }: { learn: 
     <SidebarMenu className="flex-row items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
       {isOnUtilityPage && !learn ? (
         <SidebarMenuItem className="min-w-0 flex-1">
-          <SidebarMenuButton onClick={handleBackClick}>
+          <SidebarMenuButton
+            onClick={() => {
+              closeMobileSidebar();
+              void navigateToMainApp();
+            }}
+          >
             <ArrowLeftIcon />
             <span>
               <T>Back</T>
@@ -359,47 +375,26 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({ learn }: { learn: 
           </SidebarMenuButton>
         </SidebarMenuItem>
       ) : (
-        <>
-          <SidebarUtilityItem
-            icon={
-              <>
-                <SettingsIcon />
-                {hasMcpFailures ? (
-                  <span
-                    aria-hidden
-                    className="absolute right-1 top-1 size-2 rounded-full bg-warning ring-2 ring-sidebar"
-                  />
-                ) : null}
-              </>
-            }
-            label={gt`Settings`}
-            onClick={handleSettingsClick}
-          />
-          {!hiddenEntries.includes("usage") ? (
-            <SidebarUtilityItem
-              icon={<ChartNoAxesColumnIcon />}
-              label={gt`Usage`}
-              onClick={handleUsageClick}
-            />
-          ) : null}
-          {WRAPPED_ENABLED ? (
-            <SidebarUtilityItem
-              icon={
-                <>
-                  <GiftIcon />
-                  {isWrappedUnopened ? (
-                    <span
-                      aria-hidden
-                      className="absolute right-1 top-1 size-2 rounded-full bg-primary ring-2 ring-sidebar"
-                    />
-                  ) : null}
-                </>
+        entries.map(({ id, icon, label, to }) => (
+          // Shrinks only when the footer row runs out of room.
+          <SidebarMenuItem key={id} className="min-w-0 *:max-w-full">
+            <SharedTooltipTrigger
+              render={
+                <SidebarMenuButton
+                  aria-label={label}
+                  onClick={() => {
+                    closeMobileSidebar();
+                    void navigate({ to });
+                  }}
+                  size="icon"
+                >
+                  {icon}
+                </SidebarMenuButton>
               }
-              label={gt`Wrapped 2026`}
-              onClick={handleWrappedClick}
+              label={label}
             />
-          ) : null}
-        </>
+          </SidebarMenuItem>
+        ))
       )}
       <SidebarThreadUndoNotice />
       <SidebarHostPressureWarning />
@@ -407,6 +402,38 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({ learn }: { learn: 
     </SidebarMenu>
   );
 });
+
+/** What the sidebar's footer offers, for the header of a page that has no sidebar. */
+export function LearnHeaderUtilities() {
+  const navigate = useNavigate();
+  const entries = useUtilityEntries();
+  return (
+    <>
+      <SidebarThreadUndoNotice placement="topbar" />
+      <SidebarUpdateArchitectureWarning placement="topbar" />
+      <SidebarHostPressureWarning placement="topbar" />
+      <SidebarProviderUpdatePill placement="topbar" />
+      <SidebarUpdatePill placement="topbar" />
+      {entries.toReversed().map(({ id, icon, label, to }) => (
+        <SharedTooltipTrigger
+          key={id}
+          side="bottom"
+          label={label}
+          render={
+            <Button
+              size="icon-sm"
+              variant="ghost-muted"
+              aria-label={label}
+              onClick={() => void navigate({ to })}
+            />
+          }
+        >
+          {icon}
+        </SharedTooltipTrigger>
+      ))}
+    </>
+  );
+}
 
 export const SidebarChromeFooter = memo(function SidebarChromeFooter({
   isElectron,
