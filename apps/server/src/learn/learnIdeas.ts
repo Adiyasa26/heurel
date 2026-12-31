@@ -145,41 +145,52 @@ const apartKeys = ({ apart }: ResolvedLinks) => new Set(apart.map(([a, b]) => pa
 const areCopies = (a: LearnIdeaCourse | undefined, b: LearnIdeaCourse | undefined) =>
   a !== undefined && b !== undefined && (a.originUid === b.originUid || a.courseId === b.courseId);
 
+const mayJoinIn = (links: ResolvedLinks, courses: IdeaCourses) => {
+  const keptApart = apartKeys(links);
+  return (a: LearnIdeaLesson, b: LearnIdeaLesson) =>
+    a.courseUid !== b.courseUid &&
+    !areCopies(courses.get(a.courseUid), courses.get(b.courseUid)) &&
+    !keptApart.has(pairKey(a, b));
+};
+
+/** A course's lesson for each title: the article when the title is there twice, then the first. */
+const ideaCandidates = (course: LearnIdeaCourse) => {
+  const byWords = new Map<string, LearnKnowledgeLesson>();
+  for (const lesson of course.lessons) {
+    if (!canBeIdea(lesson)) continue;
+    const words = titleWords(lesson.title);
+    if (words === "") continue;
+    const first = byWords.get(words);
+    if (first === undefined || (first.kind !== "article" && lesson.kind === "article")) {
+      byWords.set(words, lesson);
+    }
+  }
+  return byWords;
+};
+
 /**
  * For each title, the first lesson that could be the same idea as another lesson, or as a whole idea
  * of the learner. Two ideas are never suggested as one: the learner made both by hand.
  */
 const suggest = (links: ResolvedLinks, courses: IdeaCourses) => {
-  const keptApart = apartKeys(links);
+  const mayJoin = mayJoinIn(links, courses);
   const ideaOf = new Map(
     links.ideas.flatMap((idea) => idea.lessons.map((lesson) => [savedKey(lesson), idea])),
   );
   const isAlone = new Set<string>();
   const byTitle = new Map<string, Array<LearnIdeaLesson>>();
   for (const course of courses.values()) {
-    const ofCourse = new Map<string, LearnKnowledgeLesson>();
     for (const lesson of course.lessons) {
       if (lesson.state === "alone") {
         isAlone.add(savedKey(ideaLesson(course.courseUid, lesson)));
       }
-      if (!canBeIdea(lesson)) continue;
-      const words = titleWords(lesson.title);
-      if (words === "") continue;
-      const first = ofCourse.get(words);
-      if (first === undefined || (first.kind !== "article" && lesson.kind === "article")) {
-        ofCourse.set(words, lesson);
-      }
     }
-    for (const [words, lesson] of ofCourse) {
+    for (const [words, lesson] of ideaCandidates(course)) {
       const lessons = byTitle.get(words) ?? [];
       lessons.push(ideaLesson(course.courseUid, lesson));
       byTitle.set(words, lessons);
     }
   }
-  const mayJoin = (a: LearnIdeaLesson, b: LearnIdeaLesson) =>
-    a.courseUid !== b.courseUid &&
-    !areCopies(courses.get(a.courseUid), courses.get(b.courseUid)) &&
-    !keptApart.has(pairKey(a, b));
   const hasAlone = ({ lesson, others }: LearnIdeaSuggestion) =>
     [lesson, ...others].some((one) => isAlone.has(savedKey(one)));
 
@@ -236,6 +247,74 @@ export const rememberLessonIds = (
       (one) => one.lessonId !== undefined,
     ).length;
   return countIds(next) > countIds(links) ? next : undefined;
+};
+
+/**
+ * What the learner may know already of an article: the lessons of its idea that they passed alone,
+ * or a lesson with the same title words that could be the same idea. `courses` leaves out nothing;
+ * `isReachable` says which can be a source now.
+ */
+export const findKnownIdea = (
+  current: LearnIdeaLinks,
+  courses: IdeaCourses,
+  article: LearnIdeaLessonRef,
+  isReachable: (courseUid: string) => boolean,
+) => {
+  const links = resolveLinks(current, courses);
+  const [self] = findLessons([article], links, courses)?.values() ?? [];
+  if (self === undefined) return undefined;
+  const proven = new Map<string, LearnIdeaLesson>();
+  for (const { courseUid, lessons } of courses.values()) {
+    if (courseUid === self.courseUid || !isReachable(courseUid)) continue;
+    for (const lesson of lessons) {
+      if (lesson.state !== "alone") continue;
+      const found = ideaLesson(courseUid, lesson);
+      proven.set(savedKey(found), found);
+    }
+  }
+  const has = (lessons: ReadonlyArray<LearnIdeaLesson>, one: LearnIdeaLesson) =>
+    lessons.some((lesson) => savedKey(lesson) === savedKey(one));
+  const sourceIn = (lessons: ReadonlyArray<LearnIdeaLesson>) =>
+    [...proven.values()].find((lesson) => has(lessons, lesson));
+
+  const own = links.ideas.find(({ lessons }) => has(lessons, self))?.lessons;
+  const joined = own === undefined ? undefined : sourceIn(own);
+  if (joined !== undefined) return { isJoined: true as const, source: joined };
+
+  const words = titleWords(self.title);
+  if (words === "") return undefined;
+  const mayJoin = mayJoinIn(links, courses);
+  for (const course of courses.values()) {
+    const same = ideaCandidates(course).get(words);
+    if (same === undefined || course.courseUid === self.courseUid) continue;
+    const found = ideaLesson(course.courseUid, same);
+    const theirs = links.ideas.find(({ lessons }) => has(lessons, found))?.lessons;
+    if (own !== undefined && theirs !== undefined) continue;
+    const source = sourceIn(theirs ?? [found]);
+    if (source === undefined) continue;
+    const [lesson, others] = own === undefined ? [self, theirs ?? [found]] : [found, own];
+    if (others.every((other) => mayJoin(lesson, other))) {
+      return { isJoined: false as const, source, lesson, others };
+    }
+  }
+  return undefined;
+};
+
+/** Whether the learner joined these two, by the decisions as they are now. */
+export const areJoined = (
+  current: LearnIdeaLinks,
+  courses: IdeaCourses,
+  a: LearnIdeaLessonRef,
+  b: LearnIdeaLessonRef,
+) => {
+  const links = resolveLinks(current, courses);
+  const pair = findLessons([a, b], links, courses);
+  return (
+    pair?.size === 2 &&
+    links.ideas.some(
+      ({ lessons }) => lessons.filter((lesson) => pair.has(savedKey(lesson))).length === 2,
+    )
+  );
 };
 
 type LinksChange = {

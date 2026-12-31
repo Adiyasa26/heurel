@@ -6,6 +6,8 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import type { LearnKnownIdeaCheck } from "@heurel/contracts/learn";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -102,6 +104,70 @@ const progressWithSecrets = JSON.stringify({
     },
   ],
 });
+
+const QUESTIONS = ["q1", "q2"];
+const checkInMaterial = [
+  "---",
+  "quiz:",
+  "  passThreshold: 0.8",
+  "  questions:",
+  ...QUESTIONS.flatMap((id) => [
+    `    - id: ${id}`,
+    "      kind: single-choice",
+    `      prompt: Which one is right in ${id}?`,
+    "      options: [Yes, No]",
+    "      correctIndices: [0]",
+    "      explanation: Yes is right.",
+  ]),
+  "---",
+  "# Check-in",
+  "",
+].join("\n");
+
+/** One chapter: Loops, its practice, the check-in, and an article that comes after the check-in. */
+const writeChapter = (
+  root: string,
+  id: string,
+  { checkInNeeds = "loops", loopsNeeds = [] as string[], nodes = {} } = {},
+) => {
+  const chapter = { cluster: "one" };
+  writeText(
+    root,
+    "course/tree.json",
+    JSON.stringify({
+      id,
+      title: `Course ${id}`,
+      clusters: [{ id: "one", title: "One" }],
+      nodes: [
+        { slug: "fix", title: "Repair", kind: "hands-on", ...chapter },
+        { slug: "loops", title: "Loops", kind: "article", prerequisites: loopsNeeds, ...chapter },
+        { slug: "late", title: "Late", kind: "article", prerequisites: ["check-in"], ...chapter },
+        {
+          slug: "check-in",
+          title: "Check-in",
+          kind: "quiz",
+          prerequisites: ["loops", checkInNeeds],
+          ...chapter,
+        },
+      ],
+    }),
+  );
+  for (const slug of ["loops", "late"]) {
+    writeText(root, `course/nodes/${slug}/material.md`, `# ${slug}\n\nA text.`);
+  }
+  writeText(
+    root,
+    "course/nodes/fix/material.md",
+    "---\nkind: hands-on\ncheck:\n  command: node checks/fix.mjs\n---\n\n# Repair\n\nFix it.",
+  );
+  writeText(root, "checks/fix.mjs", "process.exit(0);\n");
+  writeText(root, "course/nodes/check-in/material.md", checkInMaterial);
+  writeText(
+    root,
+    `.heurel-learn/progress/${id}.json`,
+    JSON.stringify({ version: 1, activeNodeSlug: "loops", lastActiveAt: AT, nodes }),
+  );
+};
 
 /** Lists the registered courses as the library does; a test deletes one by taking it out. */
 const layerLibrary = Layer.effect(
@@ -407,6 +473,176 @@ describe("LearnKnowledge", () => {
         yield* store.saveCourse(whileDeleting, course, entry("Back"));
         expect(yield* store.getCourse("one")).toBeUndefined();
       }).pipe(Effect.provide(makeLayer(NodePath.join(folder, "home"))));
+    }).pipe(Effect.scoped),
+  );
+
+  const openChapter = Effect.fn("test.openChapter")(function* (
+    options?: Parameters<typeof writeChapter>[2],
+  ) {
+    const folder = yield* temporaryFolder;
+    const [old, fresh] = [NodePath.join(folder, "old"), NodePath.join(folder, "fresh")];
+    writeCourse(old, "old");
+    writeText(old, ".heurel-learn/progress/old.json", progressWithSecrets);
+    writeChapter(fresh, "fresh", options);
+    const services = yield* Layer.build(makeLayer(NodePath.join(folder, "home")));
+    const knowledge = Context.get(services, LearnKnowledge.LearnKnowledge);
+    const learn = Context.get(services, LearnService.LearnService);
+    yield* register("old", old).pipe(Effect.provide(services));
+    yield* register("fresh", fresh).pipe(Effect.provide(services));
+    const at = (nodeSlug: string) => ({ workspaceRoot: fresh, courseUid: "fresh", nodeSlug });
+    const pair = [
+      { courseUid: "old", slug: "loops" },
+      { courseUid: "fresh", slug: "loops" },
+    ];
+    const offerFor = (nodeSlug: string) =>
+      Effect.map(knowledge.getKnownIdeas(at(nodeSlug)), ({ offer }) => offer);
+    const checkOffer = Effect.map(offerFor("loops"), (offer) => {
+      if (offer?._tag !== "Check") throw new Error(`Expected a check, got ${offer?._tag}`);
+      return offer;
+    });
+    const answer = (
+      offer: LearnKnownIdeaCheck,
+      { choice = 0, unassisted = true }: { choice?: number; unassisted?: boolean } = {},
+    ) =>
+      knowledge.submitKnownIdeas({
+        ...at("loops"),
+        source: offer.source,
+        sampleRevision: offer.sampleRevision,
+        answers: offer.questions.map(({ nodeSlug, questionId }, index) => ({
+          nodeSlug,
+          questionId,
+          selectedIndices: [index === 0 ? choice : 0],
+        })),
+        unassisted,
+      });
+    const nodes = Effect.map(learn.getTree({ workspaceRoot: fresh }), (tree) =>
+      Object.fromEntries(
+        tree.nodes.map((node) => [
+          node.slug,
+          node.testedOut === true ? "tested out" : node.readAt === undefined ? "open" : "read",
+        ]),
+      ),
+    );
+    return { answer, checkOffer, fresh, knowledge, learn, nodes, offerFor, old, pair };
+  });
+  const NOTHING = { fix: "open", loops: "open", late: "open", "check-in": "open" };
+
+  it.live("asks about the same title, then lets one check-in stand for one known article", () =>
+    Effect.gen(function* () {
+      const course = yield* openChapter();
+      const ask = yield* course.offerFor("loops");
+      expect(ask).toMatchObject({
+        _tag: "Ask",
+        lesson: { courseUid: "fresh", courseTitle: "Course fresh" },
+        others: [{ courseUid: "old", courseTitle: "Course old" }],
+      });
+      yield* course.knowledge.joinIdeas({ lessons: course.pair });
+      const offer = yield* course.checkOffer;
+      expect(offer).toMatchObject({
+        source: { courseUid: "old", slug: "loops" },
+        shownInTitle: "Fix a loop",
+        checkInTitle: "Check-in",
+        checkInCounts: true,
+      });
+      expect(offer.questions.map(({ questionId }) => questionId)).toEqual(QUESTIONS);
+      expect(JSON.stringify(offer)).not.toMatch(/correctIndices|Yes is right/);
+
+      expect(yield* course.answer(offer, { choice: 1 })).toEqual({ _tag: "Failed" });
+      expect(yield* course.answer(offer, { unassisted: false })).toEqual({ _tag: "Failed" });
+      expect(yield* course.nodes).toEqual(NOTHING);
+
+      expect(yield* course.answer(offer)).toMatchObject({ _tag: "Passed", checkInCounted: true });
+      expect(yield* course.nodes).toEqual({ ...NOTHING, loops: "read", "check-in": "tested out" });
+      expect(yield* course.offerFor("loops")).toBeUndefined();
+      expect(yield* course.answer(offer)).toEqual({ _tag: "Changed" });
+      const { courses } = yield* course.knowledge.get({ live: true });
+      const states = courses.find(({ courseUid }) => courseUid === "fresh")?.lessons;
+      expect(states?.find(({ slug }) => slug === "loops")?.state).toBe("read");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("leaves a locked check-in for later, and saves nothing once it is unlocked", () =>
+    Effect.gen(function* () {
+      const course = yield* openChapter({ checkInNeeds: "fix" });
+      yield* course.offerFor("loops");
+      yield* course.knowledge.joinIdeas({ lessons: course.pair });
+      const promised = yield* course.checkOffer;
+      expect(promised.checkInCounts).toBe(false);
+      const passed = JSON.parse(progressWithSecrets).nodes.fix;
+      writeChapter(course.fresh, "fresh", { checkInNeeds: "fix", nodes: { fix: passed } });
+      expect(yield* course.answer(promised)).toEqual({ _tag: "Changed" });
+      expect((yield* course.checkOffer).checkInCounts).toBe(true);
+
+      writeChapter(course.fresh, "fresh", { checkInNeeds: "fix" });
+      expect(yield* course.answer(yield* course.checkOffer)).toMatchObject({
+        _tag: "Passed",
+        checkInCounted: false,
+      });
+      expect(yield* course.nodes).toEqual({ ...NOTHING, loops: "read" });
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("saves nothing when the reason for the offer is gone", () =>
+    Effect.gen(function* () {
+      const course = yield* openChapter();
+      yield* course.offerFor("loops");
+      yield* course.knowledge.joinIdeas({ lessons: course.pair });
+      const offer = yield* course.checkOffer;
+
+      NodeFS.renameSync(course.old, `${course.old}-unplugged`);
+      expect(yield* course.answer(offer)).toEqual({ _tag: "SourceUnavailable" });
+      NodeFS.renameSync(`${course.old}-unplugged`, course.old);
+
+      const progressFile = ".heurel-learn/progress/old.json";
+      writeText(course.old, progressFile, JSON.stringify({ version: 1, nodes: {} }));
+      expect(yield* course.answer(offer)).toEqual({ _tag: "Changed" });
+      writeText(course.old, progressFile, progressWithSecrets);
+
+      const other = `${course.fresh}-other`;
+      writeChapter(other, "other");
+      yield* course.learn.openCourse({ workspaceRoot: other });
+      NodeFS.renameSync(course.fresh, `${course.fresh}-moved`);
+      NodeFS.renameSync(other, course.fresh);
+      expect(yield* course.offerFor("loops")).toBeUndefined();
+      expect(yield* course.answer(offer)).toEqual({ _tag: "Changed" });
+      expect(yield* course.nodes).toEqual(NOTHING);
+      NodeFS.renameSync(course.fresh, other);
+      NodeFS.renameSync(`${course.fresh}-moved`, course.fresh);
+
+      const again = yield* course.checkOffer;
+      const [lesson] = course.pair;
+      yield* course.knowledge.separateIdea({ lesson: lesson!, lessons: course.pair });
+      expect(yield* course.answer(again)).toEqual({ _tag: "Changed" });
+      expect(yield* course.nodes).toEqual(NOTHING);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("offers nothing for a passed check-in, a locked article or one after the check-in", () =>
+    Effect.gen(function* () {
+      const quizPass = { ...JSON.parse(progressWithSecrets).nodes.fix.lastCheck, verifier: "quiz" };
+      const course = yield* openChapter();
+      yield* course.offerFor("loops");
+      yield* course.knowledge.joinIdeas({ lessons: course.pair });
+      const offer = yield* course.checkOffer;
+      for (const assisted of [false, true]) {
+        const lastCheck = { ...quizPass, score: 1, ...(assisted ? { assisted } : {}) };
+        writeChapter(course.fresh, "fresh", {
+          nodes: { "check-in": { hintLevel: 0, lastCheck, checkHistory: [] } },
+        });
+        expect(yield* course.offerFor("loops")).toBeUndefined();
+        expect(yield* course.answer(offer)).toEqual({ _tag: "Changed" });
+        expect((yield* course.nodes).loops).toBe("open");
+      }
+      writeChapter(course.fresh, "fresh", { loopsNeeds: ["fix"] });
+      expect(yield* course.offerFor("loops")).toBeUndefined();
+
+      writeChapter(course.fresh, "fresh");
+      expect(yield* course.offerFor("loops")).toBeDefined();
+      yield* course.knowledge.separateIdea({ lesson: course.pair[1]!, lessons: course.pair });
+      yield* course.knowledge.joinIdeas({
+        lessons: [course.pair[0]!, { courseUid: "fresh", slug: "late" }],
+      });
+      expect(yield* course.offerFor("late")).toBeUndefined();
     }).pipe(Effect.scoped),
   );
 });

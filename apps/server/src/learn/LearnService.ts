@@ -28,7 +28,12 @@ import {
   type LearnEvidenceEntry,
   type LearnFileCheckSpec,
   type LearnFsrsState,
+  type LearnGetKnownIdeasInput,
   type LearnGetUnlockCheckInput,
+  type LearnIdeaLessonRef,
+  type LearnKnownIdeaCheck,
+  type LearnSubmitKnownIdeasInput,
+  type LearnSubmitKnownIdeasResult,
   type LearnGetUnlockCheckResult,
   type LearnUnlockByCheckInput,
   type LearnGetPretestInput,
@@ -128,6 +133,7 @@ import {
   nextLearnHintLevel,
   isLearnNodeOpenable,
   learnFailureTier,
+  collectLearnTransitivePrerequisites,
   learnNodeDirectPrerequisites,
   normalizeLearnTarget,
   parseLearnNodeMarkdown,
@@ -201,10 +207,15 @@ import {
   type LearnMapLesson,
   splitLessonId,
 } from "./learnLessonRules.ts";
-import { decodeConnectedCourseFile } from "./learnConnectedCourseFile.ts";
+import { decodeConnectedCourseFile, matchLessons } from "./learnConnectedCourseFile.ts";
 import { makeLearnMaterialFiles } from "./learnMaterialFiles.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
-import { gradeLearnPretest, sampleLearnPretest, sampleLearnUnlockCheck } from "./learnPretest.ts";
+import {
+  gradeLearnPretest,
+  sampleLearnPretest,
+  sampleLearnUnlockCheck,
+  wholeLearnCheckIn,
+} from "./learnPretest.ts";
 import { makeLearnPrivateNotes } from "./learnPrivateNotes.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import { evaluateLearnUiPredicates } from "./learnUiPredicates.ts";
@@ -285,6 +296,25 @@ export class LearnService extends Context.Service<
     readonly readKnowledge: (input: {
       readonly workspaceRoot: string;
     }) => Effect.Effect<LearnCourseKnowledge, LearnError>;
+    /**
+     * The chapter's check-in as a check of an article whose idea the learner showed in `source`.
+     * Undefined when it cannot be offered, by the files and results of both courses as they are.
+     */
+    readonly getKnownIdeaCheck: (input: {
+      readonly article: LearnGetKnownIdeasInput;
+      readonly source: LearnKnownIdeaSource;
+    }) => Effect.Effect<LearnKnownIdeaCheck | undefined, LearnError>;
+    /**
+     * Saves a passed check in the article's course only. `announce` tells the rest of Heurel, and
+     * must run without the caller's locks, because what listens has locks of its own.
+     */
+    readonly submitKnownIdeaCheck: (input: {
+      readonly article: LearnSubmitKnownIdeasInput;
+      readonly source: LearnKnownIdeaSource;
+    }) => Effect.Effect<
+      { readonly result: LearnSubmitKnownIdeasResult; readonly announce: Effect.Effect<void> },
+      LearnError
+    >;
     /**
      * Which course a folder holds, also when its map is broken. A course that was never opened has
      * no uid. With `isUnreadable` it can have one that nobody can read.
@@ -532,6 +562,11 @@ export interface LearnCourseOverview extends LearnCourseResults.LearnCourseSumma
   readonly courseIdSource: LearnCourseIdSource;
   readonly courseUid?: string | undefined;
   readonly goal?: string | undefined;
+}
+
+/** A lesson of another course that the learner showed alone, as the index has it. */
+export interface LearnKnownIdeaSource extends LearnIdeaLessonRef {
+  readonly workspaceRoot: string;
 }
 
 export interface LearnCourseKnowledge extends Pick<
@@ -2833,9 +2868,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const readKnowledge: LearnService["Service"]["readKnowledge"] = Effect.fn(
-    "LearnService.readKnowledge",
-  )(function* (input) {
+  const lookAtKnowledge = Effect.fnUntraced(function* (input: { readonly workspaceRoot: string }) {
     const { files, found } = yield* readLessonFiles(input);
     const described = describeCourse(files, []);
     const looked = yield* results.look(found, toCourseMap(described));
@@ -2877,7 +2910,7 @@ const make = Effect.gen(function* () {
       { concurrency: 8 },
     );
     const shown = learnKnowledgeResults(facts, areResultsKnown);
-    return {
+    const knowledge: LearnCourseKnowledge = {
       courseId: found.courseId,
       courseUid: looked.found.courseUid,
       title: state.course.title,
@@ -2894,6 +2927,13 @@ const make = Effect.gen(function* () {
         ...shown[index]!,
       })),
     };
+    return { knowledge, resultsKey: LearnCourseResults.learnResultsKeyOf(looked.found) };
+  });
+
+  const readKnowledge: LearnService["Service"]["readKnowledge"] = Effect.fn(
+    "LearnService.readKnowledge",
+  )(function* (input) {
+    return (yield* lookAtKnowledge(input)).knowledge;
   });
 
   /** Without the authored id, which only names a course that has nothing else to go by. */
@@ -4779,6 +4819,181 @@ const make = Effect.gen(function* () {
       )
       .digest("hex");
 
+  /** The source as its course has it now, or why it proves nothing. */
+  const readKnownIdeaSource = Effect.fnUntraced(function* (source: LearnKnownIdeaSource) {
+    const read = yield* lookAtKnowledge(source).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not read the course where the learner showed an idea.", {
+          courseUid: source.courseUid,
+          cause,
+        }).pipe(Effect.as(undefined)),
+      ),
+    );
+    if (read === undefined) return "unavailable";
+    const { knowledge, resultsKey } = read;
+    if (knowledge.courseUid !== undefined && knowledge.courseUid !== source.courseUid) {
+      return "unavailable";
+    }
+    const [lesson] = matchLessons([{ id: source.lessonId, slug: source.slug }], knowledge.lessons);
+    if (lesson?.state === "unknown") return "unavailable";
+    if (lesson?.state !== "alone") return "not-alone";
+    const shownIn = knowledge.lessons.find(({ slug }) => slug === lesson.shownIn);
+    return { courseUid: source.courseUid, title: knowledge.title, resultsKey, lesson, shownIn };
+  });
+  type ReadKnownIdeaSource = Exclude<
+    Effect.Success<ReturnType<typeof readKnownIdeaSource>>,
+    string
+  >;
+
+  /** Undefined unless one passed check-in really says something about this open article. */
+  const knownIdeaCheck = (
+    state: Assembled,
+    lesson: LearnGetKnownIdeasInput,
+    source: ReadKnownIdeaSource,
+  ) => {
+    // Another course can sit in the folder by now.
+    const { courseUid = lesson.courseUid } = state.results.found;
+    if (courseUid !== lesson.courseUid) return undefined;
+    const article = Result.getOrUndefined(findNode(state, lesson));
+    if (
+      article === undefined ||
+      article.kind !== "article" ||
+      article.isOverlaySplit ||
+      article.cluster === undefined ||
+      article.readiness === "planned" ||
+      article.status === "locked" ||
+      !learnNodeCompletesOnRead(article) ||
+      nodeProgress(state.progress, article.slug).readAt !== undefined
+    ) {
+      return undefined;
+    }
+    const checkIn = state.nodes.find(
+      (node) =>
+        node.kind === "quiz" &&
+        node.role !== "capstone" &&
+        !node.isOverlaySplit &&
+        node.cluster === article.cluster &&
+        collectLearnTransitivePrerequisites(state.nodes, node.slug).has(article.slug),
+    );
+    if (checkIn === undefined || checkIn.readiness === "planned") return undefined;
+    const earned = nodeProgress(state.progress, checkIn.slug);
+    if (earned.testedOut === true || earned.lastCheck?.passed === true) return undefined;
+    const sample = wholeLearnCheckIn(quizCandidate(checkIn));
+    if (sample === undefined) return undefined;
+    const checkInCounts = checkIn.status !== "locked";
+    const target = JSON.stringify([
+      article.slug,
+      checkInCounts,
+      source.courseUid,
+      source.resultsKey,
+      source.lesson.slug,
+      source.lesson.shownIn,
+    ]);
+    return {
+      article,
+      checkIn,
+      checkInCounts,
+      sample,
+      sampleRevision: pretestRevision(state, sample, target),
+    };
+  };
+
+  const getKnownIdeaCheck: LearnService["Service"]["getKnownIdeaCheck"] = Effect.fn(
+    "LearnService.getKnownIdeaCheck",
+  )(function* (input) {
+    const state = yield* load(input.article);
+    if (state.results.issue !== undefined) return undefined;
+    const source = yield* readKnownIdeaSource(input.source);
+    if (typeof source === "string") return undefined;
+    const check = knownIdeaCheck(state, input.article, source);
+    if (check === undefined) return undefined;
+    const { lessonId, slug, title } = source.lesson;
+    return {
+      _tag: "Check",
+      source: {
+        courseUid: source.courseUid,
+        ...(lessonId === undefined ? {} : { lessonId }),
+        slug,
+        title,
+        status: "here",
+        courseTitle: source.title,
+      },
+      ...(source.shownIn === undefined ? {} : { shownInTitle: source.shownIn.title }),
+      articleTitle: check.article.title,
+      checkInTitle: check.checkIn.title,
+      checkInCounts: check.checkInCounts,
+      sampleRevision: check.sampleRevision,
+      questions: check.sample.questions,
+    };
+  });
+
+  const submitKnownIdeaCheck: LearnService["Service"]["submitKnownIdeaCheck"] = Effect.fn(
+    "LearnService.submitKnownIdeaCheck",
+  )(function* (input) {
+    const unsaved = (result: LearnSubmitKnownIdeasResult) => ({ result, announce: Effect.void });
+    const { answers, sampleRevision, unassisted } = input.article;
+    const source = yield* readKnownIdeaSource(input.source);
+    if (source === "unavailable") return unsaved({ _tag: "SourceUnavailable" });
+    if (source === "not-alone") return unsaved({ _tag: "Changed" });
+    const state = yield* loadForChange(input.article);
+    const seen = (latest: Assembled) => {
+      const check = knownIdeaCheck(latest, input.article, source);
+      return check?.sampleRevision === sampleRevision ? check : undefined;
+    };
+    const check = seen(state);
+    if (check === undefined) return unsaved({ _tag: "Changed" });
+    const { correctCount, totalCount } = gradeLearnPretest(check.sample, answers);
+    if (!unassisted || correctCount < totalCount) return unsaved({ _tag: "Failed" });
+
+    const at = yield* now;
+    const changed = new LearnInvalidRequestError({ reason: "pretest-changed" });
+    const saved = yield* save(
+      state,
+      (latest) => {
+        const current = seen(latest);
+        if (current === undefined) return Result.fail(changed);
+        const { progress } = latest;
+        const { article, checkIn, checkInCounts } = current;
+        return Result.succeed({
+          progress: {
+            ...progress,
+            lastActiveAt: at,
+            nodes: {
+              ...progress.nodes,
+              [article.slug]: { ...nodeProgress(progress, article.slug), readAt: at },
+              ...(checkInCounts
+                ? {
+                    [checkIn.slug]: testedOutProgress(
+                      nodeProgress(progress, checkIn.slug),
+                      at,
+                      1,
+                      "Known idea check",
+                    ),
+                  }
+                : {}),
+            },
+          },
+          value: checkInCounts,
+        });
+      },
+      { trackAutoWriteRevision: true },
+    ).pipe(
+      Effect.catchIf(
+        (error) => error === changed,
+        () => Effect.undefined,
+      ),
+    );
+    if (saved === undefined) return unsaved({ _tag: "Changed" });
+    return {
+      result: {
+        _tag: "Passed" as const,
+        checkInCounted: saved.value,
+        tree: yield* snapshot(saved.state),
+      },
+      announce: notifyResultSaved(saved.committedResult),
+    };
+  }, locked);
+
   const unlockCheck = (state: Assembled, input: LearnGetUnlockCheckInput) =>
     Result.flatMap(findNode(state, input), (node) => {
       if (node.status !== "locked") {
@@ -5597,6 +5812,8 @@ const make = Effect.gen(function* () {
     unlockByCheck,
     getPretest,
     submitPretest,
+    getKnownIdeaCheck,
+    submitKnownIdeaCheck,
     dismissPretest,
     startCapstoneChallenge,
     cancelCapstoneChallenge,

@@ -2950,6 +2950,69 @@ export const LearnIdeaChange = Schema.Struct({
 });
 export type LearnIdeaChange = typeof LearnIdeaChange.Type;
 
+const LearnKnownIdeaLesson = Schema.Struct({
+  ...LearnIdeaLesson.fields,
+  courseTitle: Schema.String,
+});
+
+/** The article that the learner opened. A copy of a course shares its uid, so the folder counts too. */
+export const LearnGetKnownIdeasInput = Schema.Struct({
+  ...LearnWorkspaceFields,
+  ...LearnLessonFields,
+  courseUid: LearnCourseUid,
+});
+export type LearnGetKnownIdeasInput = typeof LearnGetKnownIdeasInput.Type;
+
+/** Every choice question of a chapter's check-in, for an idea that the learner showed elsewhere. */
+export const LearnKnownIdeaCheck = Schema.TaggedStruct("Check", {
+  /** Passed alone in another course. */
+  source: LearnKnownIdeaLesson,
+  /** The practice lesson that proves it, when the source is an article. */
+  shownInTitle: Schema.optional(Schema.String),
+  articleTitle: Schema.String,
+  checkInTitle: Schema.String,
+  /** False while the check-in is locked: it then still comes later. */
+  checkInCounts: Schema.Boolean,
+  sampleRevision: LearnAssessmentRevision,
+  questions: Schema.Array(LearnPretestQuestion),
+});
+export type LearnKnownIdeaCheck = typeof LearnKnownIdeaCheck.Type;
+
+export const LearnGetKnownIdeasResult = Schema.Struct({
+  /** Missing when there is nothing to offer for this article. */
+  offer: Schema.optional(
+    Schema.Union([
+      LearnKnownIdeaCheck,
+      /** Not joined yet. The answer is `learn.joinIdeas` or `learn.keepApart` with all of these. */
+      Schema.TaggedStruct("Ask", {
+        lesson: LearnKnownIdeaLesson,
+        others: Schema.Array(LearnKnownIdeaLesson),
+      }),
+    ]),
+  ),
+});
+export type LearnGetKnownIdeasResult = typeof LearnGetKnownIdeasResult.Type;
+
+export const LearnSubmitKnownIdeasInput = Schema.Struct({
+  ...LearnGetKnownIdeasInput.fields,
+  source: LearnIdeaLessonRef,
+  sampleRevision: LearnAssessmentRevision,
+  answers: Schema.Array(LearnPretestAnswer).check(Schema.isMaxLength(200)),
+  unassisted: Schema.Boolean,
+});
+export type LearnSubmitKnownIdeasInput = typeof LearnSubmitKnownIdeasInput.Type;
+
+/** Only "Passed" saved something. */
+export const LearnSubmitKnownIdeasResult = Schema.Union([
+  Schema.TaggedStruct("Passed", { checkInCounted: Schema.Boolean, tree: LearnTreeSnapshot }),
+  Schema.TaggedStruct("Failed", {}),
+  /** The offer is not what the learner saw any more, so they must look again. */
+  Schema.TaggedStruct("Changed", {}),
+  /** The other course cannot be read now. */
+  Schema.TaggedStruct("SourceUnavailable", {}),
+]);
+export type LearnSubmitKnownIdeasResult = typeof LearnSubmitKnownIdeasResult.Type;
+
 export const LearnGetDraftInput = Schema.Struct({
   draftId: Schema.optional(LearnDraftId),
   planningThreadId: Schema.optional(ThreadId),

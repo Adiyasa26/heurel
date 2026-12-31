@@ -184,6 +184,13 @@ export function sampleLearnUnlockCheck(nodes: ReadonlyArray<LearnPretestCandidat
   };
 }
 
+/** Every question of one check-in, unlike a sample. Undefined when it has too few to show a thing. */
+export function wholeLearnCheckIn(node: LearnPretestCandidateNode) {
+  if (!node.hasCheck || !canTestOutNodeByQuiz(node)) return undefined;
+  const questions = choiceQuestions(node);
+  return questions.length < MIN_PRETEST_QUESTIONS ? undefined : splitAnswerKey(questions);
+}
+
 const questionKey = (nodeSlug: string, questionId: string) => `${nodeSlug}\0${questionId}`;
 
 /**
