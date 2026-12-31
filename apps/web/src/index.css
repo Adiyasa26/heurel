@@ -4778,6 +4778,8 @@ code {
       padding-top: 48px;
     }
     &[data-drafts] {
+      /* A second row must not take presses from the folders above it. */
+      --reach-up: 0px;
       flex-wrap: wrap;
       gap: 26px 15px;
     }
@@ -5185,6 +5187,8 @@ code {
         pointer-events: none;
       }
       > .learn-volume-options {
+        /* Clear of a long Resume flag. */
+        --reach-aside: 0px -12px;
         justify-content: flex-end;
         padding-inline-end: 4px;
       }
@@ -5197,7 +5201,8 @@ code {
         > button::after {
           content: "";
           position: absolute;
-          inset: -18px -12px -6px;
+          inset-block: var(--reach-up, -18px) -6px;
+          inset-inline: var(--reach-aside, -12px);
         }
       }
       &:hover > .learn-case-book:enabled {
@@ -5223,6 +5228,7 @@ code {
     height: 23px;
   }
   .learn-cupboard-inside {
+    --reach-aside: -5px;
     position: absolute;
     inset: 0;
     display: flex;
