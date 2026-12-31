@@ -3114,7 +3114,7 @@ export function LearnWorkspaceView({
                         practiceTab !== null &&
                         practiceTab.courseId === nodeDoc.courseId)
                     }
-                    showMasteryRule={!detailsShown}
+                    showMasteryRule={!detailsShown || detailsAsPopup}
                     onSubmitQuizResult={
                       permissions.canRecordExternalCheck && nodeDoc?.status !== "locked"
                         ? (quiz) => void recordQuizResult(quiz)
