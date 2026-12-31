@@ -1,7 +1,8 @@
 import { Spinner } from "~/components/ui/spinner";
 import { useNavigate } from "@tanstack/react-router";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import type { ServerProvider } from "@heurel/contracts/server";
+import * as Atom from "effect/reactivity/Atom";
 import { CircleCheckIcon, DownloadIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useState, type CSSProperties } from "react";
@@ -46,6 +47,9 @@ function latestProviderCheckedAt(
   );
 }
 
+// Shared, so a dismissed notice stays away when the sidebar and the library's top bar trade places.
+const dismissedKeysAtom = Atom.make<ReadonlySet<string>>(new Set<string>()).pipe(Atom.keepAlive);
+
 export function SidebarProviderUpdatePill({
   placement = "sidebar",
 }: {
@@ -54,7 +58,7 @@ export function SidebarProviderUpdatePill({
   const gt = useGT();
   const messages = useMessages();
   const navigate = useNavigate();
-  const [dismissedKeys, setDismissedKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const [dismissedKeys, setDismissedKeys] = useAtom(dismissedKeysAtom);
   const [renderedView, setRenderedView] = useState<ProviderUpdateSidebarPillView | null>(null);
   const [pendingView, setPendingView] = useState<ProviderUpdateSidebarPillView | null>(null);
   const [exitingKey, setExitingKey] = useState<string | null>(null);

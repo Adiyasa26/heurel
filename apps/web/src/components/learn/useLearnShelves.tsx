@@ -60,7 +60,8 @@ export function useCurrentLearnCourse(studio: Studio) {
       open: () => void navigate({ to: "/learn", search: resumeSearch(environmentId, resume) }),
     } as const;
   const only = readable.length === 1 ? readable[0] : undefined;
-  return !resume && only
+  const isUntouched = only?.status === "active" && !only.lastActiveAt && !only.resultsIssue;
+  return !resume && isUntouched
     ? ({
         course: only,
         action: "start",

@@ -137,24 +137,30 @@ function Shelf({
 /** Archived courses and drafts, on a shelf that keeps its height behind two doors. */
 function Cupboard({
   items,
-  searching,
+  query,
+  standing,
+  onStanding,
   dragging,
 }: {
   readonly items: readonly Placed[];
-  readonly searching: boolean;
+  readonly query: string;
+  /** Whether the doors stand open without a search. */
+  readonly standing: boolean;
+  readonly onStanding: (open: boolean) => void;
   readonly dragging: { disabled: boolean; onArrange: (keys: string[]) => void };
 }) {
   const gt = useGT();
   const doors = useRef<HTMLButtonElement>(null);
   const shelf = useRef<HTMLDivElement>(null);
   // A search opens the doors to show what it found, without changing how they stood before it.
-  const [choice, setChoice] = useState({ searching: false, open: false });
-  const open = choice.searching === searching ? choice.open : searching;
+  const [closedFor, setClosedFor] = useState("");
+  const open = query ? closedFor !== query : standing;
   const toggle = () => {
     // What had the focus goes away with the open doors.
     if (open && shelf.current?.contains(document.activeElement))
       doors.current?.focus({ preventScroll: true });
-    setChoice({ searching, open: !open });
+    if (query) setClosedFor(open ? query : "");
+    else onStanding(!open);
   };
   const count = items.length;
   const plate = (
@@ -237,6 +243,7 @@ export function LearnBookcase({
     dragging,
   } = useLearnShelves(studio, { query, size: "case", current });
   const searching = !!query.trim();
+  const [isArchiveOpen, setIsArchiveOpen] = useState(false);
   const [width, setWidth] = useState(0);
   const measureWidth = (element: HTMLDivElement) =>
     observeResize(element, ([entry]) => {
@@ -326,7 +333,13 @@ export function LearnBookcase({
           )}
           {!searching && spareShelves}
           {archived.length > 0 && (
-            <Cupboard items={archived} searching={searching} dragging={dragging} />
+            <Cupboard
+              items={archived}
+              query={query.trim()}
+              standing={isArchiveOpen}
+              onStanding={setIsArchiveOpen}
+              dragging={dragging}
+            />
           )}
           {searching && spareShelves}
         </div>

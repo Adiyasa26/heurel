@@ -29,7 +29,7 @@ import {
   useLearnLibraryRpcClient,
 } from "~/rpc/learn";
 import { groupCourses, sortLearnShelf } from "./learnLibrary.logic";
-import type { LearnStudioSearch, LearnView } from "./learnRouteSearch";
+import type { LearnView } from "./learnRouteSearch";
 import { useTypedDraft } from "./learnUnsentTopic";
 
 export function refreshLearnLibrary(environmentId: EnvironmentId) {
@@ -223,13 +223,12 @@ export function useLearnLibrary(environmentId: EnvironmentId) {
         ...(course.issue === "duplicate" ? { workspace: course.workspaceRoot } : {}),
       },
     });
-  const plan = (draft?: LearnDraft, starter?: LearnStudioSearch["starter"]) =>
+  const plan = (draft?: LearnDraft) =>
     navigate({
       to: "/learn/new",
       search: {
         env: environmentId,
         ...(draft ? { draft: draft.id } : {}),
-        ...(starter ? { starter } : {}),
       },
     });
   const home = () => navigate({ to: "/learn", search: { env: environmentId } });

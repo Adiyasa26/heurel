@@ -1,4 +1,5 @@
 import type { LearnDraft } from "@heurel/contracts/learn";
+import { useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
@@ -8,28 +9,49 @@ import { Button } from "../ui/button";
 import { LearnShelfPlank } from "./LearnBookSpine";
 import { LEARN_LINE_CLASS } from "./LearnCreationLine";
 import { LearnPaperStack } from "./LearnPaperStack";
-import { useLearnStarters } from "./LearnPlanningView";
 import { learnRequestError, type useLearnLibrary } from "./useLearnLibrary";
 import { useLearnTutorChoice } from "./useLearnTutorChoice";
+
+function useLearnStarters() {
+  const gt = useGT();
+  return [
+    {
+      id: "language",
+      label: gt`Speak Spanish on a trip`,
+      prompt: gt`I want to order food and ask for directions in Spanish on my next trip.`,
+    },
+    {
+      id: "data",
+      label: gt`Understand my data`,
+      prompt: gt`How can I use a spreadsheet to understand my monthly spending?`,
+    },
+    {
+      id: "music",
+      label: gt`Play a song by ear`,
+      prompt: gt`I want to learn to play a favorite song by ear. Where should I start?`,
+    },
+  ] as const;
+}
 
 /** The library before its first course: ask for a topic, and the tutor plans the course with it. */
 export function LearnFirstCourse({
   studio,
-  starting,
-  onStarting,
+  text,
+  onText,
 }: {
   readonly studio: ReturnType<typeof useLearnLibrary>;
-  /** Held by the page, which keeps showing this until the new course opens. */
-  readonly starting: boolean;
-  readonly onStarting: (starting: boolean) => void;
+  /** Held by the page, which keeps showing this while the line says something. */
+  readonly text: string;
+  readonly onText: (text: string) => void;
 }) {
   const gt = useGT();
+  const router = useRouter();
   const starters = useLearnStarters();
   const { environmentId, actions, permissions } = studio;
   const { modelSelection, setModel, instanceEntries, modelOptionsByInstance } =
     useLearnTutorChoice(environmentId);
   const [draftId] = useState(() => randomUUID());
-  const [text, setText] = useState("");
+  const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const topic = text.replace(/\s+/g, " ").trim();
@@ -38,7 +60,7 @@ export function LearnFirstCourse({
   const save = async (): Promise<LearnDraft | null> => {
     const wanted = {
       topic,
-      brief: { goal: topic },
+      brief: { goal: starters.find(({ label }) => label === topic)?.prompt ?? topic },
       ...(modelSelection ? { modelSelection } : {}),
     };
     const ensured = await actions.ensureDraft({ draftId, ...wanted });
@@ -78,13 +100,14 @@ export function LearnFirstCourse({
       return;
     }
     setError(null);
-    onStarting(true);
+    setStarting(true);
     const draft = await save().catch(() => {
       setError(learnRequestError(gt, { code: "unknown" }));
       return null;
     });
-    if (draft) await studio.plan(draft);
-    onStarting(false);
+    // Someone who opened Settings meanwhile stays there; the course waits behind Start.
+    if (draft && router.state.location.pathname === "/learn") await studio.plan(draft);
+    setStarting(false);
   };
 
   return (
@@ -159,7 +182,7 @@ export function LearnFirstCourse({
             readOnly={starting}
             placeholder={gt`What do you want to learn?`}
             aria-label={gt`What do you want to learn?`}
-            onChange={(event) => setText(event.currentTarget.value)}
+            onChange={(event) => onText(event.currentTarget.value)}
             className="h-7 min-w-0 flex-1 bg-transparent font-medium outline-none placeholder:font-normal placeholder:text-muted-foreground"
           />
           {modelSelection && (
@@ -191,7 +214,7 @@ export function LearnFirstCourse({
               variant="ghost-muted"
               disabled={!enabled}
               onClick={() => {
-                setText(label);
+                onText(label);
                 field.current?.focus();
               }}
             >

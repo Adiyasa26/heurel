@@ -48,7 +48,6 @@ interface Props {
   /** The id a draft made here gets. */
   draftId: string;
   draft: LearnDraft | null;
-  starter?: string | undefined;
   materialUpload: typeof uploadLearnFile | null;
   pageReader: LearnPageReader | null;
   actions: Pick<
@@ -138,7 +137,6 @@ export function LearnCourseWizard({
   environmentId,
   draftId,
   draft: remote,
-  starter,
   materialUpload,
   pageReader,
   actions,
@@ -461,7 +459,7 @@ export function LearnCourseWizard({
           : null
       }
       draft={draft}
-      topic={topic || draft?.unsentTopic || starter || ""}
+      topic={topic || draft?.unsentTopic || ""}
       sent={sent}
       steps={steps}
       index={index}

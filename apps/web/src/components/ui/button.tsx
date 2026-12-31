@@ -70,6 +70,9 @@ const buttonVariants = cva(
           "[--control-icon-color:currentColor] border-transparent text-warning-foreground/64 [:hover,[data-pressed]]:bg-warning/24 [:hover,[data-pressed]]:text-warning-foreground",
         glass:
           "surface-glass [--control-icon-color:var(--contrast-muted-foreground)] rounded-full border-border/60 text-foreground shadow-sm before:rounded-full [:hover,[data-pressed]]:border-border",
+        /* The colour of the silk Resume tab on the learner's current book. */
+        "learn-resume":
+          "border-transparent bg-[#a4381d] text-white dark:bg-[#ffe2a6] dark:text-[#38220f] [:hover,[data-pressed]]:brightness-108",
         link: "border-transparent underline-offset-4 [:hover,[data-pressed]]:underline",
         "media-action": mediaActionClassName,
         "media-close":

@@ -38,14 +38,15 @@ function Library({
   const gt = useGT();
   const { library, environmentId, drafts, archivedDrafts, permissions } = studio;
   const [query, setQuery] = useState("");
-  const [starting, setStarting] = useState(false);
+  const [topic, setTopic] = useState("");
   const [scrolled, setScrolled] = useState(false);
   const [hidden, setHidden] = useState<readonly HTMLElement[]>([]);
   const [watch] = useState(() => createLearnShelfWatch(setHidden));
   const [unfold] = useState(() => seenEmpty.has(environmentId));
   const current = useCurrentLearnCourse(studio);
   const isEmpty = library && !library.courses.length && !drafts.length && !archivedDrafts.length;
-  const showsFirst = isEmpty || starting;
+  // A draft that lands meanwhile, from Start or another window, must not take the line away.
+  const showsFirst = isEmpty || !!topic;
   const waiting = hidden.filter((mark) => mark.dataset.learnMark === "waiting");
   const isCurrentHidden = hidden.some((mark) => mark.dataset.learnMark === "current");
   const count = waiting.length;
@@ -69,7 +70,7 @@ function Library({
           }}
           className="flex min-h-0 flex-1 overflow-y-auto"
         >
-          <LearnFirstCourse studio={studio} starting={starting} onStarting={setStarting} />
+          <LearnFirstCourse studio={studio} text={topic} onText={setTopic} />
         </div>
       ) : !library ? (
         <div className="m-auto grid justify-items-center gap-3">
@@ -145,13 +146,14 @@ function Library({
                     <span dir="auto" className="min-w-0 truncate font-serif text-base">
                       {current.course.title}
                     </span>
-                    <button
-                      type="button"
-                      className="learn-case-resume max-md:ms-auto"
+                    <Button
+                      size="sm"
+                      variant="learn-resume"
+                      className="max-md:ms-auto"
                       onClick={current.open}
                     >
                       {current.action === "start" ? <T>Start</T> : <T>Resume</T>}
-                    </button>
+                    </Button>
                   </div>
                 )}
               </div>

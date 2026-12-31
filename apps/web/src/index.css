@@ -4655,8 +4655,7 @@ code {
    hundred books cost more to paint than one small tile. */
 @layer components {
   .learn-case,
-  .learn-case-mini,
-  .learn-case-resume {
+  .learn-case-mini {
     --surface-grain: url("./assets/learn/grain.webp");
     --surface-grain-size: 240px 240px;
     --case-silk: linear-gradient(90deg, #99521c, #ffda86 22%, #edb54e 64%, #b86b23);
@@ -4756,6 +4755,11 @@ code {
     flex-direction: column;
     /* A book's menu button can reach a little into the plank above. */
     clip-path: inset(-12px 0 0);
+    /* A lifted book travels over the other shelves. */
+    .learn-case:has([data-lifted]) & {
+      clip-path: none;
+      isolation: auto;
+    }
     &[data-grow] {
       flex: 1 0 auto;
     }
@@ -5180,6 +5184,10 @@ code {
     clip-path: var(--case-notch);
   }
 
+  /* The shelf holds the lamp's light in, but not while a book travels. */
+  .learn-case:has([data-lifted]) .learn-shelf-volume::before {
+    display: none;
+  }
   .learn-case .learn-shelf-volume {
     &:has(> [data-face="cover"]) {
       margin-inline-end: 5px;
@@ -5190,10 +5198,6 @@ code {
         inset: -120px -260px 60px;
         background: radial-gradient(closest-side, var(--lamp) 10%, transparent);
         pointer-events: none;
-        /* Ends at the plank above this shelf. */
-        .learn-case-shelf:not([data-grow]) & {
-          clip-path: inset(72px 0 0);
-        }
       }
       > .learn-volume-options {
         justify-content: flex-end;
@@ -5260,10 +5264,12 @@ code {
       cursor: pointer;
       .learn-shelf-volume {
         opacity: 1;
-        --lift: -4px;
+        @media (prefers-reduced-motion: no-preference) {
+          --lift: -4px;
+        }
       }
       .learn-draft-folder:enabled:is(:hover, :focus-visible) {
-        translate: 0 -4px;
+        translate: 0 var(--lift);
       }
     }
   }
@@ -5368,28 +5374,6 @@ code {
       height: 8px;
       background: var(--case-silk);
       clip-path: var(--case-notch);
-    }
-  }
-  .learn-case-resume {
-    flex: none;
-    height: 30px;
-    padding: 0 12px;
-    border-radius: 6px;
-    background: var(--surface-grain), #a4381d;
-    color: #fff;
-    font-size: 14px;
-    font-weight: 650;
-    cursor: pointer;
-    &:hover {
-      filter: brightness(1.08);
-    }
-    &:focus-visible {
-      outline: 2px solid var(--ring);
-      outline-offset: 2px;
-    }
-    @variant dark {
-      background: var(--surface-grain), #ffe2a6;
-      color: #38220f;
     }
   }
 }
