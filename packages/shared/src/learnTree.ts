@@ -1373,7 +1373,16 @@ export function deriveLearnSheet(material: string): string {
     }
     return lines.join("\n");
   }
-  return capWords(blocks.map(stripInlineMarkdown).join(" "), SHEET_WORD_LIMIT);
+  // Only the opening is kept, and stripping a whole lesson is a fifth of the time it takes to read one.
+  const opening: string[] = [];
+  let count = 0;
+  for (const block of blocks) {
+    if (count > SHEET_WORD_LIMIT) break;
+    const text = stripInlineMarkdown(block);
+    opening.push(text);
+    count += words(text).length;
+  }
+  return capWords(opening.join(" "), SHEET_WORD_LIMIT);
 }
 
 /** The first prose sentence, about 12 words. */
