@@ -770,7 +770,7 @@ it("plans while exploring the studio, saves custom answers and tool setup, and c
     modelSelection,
   });
   await heading("Creating your course");
-  await click("Return to draft");
+  await click("View course plan");
   await heading("Ready to bind your course");
   await click("Course status");
   await heading("Creating your course");

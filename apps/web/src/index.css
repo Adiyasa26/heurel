@@ -5523,6 +5523,9 @@ code {
   .learn-binding {
     container: binding / inline-size;
     width: min(100%, 34rem);
+    &[data-sources] {
+      width: min(100%, 48rem);
+    }
   }
   .learn-binding-row {
     display: flex;
@@ -5530,6 +5533,83 @@ code {
     justify-content: center;
     gap: 0.75rem;
     padding-inline: 1rem;
+  }
+  .learn-binding-sources {
+    flex: none;
+    display: flex;
+    align-items: end;
+    gap: 3px;
+    .learn-book-spine[data-orientation="upright"] {
+      height: calc(var(--book-height) * 0.8);
+      cursor: default;
+    }
+    .learn-book-title {
+      font-size: 0.875rem;
+    }
+  }
+  .learn-binding-rest,
+  .learn-binding-pile {
+    flex: none;
+    cursor: pointer;
+    border-radius: 6px;
+    &:focus-visible {
+      outline: 2px solid var(--ring);
+      outline-offset: 3px;
+    }
+  }
+  .learn-binding-rest {
+    margin-inline-start: 3px;
+    color: color-mix(in srgb, var(--foreground) 78%, transparent);
+    &:is(:hover, [data-popup-open]) {
+      color: var(--foreground);
+    }
+    svg {
+      display: block;
+    }
+    path {
+      stroke: currentColor;
+      stroke-width: 2.7;
+      stroke-linecap: round;
+      stroke-dasharray: 0.001 0.999;
+    }
+    text {
+      fill: currentColor;
+      font: 600 19px var(--font-serif);
+    }
+  }
+  .learn-binding-pile {
+    display: none;
+    position: relative;
+    width: 3.875rem;
+    > span {
+      display: block;
+      height: 15px;
+      margin-bottom: 1px;
+      border-radius: 2px 4px 4px 2px;
+      box-shadow:
+        inset 0 1px 1px rgb(255 255 255 / 0.25),
+        inset 0 -1px 1px rgb(0 0 0 / 0.26),
+        1px 2px 3px rgb(0 0 0 / 0.26);
+      &:nth-of-type(2) {
+        width: 88%;
+      }
+      &:nth-of-type(3) {
+        width: 94%;
+      }
+    }
+    b {
+      position: absolute;
+      inset-inline-end: -7px;
+      top: -11px;
+      z-index: 1;
+      min-width: 20px;
+      border-radius: 10px;
+      background: #ffe08a;
+      color: #412911;
+      font-size: 12px;
+      line-height: 20px;
+      box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+    }
   }
   .learn-binding-papers {
     flex: 0 1 15rem;
@@ -5555,6 +5635,9 @@ code {
     font-size: 0.85rem;
     line-height: 1.4;
     rotate: -4deg;
+    &[data-from="sources"] {
+      rotate: 3deg;
+    }
     span {
       font-family: "Segoe Print", "Bradley Hand", "Chalkboard SE", "Comic Neue", cursive;
     }
@@ -5570,6 +5653,17 @@ code {
       }
     }
   }
+  @container binding (width < 44rem) {
+    [data-sources] {
+      .learn-binding-sources,
+      .learn-binding-sign {
+        display: none;
+      }
+      .learn-binding-pile {
+        display: block;
+      }
+    }
+  }
   @container binding (width < 24rem) {
     .learn-binding-row {
       gap: 0.35rem;
@@ -5580,6 +5674,12 @@ code {
     }
     .learn-binding-book {
       zoom: 0.72;
+    }
+  }
+  /* The small stack leaves the new book room for its full size. */
+  @container binding (20rem <= width < 24rem) {
+    .learn-binding[data-sources] .learn-binding-book {
+      zoom: 1;
     }
   }
   @media (width < 64rem) {

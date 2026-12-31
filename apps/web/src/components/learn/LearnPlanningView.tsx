@@ -1,17 +1,15 @@
-import { scopedThreadKey } from "@heurel/client-runtime/environment";
-import { learnDraftStatus } from "@heurel/client-runtime/state/learn";
-import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
-import type { ScopedThreadRef } from "@heurel/contracts/environment";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { LearnDraft } from "@heurel/contracts/learn";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { Activity, use, useLayoutEffect, useRef, useState } from "react";
+import { ArrowLeftIcon } from "lucide-react";
+import { use, useState } from "react";
 import { HiddenThreadContext } from "../chat/backgroundThread";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import {
   LearnActivityContext,
-  LearnCreationActivity,
+  type LearnActivityHost,
   type LearnActivityTarget,
 } from "./LearnCourseGeneration";
 import { LearnCourseWizard } from "./LearnCourseWizard";
@@ -22,6 +20,7 @@ import {
   LearnBreadcrumbSeparator,
   LearnPageHeader,
 } from "./LearnPageHeader";
+import { observeResize } from "~/lib/observeResize";
 import { randomUUID } from "~/lib/utils";
 import { LearnPlanningChatProvider } from "./LearnPlanningInChat";
 import { learnDraftDisplayTitle } from "./learnLibrary.logic";
@@ -49,6 +48,9 @@ export function useLearnStarters() {
   ] as const;
 }
 
+/** Room for the creation page and its activity beside it. */
+const PANEL_MIN_PAGE_WIDTH = 900;
+
 export function LearnPlanningView({
   search,
   environmentId,
@@ -74,14 +76,15 @@ export function LearnPlanningView({
     if (page !== freshId) setFreshId(randomUUID());
   }
   const [opened, setOpened] = useState<{
-    draftId: string;
-    threadId: ThreadId;
-    initialThreadRef?: ScopedThreadRef | undefined;
-    focusRequest?: "approval" | "user_input" | undefined;
+    readonly draftId: string;
+    readonly target: LearnActivityTarget;
+    readonly isExpanded: boolean;
   }>();
-  const rootRef = useRef<HTMLDivElement>(null);
-  const openerRef = useRef<HTMLElement | null>(null);
-  const wasActivityOpenRef = useRef(false);
+  const [hasPanelRoom, setHasPanelRoom] = useState(false);
+  const measure = (element: HTMLDivElement) =>
+    observeResize(element, ([entry]) => {
+      if (entry) setHasPanelRoom(entry.contentRect.width >= PANEL_MIN_PAGE_WIDTH);
+    });
   const { draft, error } = useLearnDraft(
     environmentId,
     { draftId: search.draft ?? "" },
@@ -89,52 +92,28 @@ export function LearnPlanningView({
   );
   const saved = draft === undefined && created?.id === search.draft ? created : draft;
   const starter = starters.find((item) => item.id === search.starter)?.prompt;
-  const activity =
-    saved && opened?.draftId === saved.id
-      ? {
-          draft: saved,
-          threadId: opened.threadId,
-          initialThreadRef: opened.initialThreadRef,
-          focusRequest: opened.focusRequest,
-        }
-      : null;
-  const activityOpen = activity !== null;
-
-  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- brings keyboard focus back when closing creation activity
-  useLayoutEffect(() => {
-    const wasOpen = wasActivityOpenRef.current;
-    wasActivityOpenRef.current = activityOpen;
-    if (!wasOpen || activityOpen) return;
-    const opener = openerRef.current;
-    openerRef.current = null;
-    if (opener && opener.isConnected && !opener.hasAttribute("disabled") && opener.offsetParent) {
-      opener.focus();
-      return;
-    }
-    rootRef.current?.querySelector<HTMLElement>("[data-learn-generation-primary-action]")?.focus();
-  }, [activityOpen]);
+  const activity = saved && opened?.draftId === saved.id ? opened : null;
+  const isPanel = hasPanelRoom && !activity?.isExpanded;
+  const isActivityPage = activity !== null && !isPanel;
 
   if (!studio) return null;
   const closeActivity = () => setOpened(undefined);
-  const openActivityForSaved = (target: ThreadId | LearnActivityTarget) => {
-    if (!saved) return;
-    const active = rootRef.current?.ownerDocument.activeElement;
-    openerRef.current = active instanceof HTMLElement ? active : null;
-    const resolved = typeof target === "string" ? { threadId: target } : target;
-    setOpened({
-      draftId: saved.id,
-      threadId: resolved.threadId,
-      initialThreadRef: resolved.initialThreadRef,
-      focusRequest: resolved.focusRequest,
-    });
-  };
+  const activityHost: LearnActivityHost | null = saved
+    ? {
+        opened: activity?.target ?? null,
+        isPanel,
+        open: (target) => setOpened({ draftId: saved.id, target, isExpanded: false }),
+        expand: () => setOpened((now) => now && { ...now, isExpanded: true }),
+        close: closeActivity,
+      }
+    : null;
   const listed =
     saved?.unsentTopic && !saved.topicText
       ? studio.drafts.find((item) => item.id === saved.id)
       : saved;
   const title = learnDraftDisplayTitle(listed, gt`New course`);
   return (
-    <div ref={rootRef} className="flex min-h-0 min-w-0 flex-1 flex-col bg-background surface-grain">
+    <div ref={measure} className="flex min-h-0 min-w-0 flex-1 flex-col bg-background surface-grain">
       <LearnPageHeader
         data-testid="learn-planning-header"
         hasSidebar={hasSidebar}
@@ -142,7 +121,7 @@ export function LearnPlanningView({
           <>
             <LearnLibraryCrumb />
             <LearnBreadcrumbSeparator />
-            {activity ? (
+            {isActivityPage ? (
               <>
                 <WorkspaceBreadcrumbItem className="min-w-0 shrink @max-[30rem]/learn-heading:hidden">
                   <LearnBreadcrumbButton onClick={closeActivity}>{title}</LearnBreadcrumbButton>
@@ -162,84 +141,60 @@ export function LearnPlanningView({
           </>
         }
         actions={
-          activity && (
-            <Button size="sm" variant="ghost" onClick={closeActivity}>
-              <T>Close</T>
+          isActivityPage && (
+            <Button size="sm" variant="ghost-muted" onClick={closeActivity}>
+              <ArrowLeftIcon aria-hidden="true" />
+              <T>Back to course</T>
             </Button>
           )
         }
       />
-      {activity && (
-        <>
-          <h1 className="sr-only">
-            <T>Creation activity</T>
-          </h1>
-          <LearnCreationActivity
-            key={
-              activity.initialThreadRef
-                ? `${activity.threadId}:${scopedThreadKey(activity.initialThreadRef)}`
-                : activity.threadId
-            }
-            header={false}
+      <LearnActivityContext value={activityHost}>
+        {search.draft && !saved ? (
+          <div className="m-auto grid justify-items-center gap-4">
+            {saved === undefined && !error ? (
+              <Spinner />
+            ) : (
+              <>
+                <p role="alert">{error ?? <T>This course draft is no longer available.</T>}</p>
+                <Button onClick={studio.home}>
+                  <T>Back to Library</T>
+                </Button>
+              </>
+            )}
+          </div>
+        ) : saved?.proposal ? (
+          <LearnPlanningChatProvider
+            key={saved.id}
             environmentId={environmentId}
-            threadId={activity.threadId}
-            initialThreadRef={activity.initialThreadRef}
-            focusRequest={activity.focusRequest}
-            destination={
-              learnDraftStatus(activity.draft) === "ready" ? activity.draft.destination : undefined
-            }
-            onClose={closeActivity}
+            draft={saved}
+            actions={studio.actions}
+            permissions={studio.permissions}
+            standalone
           />
-        </>
-      )}
-      <Activity mode={activity ? "hidden" : "visible"}>
-        <LearnActivityContext value={saved ? openActivityForSaved : null}>
-          {search.draft && !saved ? (
-            <div className="m-auto grid justify-items-center gap-4">
-              {saved === undefined && !error ? (
-                <Spinner />
-              ) : (
-                <>
-                  <p role="alert">{error ?? <T>This course draft is no longer available.</T>}</p>
-                  <Button onClick={studio.home}>
-                    <T>Back to Library</T>
-                  </Button>
-                </>
-              )}
-            </div>
-          ) : saved?.proposal ? (
-            <LearnPlanningChatProvider
-              key={saved.id}
-              environmentId={environmentId}
-              draft={saved}
-              actions={studio.actions}
-              permissions={studio.permissions}
-              standalone
-            />
-          ) : (
-            <LearnCourseWizard
-              key={search.draft ?? freshId}
-              environmentId={environmentId}
-              draftId={search.draft ?? freshId}
-              draft={saved ?? null}
-              starter={starter}
-              materialUpload={studio.materialUpload}
-              pageReader={studio.pageReader}
-              actions={studio.actions}
-              permissions={studio.permissions}
-              background={background}
-              onCreated={(next) => {
-                setCreated(next);
-                void navigate({
-                  to: "/learn/new",
-                  search: { env: environmentId, draft: next.id },
-                  replace: true,
-                });
-              }}
-            />
-          )}
-        </LearnActivityContext>
-      </Activity>
+        ) : (
+          <LearnCourseWizard
+            key={search.draft ?? freshId}
+            environmentId={environmentId}
+            draftId={search.draft ?? freshId}
+            draft={saved ?? null}
+            starter={starter}
+            materialUpload={studio.materialUpload}
+            pageReader={studio.pageReader}
+            actions={studio.actions}
+            permissions={studio.permissions}
+            background={background}
+            onCreated={(next) => {
+              setCreated(next);
+              void navigate({
+                to: "/learn/new",
+                search: { env: environmentId, draft: next.id },
+                replace: true,
+              });
+            }}
+          />
+        )}
+      </LearnActivityContext>
     </div>
   );
 }

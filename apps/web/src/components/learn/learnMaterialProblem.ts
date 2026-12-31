@@ -67,7 +67,7 @@ export function learnMaterialProblem(
     case "too-many-files":
       return gt`You can add up to 10 files and web pages in total.`;
     case "too-many-courses":
-      return gt`You can add up to 3 courses.`;
+      return gt`You can add up to 8 courses.`;
     case "too-much-together":
       return gt`Choose files totaling up to 100 MB.`;
     case "upload-gone":

@@ -1,8 +1,9 @@
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
-import type {
-  LearnConnectedCourse,
-  LearnLibraryCourse,
-  LearnMaterial,
+import {
+  LEARN_MATERIAL_MAX_COURSES,
+  type LearnConnectedCourse,
+  type LearnLibraryCourse,
+  type LearnMaterial,
 } from "@heurel/contracts/learn";
 import { T, useGT } from "gt-react";
 import {
@@ -21,8 +22,6 @@ import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "~/component
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { LearnPastCoursesDialog } from "./LearnCourseMaterials";
 import { summarizeLearnConnectedCourse } from "./learnConnectedCourses.logic";
-
-const MAX_CONNECTED_COURSES = 3;
 
 function formatConnectedListDate(iso: string, locale: string | undefined): string {
   const parsed = new Date(iso);
@@ -89,7 +88,7 @@ export function LearnConnectedCoursesControl({
   const skipFinalFocusRef = useRef(false);
 
   const count = courses.length;
-  const full = count >= MAX_CONNECTED_COURSES;
+  const full = count >= LEARN_MATERIAL_MAX_COURSES;
   const triggerLabel = count > 0 ? gt`Connected courses (${{ count }})` : gt`Connected courses`;
 
   return (
@@ -369,7 +368,7 @@ export function LearnConnectedCoursesControl({
                 data-testid="learn-connected-courses-full"
                 className="px-3 py-2 text-xs text-muted-foreground"
               >
-                <T>You can connect up to 3 courses.</T>
+                <T>You can connect up to 8 courses.</T>
               </p>
             ) : null}
           </div>

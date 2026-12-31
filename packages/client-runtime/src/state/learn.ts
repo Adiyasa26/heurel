@@ -6,10 +6,14 @@ import type {
   LearnCourseWritingEntry,
   LearnDraft,
   LearnDraftStreamEvent,
+  LearnDraftWriteResult,
+  LearnGenerateDraftInput,
   LearnLessonId,
   LearnResultsKey,
+  LearnStopGenerationInput,
   LearnWritingStreamEvent,
 } from "@heurel/contracts/learn";
+import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import {
   isLearnDraftEditable,
   isLearnDraftPaused,
@@ -126,6 +130,42 @@ export function canGenerateLearnDraft(draft: LearnDraft): boolean {
     namesSomethingToLearn(draft) &&
     !waitsOnTutorPlan(draft)
   );
+}
+
+/**
+ * Starts writing the draft's course, with another tutor if one is given. The server answers with
+ * the attempt that already runs, so a tutor who still writes is stopped first.
+ */
+export async function generateLearnDraft<Failure extends { readonly ok: false }>(
+  client: {
+    readonly generateDraft: (
+      input: LearnGenerateDraftInput,
+    ) => Promise<{ readonly ok: true; readonly data: LearnDraftWriteResult } | Failure>;
+    readonly stopGeneration: (
+      input: LearnStopGenerationInput,
+    ) => Promise<{ readonly ok: true; readonly data: LearnDraft } | Failure>;
+  },
+  draft: LearnDraft,
+  tutor?: ModelSelection,
+) {
+  let target = draft;
+  if (tutor !== undefined && draft.phase === "generating" && draft.lastAttempt !== undefined) {
+    const stopped = await client.stopGeneration({
+      draftId: draft.id,
+      attemptId: draft.lastAttempt.attemptId,
+    });
+    if (!stopped.ok) return stopped;
+    target = stopped.data;
+    // The old tutor finished before the stop, or another window started a new one.
+    if (target.phase !== "drafting") {
+      return { ok: true, data: { _tag: "Written", draft: target } } as const;
+    }
+  }
+  return client.generateDraft({
+    draftId: target.id,
+    expectedRevision: target.revision,
+    ...(tutor === undefined ? {} : { modelSelection: tutor }),
+  });
 }
 
 /** Live server-owned chapter writes and automatic waiting states keyed by `(courseUid, workspaceRoot)`. */
