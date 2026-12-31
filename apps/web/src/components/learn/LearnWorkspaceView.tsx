@@ -382,6 +382,7 @@ export function LearnWorkspaceView({
     });
   };
   const [detailsPopupOpen, setDetailsPopupOpen] = useState(false);
+  const detailsToggleRef = useRef<HTMLButtonElement>(null);
   const storedLessonOpen = useLearnStudioStore((state) => state.lessonOpen);
   const lessonOpen = view === undefined ? storedLessonOpen : view === "lesson";
   const [notebookPlace, setNotebookPlace] = useState(LEARN_NOTEBOOK_START);
@@ -1487,7 +1488,10 @@ export function LearnWorkspaceView({
   const threadsAvailable = tutorEnabled && environmentId !== null && projectId !== null;
   // Without room beside the page, the card opens over it and leaves the learner's own choice alone.
   const detailsAsPopup =
-    !isNarrowViewport && crowded && (lessonOpen || (threadsAvailable && tutorOpen));
+    !isNarrowViewport &&
+    crowded &&
+    view !== "notebook" &&
+    (lessonOpen || (threadsAvailable && tutorOpen));
   if (detailsPopupOpen && !detailsAsPopup) setDetailsPopupOpen(false);
   const effectiveDetailsOpen = isNarrowViewport
     ? narrowDetailsOpen
@@ -1694,6 +1698,7 @@ export function LearnWorkspaceView({
 
   const backToMap = () => {
     setNoteTarget(null);
+    setDetailsPopupOpen(false);
     const fresh =
       lastUnlock !== null &&
       !lastUnlock.shownOnMap &&
@@ -2268,6 +2273,13 @@ export function LearnWorkspaceView({
       return;
     }
     event.preventDefault();
+    if (
+      workspaceLayoutElement
+        ?.querySelector('[data-testid="learn-course-details"]')
+        ?.contains(document.activeElement)
+    ) {
+      detailsToggleRef.current?.focus();
+    }
     setDetailsPopupOpen(false);
   };
   const handleReaderKey = (event: KeyboardEvent) => {
@@ -2546,7 +2558,9 @@ export function LearnWorkspaceView({
   }
   const detailsShown =
     effectiveDetailsOpen && tree !== null && workspaceRoot !== null && !notebookShown;
-  const detailsInset = detailsShown && !isNarrowViewport && !detailsAsPopup ? DETAILS_INSET : 0;
+  // The map always knows what the card covers, so that it can show a node beside it.
+  const mapInset = detailsShown && !isNarrowViewport ? DETAILS_INSET : 0;
+  const detailsInset = detailsAsPopup ? 0 : mapInset;
   const blockedNode =
     nodeDoc && ungradedCheck(nodeDoc) === "environment_blocked" ? nodeDoc.slug : undefined;
   const editablePath =
@@ -2873,6 +2887,7 @@ export function LearnWorkspaceView({
                   side="bottom"
                 >
                   <Toggle
+                    ref={detailsToggleRef}
                     className="relative shrink-0 [-webkit-app-region:no-drag]"
                     pressed={effectiveDetailsOpen}
                     onPressedChange={setEffectiveDetailsOpen}
@@ -3247,7 +3262,7 @@ export function LearnWorkspaceView({
                                 explanation: question.explanation,
                                 misconceptionTag: question.misconceptionTag,
                               }),
-                              titleSeed: `Quiz: ${question.prompt.trim().slice(0, 80)}`,
+                              titleSeed: `Quiz: ${learnPassageTitle(question.prompt)}`,
                             })
                         : undefined
                     }
@@ -3563,7 +3578,7 @@ export function LearnWorkspaceView({
                   onSelectConnected={handleSelectConnected}
                   onOpenConnected={connected.enabled ? openConnectedLesson : undefined}
                   filter={filter}
-                  insetRight={detailsInset}
+                  insetRight={mapInset}
                   detailsShown={detailsShown}
                   onFilterChange={(next) => useLearnStudioStore.getState().setSelectedFilter(next)}
                   onSelectNode={(slug) => {

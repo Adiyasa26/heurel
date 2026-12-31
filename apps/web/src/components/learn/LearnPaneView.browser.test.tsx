@@ -1154,6 +1154,12 @@ describe("LearnPaneView AI tutor", () => {
     await userEvent.keyboard("{ArrowLeft}");
     await expect.element(ask).toHaveFocus();
 
+    // A press elsewhere takes an open menu along, so the next selection starts without it.
+    await userEvent.click(edit);
+    await userEvent.tripleClick(passage);
+    await expect.element(ask).toBeVisible();
+    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+
     await userEvent.click(ask);
     await vi.waitFor(() => expect(tutor.sendToTutor).toHaveBeenCalledOnce());
     const [request] = tutor.sendToTutor.mock.calls[0]!;

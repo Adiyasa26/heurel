@@ -109,7 +109,7 @@ describe("buildAskTutorQuizMissPrompt", () => {
   it("quotes the question, the learner's answer, and the quiz's explanation", () => {
     const prompt = buildAskTutorQuizMissPrompt({
       ...NODE,
-      question: "What does typeof [] return?",
+      question: "What does [[typeof]] [] return?",
       answer: '"array"',
       explanation: "Arrays are objects.",
       misconceptionTag: "typeof-array",

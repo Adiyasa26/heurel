@@ -133,7 +133,6 @@ export function LearnMaterialCanvas({
   const [insertPosition, setInsertPosition] = useState<"before" | "after">("after");
   const [splitTitle, setSplitTitle] = useState("");
   const [summaryText, setSummaryText] = useState("");
-  const [editOpen, setEditOpen] = useState(false);
 
   const selectionEnabled = zoomLevel === "material";
   const displayedMarkdown = node.zoomContent[zoomLevel];
@@ -227,7 +226,6 @@ export function LearnMaterialCanvas({
     };
     view.getSelection()?.removeAllRanges();
     dismissToolbar();
-    setEditOpen(false);
     setProposalMode(mode);
     setBodyText(mode === "rewrite" ? draft.anchor.text.trim() : "");
     setInsertPosition("after");
@@ -499,38 +497,11 @@ export function LearnMaterialCanvas({
                 onAskTutor={onAskTutor ? askTutor : undefined}
               />
               <Toolbar.Separator className="mx-0.5 h-4 w-px shrink-0 bg-border" />
-              <Menu modal={false} open={editOpen} onOpenChange={setEditOpen}>
-                <MenuTrigger
-                  disabled={!canProposePatch || !selection.editable}
-                  render={<LearnSelectionAction />}
-                >
-                  <PencilIcon aria-hidden="true" />
-                  <T context="verb, opens a menu with ways to change the selected text">Edit</T>
-                  <ChevronDownIcon aria-hidden="true" />
-                </MenuTrigger>
-                <MenuPopup
-                  align="end"
-                  width="content"
-                  onKeyDown={(event) => {
-                    if (event.key !== "Escape") return;
-                    // Closes the menu and keeps the toolbar with the selected text.
-                    event.preventDefault();
-                    event.stopPropagation();
-                    setEditOpen(false);
-                  }}
-                >
-                  {onRewriteSelection ? (
-                    <MenuItem onClick={() => openInlineComposer("ai")}>
-                      <BotIcon aria-hidden="true" />
-                      <T>Rewrite with AI</T>
-                    </MenuItem>
-                  ) : null}
-                  <MenuItem onClick={() => openInlineComposer("rewrite")}>
-                    <MessageSquarePlusIcon aria-hidden="true" />
-                    <T>Edit text directly</T>
-                  </MenuItem>
-                </MenuPopup>
-              </Menu>
+              <LearnEditMenu
+                disabled={!canProposePatch || !selection.editable}
+                onRewrite={onRewriteSelection ? () => openInlineComposer("ai") : undefined}
+                onEditText={() => openInlineComposer("rewrite")}
+              />
             </>
           )}
         </LearnSelectionToolbar>
@@ -681,5 +652,49 @@ export function LearnMaterialCanvas({
         </Popover>
       ) : null}
     </div>
+  );
+}
+
+/** Holds its own state, so a toolbar that is dismissed takes an open menu with it. */
+function LearnEditMenu({
+  disabled,
+  onEditText,
+  onRewrite,
+}: {
+  readonly disabled: boolean;
+  readonly onRewrite: (() => void) | undefined;
+  readonly onEditText: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Menu modal={false} open={open} onOpenChange={setOpen}>
+      <MenuTrigger disabled={disabled} render={<LearnSelectionAction />}>
+        <PencilIcon aria-hidden="true" />
+        <T context="verb, opens a menu with ways to change the selected text">Edit</T>
+        <ChevronDownIcon aria-hidden="true" />
+      </MenuTrigger>
+      <MenuPopup
+        align="end"
+        width="content"
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          // Closes the menu and keeps the toolbar with the selected text.
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen(false);
+        }}
+      >
+        {onRewrite ? (
+          <MenuItem onClick={onRewrite}>
+            <BotIcon aria-hidden="true" />
+            <T>Rewrite with AI</T>
+          </MenuItem>
+        ) : null}
+        <MenuItem onClick={onEditText}>
+          <MessageSquarePlusIcon aria-hidden="true" />
+          <T>Edit text directly</T>
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
   );
 }

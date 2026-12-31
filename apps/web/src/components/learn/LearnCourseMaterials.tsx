@@ -124,11 +124,12 @@ export function LearnCourseMaterials({
 }) {
   const gt = useGT();
   const [opened, setOpened] = useState(false);
-  // A source link and a new source both lead to a row, which has to be there.
-  if (collapsible && !opened && state.focus !== null) setOpened(true);
   const headingId = useId();
   const locale = useFormattingLocale();
   const { list, refresh, materialClient, work, changeWork } = state;
+  // A source link and a new source both lead to a row, which has to be there.
+  const leadsToRow = list?.materials.some((item) => item.sourceId === state.focus) === true;
+  if (collapsible && !opened && leadsToRow) setOpened(true);
   const [removing, setRemoving] = useState<LearnMaterial | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [address, setAddress] = useState<string>();
@@ -584,7 +585,11 @@ export function LearnCourseMaterials({
   ) : null;
   const expanded = !collapsible || opened || state.failed;
   const needsAttention =
-    work.size > 0 ||
+    Array.from(work.values()).some(workNeedsAttention) ||
+    (sourceConflicts?.open.length ?? 0) > 0 ||
+    sourceConflicts?.comparison?.kind === "failed" ||
+    (state.freshness?.lessons.length ?? 0) > 0 ||
+    state.freshness?.check?.kind === "failed" ||
     items.some(
       (item) =>
         item.missing ||
@@ -606,6 +611,7 @@ export function LearnCourseMaterials({
             aria-expanded={expanded}
             data-testid="learn-details-material-toggle"
             className="shrink"
+            disabled={state.failed}
             onClick={() => setOpened(!expanded)}
           >
             <ChevronDownIcon
@@ -1027,6 +1033,27 @@ export function LearnCourseMaterials({
       )}
     </ThreadDetailsSection>
   );
+}
+
+/** Whether a source's task waits for the learner, rather than runs or went well. */
+function workNeedsAttention(task: MaterialWork) {
+  switch (task.kind) {
+    case "added":
+    case "asking":
+    case "failed":
+    case "removed":
+    case "unreadable":
+      return true;
+    case "checked":
+      return task.result.result === "changed" || task.result.result === "no-room";
+    case "suggested":
+      return task.decided.size < task.result.proposedPatches.length;
+    case "checking":
+    case "reading":
+    case "saving":
+    case "suggesting":
+      return false;
+  }
 }
 
 function PageCheck({
