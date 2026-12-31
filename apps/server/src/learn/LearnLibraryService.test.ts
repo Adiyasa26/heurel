@@ -312,6 +312,27 @@ describe("LearnLibraryService", () => {
         const after = (yield* library.listLibrary({})).courses;
         expect(after.map((course) => course.issue)).toEqual([undefined, undefined]);
         expect(new Set(after.map((course) => course.courseUid)).size).toBe(2);
+
+        // A copy without its private folder has a uid of its own until it is separated.
+        const clone = path.join(baseDir, "course-clone");
+        yield* fileSystem.copy(moved, clone);
+        yield* fileSystem.remove(path.join(clone, ".heurel-learn"), { recursive: true });
+        harness.projects.set("project-3", yield* fileSystem.realPath(clone));
+        const cloned = (yield* library.listLibrary({})).courses.find(
+          (course) => course.issue === "duplicate",
+        );
+        const own = yield* library.separateDuplicateCourse({
+          workspaceRoot: cloned!.workspaceRoot,
+          courseUid: cloned!.courseUid,
+        });
+        const registry = yield* fileSystem.readFileString(
+          path.join(baseDir, "userdata/learn-state/registry.json"),
+        );
+        expect(
+          JSON.parse(registry).courses.find(
+            (course: { readonly courseUid: string }) => course.courseUid === own.courseUid,
+          ),
+        ).toMatchObject({ forkedFrom: courseUid });
       }).pipe(Effect.provide(harness.layer));
     }),
   );

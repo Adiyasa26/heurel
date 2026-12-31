@@ -21,6 +21,7 @@ import {
   learnIdeaCourses,
   type LearnIdeaLinks,
   learnIdeasAnswer,
+  rememberLessonIds,
   separateIdea,
 } from "./learnIdeas.ts";
 import * as LearnKnowledgeStore from "./LearnKnowledgeStore.ts";
@@ -147,7 +148,7 @@ const make = Effect.gen(function* () {
     const { courseUid: foundUid, ...picture } = read;
     const isOnlyOneThere = (yield* registry.list).filter(isAt(workspaceRoot)).length === 1;
     const readAt = DateTime.formatIso(yield* DateTime.now);
-    return yield* store.saveCourse(look, course, (current) => {
+    const entry = yield* store.saveCourse(look, course, (current) => {
       // Without a uid the only entry there owns the folder, unless its lessons are not in it. The
       // course id says nothing: with its private folder, a course can lose the one it had.
       const isSameCourse =
@@ -158,6 +159,19 @@ const make = Effect.gen(function* () {
         ? { version: 1, courseUid, source: "available", readAt, ...picture }
         : current && unavailableEntry(current, "missing");
     });
+    if (entry?.source === "available") {
+      yield* store
+        .changeLinks((links) => Effect.succeed({ next: rememberLessonIds(links, entry) }))
+        .pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not note the lesson ids of a Learn course.", {
+              courseUid,
+              cause,
+            }),
+          ),
+        );
+    }
+    return entry;
   });
 
   const refreshAll = Effect.fn("LearnKnowledge.refreshAll")(function* () {

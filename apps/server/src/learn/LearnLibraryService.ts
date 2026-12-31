@@ -878,7 +878,11 @@ const make = Effect.gen(function* () {
         title: row.title,
         edition: 1,
         authoringThreadIds: [],
-        forkedFrom: row.courseUid,
+        // A copy found by course id alone has a uid of its own, whose entry goes away below.
+        forkedFrom:
+          library.courses.find(
+            (course) => course.issue !== "duplicate" && course.courseId === row.courseId,
+          )?.courseUid ?? row.courseUid,
         createdAt: at,
         updatedAt: at,
       };

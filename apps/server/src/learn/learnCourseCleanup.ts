@@ -163,11 +163,17 @@ export const removeLearnCourseStorage = Effect.fn("learnCourseCleanup.removeLear
     }
 
     const forgetRegistry = registry.modify((entries) => {
-      const next = entries.filter((entry) => entry.courseUid !== input.courseUid);
-      return Effect.succeed({
-        next: next.length === entries.length ? entries : next,
-        result: undefined,
-      });
+      const removed = entries.find((entry) => entry.courseUid === input.courseUid);
+      if (removed === undefined) return Effect.succeed({ next: entries, result: undefined });
+      const next = entries
+        .filter((entry) => entry !== removed)
+        // A copy of this copy stays a copy of the original.
+        .map((entry) =>
+          entry.forkedFrom === removed.courseUid && removed.forkedFrom !== undefined
+            ? { ...entry, forkedFrom: removed.forkedFrom }
+            : entry,
+        );
+      return Effect.succeed({ next, result: undefined });
     });
     yield* input.mode === "strict"
       ? forgetRegistry

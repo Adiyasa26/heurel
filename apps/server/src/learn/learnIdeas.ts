@@ -215,6 +215,29 @@ export const learnIdeasAnswer = (
   return { ideas: resolved.ideas, suggestions: suggest(resolved, courses) };
 };
 
+/**
+ * Notes the ids that the lessons of a course got since the learner decided, because only an id
+ * finds a lesson after a rename. Undefined when there are none.
+ */
+export const rememberLessonIds = (
+  links: LearnIdeaLinks,
+  course: Pick<LearnKnowledgeCourse, "courseUid" | "courseId" | "lessons">,
+): LearnIdeaLinks | undefined => {
+  const { courseUid } = course;
+  const saved = [...links.ideas.flatMap((idea) => idea.lessons), ...links.apart.flat()];
+  if (!saved.some((one) => one.courseUid === courseUid && one.lessonId === undefined)) {
+    return undefined;
+  }
+  const next = toLinks(
+    resolveLinks(links, new Map([[courseUid, { ...course, wasRead: true, originUid: courseUid }]])),
+  );
+  const countIds = ({ apart, ideas }: LearnIdeaLinks) =>
+    [...ideas.flatMap((idea) => idea.lessons), ...apart.flat()].filter(
+      (one) => one.lessonId !== undefined,
+    ).length;
+  return countIds(next) > countIds(links) ? next : undefined;
+};
+
 type LinksChange = {
   readonly outcome: LearnIdeaChange["outcome"];
   /** Missing when nothing changes. */

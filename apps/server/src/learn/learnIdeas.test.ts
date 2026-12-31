@@ -7,6 +7,7 @@ import {
   keepIdeasApart,
   learnIdeaCourses,
   learnIdeasAnswer,
+  rememberLessonIds,
   separateIdea,
 } from "./learnIdeas.ts";
 
@@ -96,8 +97,8 @@ describe("learnIdeas", () => {
   });
 
   it("does not ask again about a lesson that is not the same, also through another member", () => {
-    const two = join(EMPTY_IDEA_LINKS, at("a"), at("c")).next!;
-    const apart = keepIdeasApart(two, three, { lesson: inB, others: [at("a"), at("c")] }).next!;
+    const noted = keepIdeasApart(EMPTY_IDEA_LINKS, three, { lesson: inB, others: [at("a")] }).next!;
+    const apart = join(noted, at("a"), at("c")).next!;
     expect(show(apart, three)).toEqual({ asked: [], ideas: ["a,c"] });
     expect(join(apart, inB, at("a"), at("c")).outcome).toBe("kept-apart");
     const byHand = joinIdeas(apart, three, {
@@ -112,6 +113,8 @@ describe("learnIdeas", () => {
       lessons: [inB, at("a"), at("c")],
     }).next!;
     expect(show(separated, three)).toEqual({ asked: [], ideas: ["b,c"] });
+    const last = separateIdea(separated, three, { lesson: inB, lessons: [inB, at("c")] }).next!;
+    expect(show(last, three)).toEqual({ asked: [], ideas: [] });
   });
 
   it("refuses what no longer fits the ideas that the learner saw", () => {
@@ -151,8 +154,17 @@ describe("learnIdeas", () => {
       { courseUid: "a", lessonId: "id-9", slug: "loops", title: "Loops", status: "here" },
       { courseUid: "b", lessonId: "id-1", slug: "repeating", title: "Repeating", status: "here" },
     ]);
-    const without = learnIdeasAnswer(saved, know(a, course("b", { title: "Other" })));
-    expect(without.ideas[0]?.lessons.map((lesson) => lesson.status)).toEqual(["here", "gone"]);
+    // The course got its ids, and was renamed before the learner decided anything else.
+    const noted = rememberLessonIds(saved, course("a", { title: "Loops", lessonId: "id-9" }))!;
+    const renamed = know(course("a", { title: "Repeating", lessonId: "id-9" }));
+    expect(learnIdeasAnswer(noted, renamed).ideas[0]?.lessons[0]).toMatchObject({
+      title: "Repeating",
+      status: "here",
+    });
+    const gone = know(a, course("b", { title: "Other" }));
+    const { lessons = [] } = learnIdeasAnswer(saved, gone).ideas[0] ?? {};
+    expect(lessons.map((lesson) => lesson.status)).toEqual(["here", "gone"]);
+    expect(separateIdea(saved, gone, { lesson: lessons[1]!, lessons }).next?.ideas).toEqual([]);
     const unread = learnIdeasAnswer(saved, know(a));
     expect(unread.ideas[0]?.lessons.map((lesson) => lesson.status)).toEqual(["here", "unknown"]);
   });

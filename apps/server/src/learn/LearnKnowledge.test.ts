@@ -7,6 +7,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
@@ -124,12 +125,28 @@ const layerLibrary = Layer.effect(
   }),
 );
 
-const makeLayer = (home: string) =>
+/** Every file can be written, but a damaged one cannot be set aside. */
+const layerWithoutBackups = Layer.effect(
+  FileSystem.FileSystem,
+  Effect.map(FileSystem.FileSystem, (fileSystem) => ({
+    ...fileSystem,
+    rename: (from: string, to: string) =>
+      to.includes(".corrupt.")
+        ? fileSystem.rename(`${from}.missing`, to)
+        : fileSystem.rename(from, to),
+  })),
+);
+
+const makeLayer = (
+  home: string,
+  files: typeof layerWithoutBackups = Layer.effect(FileSystem.FileSystem, FileSystem.FileSystem),
+) =>
   LearnKnowledge.layer.pipe(
     Layer.provide(layerLibrary),
     Layer.provideMerge(Layer.merge(LearnService.layer, LearnKnowledgeStore.layer)),
     Layer.provideMerge(LearnRegistryRepository.layer),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), home)),
+    Layer.provide(files),
     Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
   );
 
@@ -313,6 +330,18 @@ describe("LearnKnowledge", () => {
         ]);
         expect(suggestions).toEqual([]);
 
+        const linksFile = NodePath.join(knowledgeDir, "links.json");
+        // Neither readable nor to be set aside, so it is never written over.
+        NodeFS.renameSync(linksFile, `${linksFile}.kept`);
+        NodeFS.mkdirSync(linksFile);
+        const lessons = ideas[0]!.lessons;
+        expect(yield* Effect.flip(knowledge.joinIdeas({ lessons }))).toMatchObject({
+          _tag: "LearnStorageError",
+          operation: "read",
+        });
+        NodeFS.rmdirSync(linksFile);
+        NodeFS.renameSync(`${linksFile}.kept`, linksFile);
+
         writeText(knowledgeDir, "links.json", "not json");
         const damaged = yield* knowledge.get({ live: false });
         expect(damaged).toMatchObject({ ideas: [], areIdeasDamaged: true });
@@ -321,6 +350,18 @@ describe("LearnKnowledge", () => {
           expect.stringMatching(/^links\.corrupt\.\d+\.json$/),
         ]);
       }).pipe(Effect.provide(makeLayer(home)));
+
+      writeText(knowledgeDir, "links.json", "not json");
+      yield* Effect.gen(function* () {
+        const knowledge = yield* LearnKnowledge.LearnKnowledge;
+        const { suggestions } = yield* knowledge.get({ live: true });
+        expect(yield* Effect.flip(knowledge.keepApart(suggestions[0]!))).toMatchObject({
+          _tag: "LearnStorageError",
+        });
+        expect(NodeFS.readFileSync(NodePath.join(knowledgeDir, "links.json"), "utf8")).toBe(
+          "not json",
+        );
+      }).pipe(Effect.provide(makeLayer(home, layerWithoutBackups)));
     }).pipe(Effect.scoped),
   );
 
