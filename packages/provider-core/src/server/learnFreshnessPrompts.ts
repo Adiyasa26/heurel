@@ -125,7 +125,7 @@ export function buildLearnOutdatedLessonsPrompt(
     "Rules:",
     "- Flag a lesson only when a change makes something it probably teaches wrong or out of date: a renamed control, another default, a removed or replaced feature, new steps, a corrected fact.",
     "- Ignore changes that teach nothing: dates, counters, comments, menus, adverts, and other wording for the same thing.",
-    "- A lesson that only leaves something out is not wrong. Never flag one because a feature or option was added.",
+    "- A lesson that only leaves out something optional is not wrong. Never flag one just because a feature or option was added. Do flag it when its own steps no longer work without the new part.",
     "- You see only the titles and headings of the lessons. When it is not clear that a lesson covers the change, leave it out.",
     `- At most ${FLAGGED_LESSON_LIMIT} lessons. Return an empty list when none is affected. That is a normal answer.`,
     "- slug: copied exactly from the list of lessons.",
