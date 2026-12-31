@@ -87,7 +87,7 @@ describe("RPC authorization scopes", () => {
     }
   });
 
-  it("lets readers see connected courses and requires operate access to update them", () => {
+  it("lets readers see connected courses and shared ideas, and requires operate access to change them", () => {
     for (const method of [
       WS_METHODS.learnGetTree,
       WS_METHODS.learnConnectedCourses,
@@ -95,9 +95,14 @@ describe("RPC authorization scopes", () => {
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemReadScope);
     }
-    expect(requiredScopeForRpcMethod(WS_METHODS.learnUpdateConnectedCourse)).toBe(
-      AuthOrchestrationOperateScope,
-    );
+    for (const method of [
+      WS_METHODS.learnUpdateConnectedCourse,
+      WS_METHODS.learnJoinIdeas,
+      WS_METHODS.learnKeepApart,
+      WS_METHODS.learnSeparateIdea,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
+    }
   });
 
   it("runs Learn preflight and compile as a terminal does, and writes wagers and disputes", () => {

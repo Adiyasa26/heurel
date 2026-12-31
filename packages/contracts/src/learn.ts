@@ -2864,6 +2864,39 @@ export const LearnKnowledgeCourse = Schema.Struct({
 });
 export type LearnKnowledgeCourse = typeof LearnKnowledgeCourse.Type;
 
+const MAX_IDEA_LESSONS = 1_000;
+
+/** Names a lesson. The id finds it after a rename; a lesson can be without one. */
+export const LearnIdeaLessonRef = Schema.Struct({
+  courseUid: LearnCourseUid,
+  lessonId: Schema.optional(LearnLessonId),
+  slug: LearnSlug,
+});
+export type LearnIdeaLessonRef = typeof LearnIdeaLessonRef.Type;
+
+const LearnIdeaLessonRefs = Schema.Array(LearnIdeaLessonRef).check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(MAX_IDEA_LESSONS),
+);
+
+export const LearnIdeaLesson = Schema.Struct({
+  ...LearnIdeaLessonRef.fields,
+  title: Schema.String,
+  /** "gone" is no longer in its course. "unknown" means that nothing of the course is saved now. */
+  status: Schema.Literals(["here", "gone", "unknown"]),
+});
+export type LearnIdeaLesson = typeof LearnIdeaLesson.Type;
+
+/** Lessons of different courses that the learner called the same idea. Each keeps its own result. */
+const LearnIdea = Schema.Struct({ id: Schema.String, lessons: Schema.Array(LearnIdeaLesson) });
+
+/** `lesson` may be the same idea as the others, which are one lesson or a whole idea. */
+export const LearnIdeaSuggestion = Schema.Struct({
+  lesson: LearnIdeaLesson,
+  others: Schema.Array(LearnIdeaLesson),
+});
+export type LearnIdeaSuggestion = typeof LearnIdeaSuggestion.Type;
+
 /** Not live answers from what was saved last; live reads every course first. */
 export const LearnGetKnowledgeInput = Schema.Struct({ live: Schema.Boolean });
 export type LearnGetKnowledgeInput = typeof LearnGetKnowledgeInput.Type;
@@ -2871,8 +2904,51 @@ export type LearnGetKnowledgeInput = typeof LearnGetKnowledgeInput.Type;
 export const LearnKnowledge = Schema.Struct({
   /** The oldest course first, so a course keeps its place. */
   courses: Schema.Array(LearnKnowledgeCourse),
+  ideas: Schema.Array(LearnIdea),
+  /** At most one for a title, and first those with a lesson that was passed alone. */
+  suggestions: Schema.Array(LearnIdeaSuggestion),
+  /** The learner's ideas could not be read; when possible, the file was set aside. */
+  areIdeasDamaged: Schema.optional(Schema.Boolean),
 });
 export type LearnKnowledge = typeof LearnKnowledge.Type;
+
+export const LearnJoinIdeasInput = Schema.Struct({
+  /** Every lesson of the new idea, as the learner saw it, with those already joined. */
+  lessons: Schema.Array(LearnIdeaLessonRef).check(
+    Schema.isMinLength(2),
+    Schema.isMaxLength(MAX_IDEA_LESSONS),
+  ),
+  /** After the learner was told that they kept some of these apart. */
+  evenIfKeptApart: Schema.optional(Schema.Boolean),
+});
+export type LearnJoinIdeasInput = typeof LearnJoinIdeasInput.Type;
+
+export const LearnKeepIdeasApartInput = Schema.Struct({
+  lesson: LearnIdeaLessonRef,
+  others: LearnIdeaLessonRefs,
+});
+export type LearnKeepIdeasApartInput = typeof LearnKeepIdeasApartInput.Type;
+
+export const LearnSeparateIdeaInput = Schema.Struct({
+  lesson: LearnIdeaLessonRef,
+  /** Every lesson of the idea, as the learner saw it, with this one. */
+  lessons: LearnIdeaLessonRefs,
+});
+export type LearnSeparateIdeaInput = typeof LearnSeparateIdeaInput.Type;
+
+/** Only "saved" changed something, or found it so already. */
+export const LearnIdeaChange = Schema.Struct({
+  outcome: Schema.Literals([
+    "saved",
+    /** The ideas are not as the learner saw them, so they must look again. */
+    "changed",
+    /** The learner said before that two of these are not the same. */
+    "kept-apart",
+    /** An idea has one lesson of a course at most. */
+    "one-per-course",
+  ]),
+});
+export type LearnIdeaChange = typeof LearnIdeaChange.Type;
 
 export const LearnGetDraftInput = Schema.Struct({
   draftId: Schema.optional(LearnDraftId),

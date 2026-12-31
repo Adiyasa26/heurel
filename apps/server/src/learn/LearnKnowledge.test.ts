@@ -7,6 +7,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
@@ -124,12 +125,28 @@ const layerLibrary = Layer.effect(
   }),
 );
 
-const makeLayer = (home: string) =>
+/** Every file can be written, but a damaged one cannot be set aside. */
+const layerWithoutBackups = Layer.effect(
+  FileSystem.FileSystem,
+  Effect.map(FileSystem.FileSystem, (fileSystem) => ({
+    ...fileSystem,
+    rename: (from: string, to: string) =>
+      to.includes(".corrupt.")
+        ? fileSystem.rename(`${from}.missing`, to)
+        : fileSystem.rename(from, to),
+  })),
+);
+
+const makeLayer = (
+  home: string,
+  files: typeof layerWithoutBackups = Layer.effect(FileSystem.FileSystem, FileSystem.FileSystem),
+) =>
   LearnKnowledge.layer.pipe(
     Layer.provide(layerLibrary),
     Layer.provideMerge(Layer.merge(LearnService.layer, LearnKnowledgeStore.layer)),
     Layer.provideMerge(LearnRegistryRepository.layer),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), home)),
+    Layer.provide(files),
     Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
   );
 
@@ -276,6 +293,86 @@ describe("LearnKnowledge", () => {
         writeText(root, "course/tree.json", JSON.stringify({ id: "x", title: "Guitar", nodes }));
         expect(yield* look).toEqual([["missing", "loops", "fix"]]);
       }).pipe(Effect.provide(makeLayer(NodePath.join(folder, "home"))));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("keeps what the learner decided about ideas, and never a result", () =>
+    Effect.gen(function* () {
+      const folder = yield* temporaryFolder;
+      const home = NodePath.join(folder, "home");
+      const [one, two] = [NodePath.join(folder, "one"), NodePath.join(folder, "two")];
+      writeCourse(one, "one");
+      writeCourse(two, "two");
+      writeText(one, ".heurel-learn/progress/one.json", progressWithSecrets);
+      const knowledgeDir = yield* Effect.gen(function* () {
+        const knowledge = yield* LearnKnowledge.LearnKnowledge;
+        yield* register("one", one);
+        yield* register("two", two);
+        const before = yield* knowledge.get({ live: true });
+        expect(before.suggestions.map(({ lesson }) => lesson.slug)).toEqual(["loops", "fix"]);
+        const [loops, fix] = before.suggestions;
+        expect(yield* knowledge.joinIdeas({ lessons: [loops!.lesson, ...loops!.others] })).toEqual({
+          outcome: "saved",
+        });
+        yield* knowledge.keepApart(fix!);
+        const { courses } = yield* knowledge.get({ live: true });
+        expect(courses).toMatchObject(before.courses.map(({ lessons }) => ({ lessons })));
+        // Opening a course gives its lessons ids, and its next refresh notes them.
+        const learn = yield* LearnService.LearnService;
+        NodeFS.rmSync(NodePath.join(one, ".heurel-learn/overlay"), { recursive: true });
+        yield* learn.openCourse({ workspaceRoot: one });
+        yield* knowledge.get({ live: true });
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const dir = NodePath.join(stateDir, "learn-state", "knowledge");
+        const { ideas } = JSON.parse(NodeFS.readFileSync(NodePath.join(dir, "links.json"), "utf8"));
+        expect(ideas[0].lessons[1]).toMatchObject({
+          courseUid: "one",
+          lessonId: expect.any(String),
+        });
+        return dir;
+      }).pipe(Effect.provide(makeLayer(home)));
+
+      NodeFS.rmSync(NodePath.join(knowledgeDir, "courses"), { recursive: true });
+      yield* Effect.gen(function* () {
+        const knowledge = yield* LearnKnowledge.LearnKnowledge;
+        const { ideas, suggestions } = yield* knowledge.get({ live: true });
+        expect(ideas.map(({ lessons }) => lessons.map(({ courseUid }) => courseUid))).toEqual([
+          ["two", "one"],
+        ]);
+        expect(suggestions).toEqual([]);
+
+        const linksFile = NodePath.join(knowledgeDir, "links.json");
+        // Neither readable nor to be set aside, so it is never written over.
+        NodeFS.renameSync(linksFile, `${linksFile}.kept`);
+        NodeFS.mkdirSync(linksFile);
+        const lessons = ideas[0]!.lessons;
+        expect(yield* Effect.flip(knowledge.joinIdeas({ lessons }))).toMatchObject({
+          _tag: "LearnStorageError",
+          operation: "read",
+        });
+        NodeFS.rmdirSync(linksFile);
+        NodeFS.renameSync(`${linksFile}.kept`, linksFile);
+
+        writeText(knowledgeDir, "links.json", "not json");
+        const damaged = yield* knowledge.get({ live: false });
+        expect(damaged).toMatchObject({ ideas: [], areIdeasDamaged: true });
+        expect(NodeFS.readdirSync(knowledgeDir)).toEqual([
+          "courses",
+          expect.stringMatching(/^links\.corrupt\.\d+\.json$/),
+        ]);
+      }).pipe(Effect.provide(makeLayer(home)));
+
+      writeText(knowledgeDir, "links.json", "not json");
+      yield* Effect.gen(function* () {
+        const knowledge = yield* LearnKnowledge.LearnKnowledge;
+        const { suggestions } = yield* knowledge.get({ live: true });
+        expect(yield* Effect.flip(knowledge.keepApart(suggestions[0]!))).toMatchObject({
+          _tag: "LearnStorageError",
+        });
+        expect(NodeFS.readFileSync(NodePath.join(knowledgeDir, "links.json"), "utf8")).toBe(
+          "not json",
+        );
+      }).pipe(Effect.provide(makeLayer(home, layerWithoutBackups)));
     }).pipe(Effect.scoped),
   );
 

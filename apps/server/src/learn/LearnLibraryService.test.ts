@@ -312,6 +312,27 @@ describe("LearnLibraryService", () => {
         const after = (yield* library.listLibrary({})).courses;
         expect(after.map((course) => course.issue)).toEqual([undefined, undefined]);
         expect(new Set(after.map((course) => course.courseUid)).size).toBe(2);
+
+        // A copy without its private folder has a uid of its own until it is separated.
+        const clone = path.join(baseDir, "course-clone");
+        yield* fileSystem.copy(moved, clone);
+        yield* fileSystem.remove(path.join(clone, ".heurel-learn"), { recursive: true });
+        harness.projects.set("project-3", yield* fileSystem.realPath(clone));
+        const cloned = (yield* library.listLibrary({})).courses.find(
+          (course) => course.issue === "duplicate",
+        );
+        const own = yield* library.separateDuplicateCourse({
+          workspaceRoot: cloned!.workspaceRoot,
+          courseUid: cloned!.courseUid,
+        });
+        const registry = yield* fileSystem.readFileString(
+          path.join(baseDir, "userdata/learn-state/registry.json"),
+        );
+        expect(
+          JSON.parse(registry).courses.find(
+            (course: { readonly courseUid: string }) => course.courseUid === own.courseUid,
+          ),
+        ).toMatchObject({ forkedFrom: courseUid });
       }).pipe(Effect.provide(harness.layer));
     }),
   );
@@ -669,8 +690,25 @@ describe("LearnLibraryService", () => {
             privateNotes,
             JSON.stringify({ version: 1, notes: [privateNote("managed-course")] }),
           );
+          const links = path.join(baseDir, "userdata/learn-state/knowledge/links.json");
+          const lessonOf = (courseUid: string) => ({ courseUid, slug: "loops", title: "Loops" });
+          const [mine, ...others] = [managed.courseUid, "other", "third"].map(lessonOf);
+          const ideas = [
+            { id: "two", lessons: [mine, others[0]] },
+            { id: "three", lessons: [mine, ...others] },
+          ];
+          yield* fileSystem.makeDirectory(path.dirname(links), { recursive: true });
+          yield* fileSystem.writeFileString(
+            links,
+            JSON.stringify({ version: 1, ideas, apart: [[mine, others[0]], others] }),
+          );
           yield* library.deleteCourse({ courseUid: managed.courseUid });
           expect(yield* fileSystem.exists(managedRoot)).toBe(false);
+          expect(JSON.parse(yield* fileSystem.readFileString(links))).toEqual({
+            version: 1,
+            ideas: [{ id: "three", lessons: others }],
+            apart: [others],
+          });
           expect(yield* fileSystem.exists(privateNotes)).toBe(false);
           expect(harness.deletedProjects).toContain("project-managed");
           const after = yield* library.listLibrary({});

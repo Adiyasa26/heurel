@@ -186,33 +186,27 @@ export const connectedCourseSource = (input: {
 };
 
 /**
- * Each picture lesson's slug in the course now, or null when it is gone. An id finds a lesson
- * after a rename, and a lesson now stands for one picture lesson at most.
+ * Each saved lesson in the course now, or undefined when it is gone. An id finds a lesson after a
+ * rename, and a lesson now stands for one saved lesson at most.
  */
-const matchConnectedLessons = (
-  picture: ReadonlyArray<Pick<LearnConnectedLesson, "id" | "slug">>,
-  live: ReadonlyArray<TreeLesson>,
-) => {
+export const matchLessons = <Lesson extends TreeLesson>(
+  saved: ReadonlyArray<{ readonly id?: string | undefined; readonly slug: string }>,
+  live: ReadonlyArray<Lesson>,
+): ReadonlyArray<Lesson | undefined> => {
   const claimed = new Set<string>();
-  const matched = new Map<string, string | null>();
-  const byId = new Map(live.map((node) => [node.lessonId, node]));
-  const bySlug = new Map(live.map((node) => [node.slug, node]));
-  for (const lesson of picture) {
-    const found = lesson.id === undefined ? undefined : byId.get(lesson.id);
-    if (found === undefined || claimed.has(found.slug)) continue;
-    matched.set(lesson.slug, found.slug);
+  const byId = new Map<string | undefined, Lesson>(live.map((node) => [node.lessonId, node]));
+  const bySlug = new Map<string, Lesson>(live.map((node) => [node.slug, node]));
+  const claim = (found: Lesson | undefined) => {
+    if (found === undefined || claimed.has(found.slug)) return undefined;
     claimed.add(found.slug);
-  }
-  for (const lesson of picture) {
-    if (matched.has(lesson.slug)) continue;
-    const found = bySlug.get(lesson.slug);
-    const same =
-      found !== undefined &&
-      !claimed.has(found.slug) &&
-      (lesson.id === undefined || found.lessonId === undefined);
-    matched.set(lesson.slug, same ? lesson.slug : null);
-  }
-  return matched;
+    return found;
+  };
+  const foundById = saved.map(({ id }) => claim(id === undefined ? undefined : byId.get(id)));
+  return saved.map(({ id, slug }, index) => {
+    if (foundById[index] !== undefined) return foundById[index];
+    const found = bySlug.get(slug);
+    return id === undefined || found?.lessonId === undefined ? claim(found) : undefined;
+  });
 };
 
 /** A readable map can still link to renamed lessons while the results are unavailable. */
@@ -221,9 +215,12 @@ export const connectedLiveResults = (
   tree: Parameters<typeof learnConnectedResults>[0],
 ) => {
   const live = learnConnectedResults(tree);
-  const matched = matchConnectedLessons(
+  const found = matchLessons(
     picture,
     tree.nodes.filter((node) => node.isOverlaySplit !== true),
+  );
+  const matched = new Map(
+    picture.map(({ slug }, index) => [slug, found[index]?.slug ?? null] as const),
   );
   const liveSlugs = Object.fromEntries(matched);
   if (live === null) return { liveSlugs };

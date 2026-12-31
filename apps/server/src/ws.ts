@@ -3891,6 +3891,12 @@ const layerWsRpc = (
             learnIntake.generateWarmup(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnGetKnowledge]: (input) =>
             learnKnowledge.get(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnJoinIdeas]: (input) =>
+            learnKnowledge.joinIdeas(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnKeepApart]: (input) =>
+            learnKnowledge.keepApart(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnSeparateIdea]: (input) =>
+            learnKnowledge.separateIdea(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnListLibrary]: (input) =>
             learnLibrary.listLibrary(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnGetDraft]: (input) => learnDrafts.get(input),
