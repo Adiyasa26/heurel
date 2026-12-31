@@ -45,6 +45,8 @@ export interface LearnActivityTarget {
   readonly threadId: ThreadId;
   readonly initialThreadRef?: ScopedThreadRef | undefined;
   readonly focusRequest?: "approval" | "user_input" | undefined;
+  /** Counts the answers asked for, so asking again goes back to the request in an open activity. */
+  readonly requestId?: number | undefined;
 }
 
 /** The activity of a course's creation on a page whose own header names it. */
@@ -322,6 +324,8 @@ export function LearnCourseGeneration({
         ? requested
         : { threadId: attempt.threadId };
   const isOpen = opened !== null;
+  // Changing the tutor ends the old attempt first, which is not a failure to show.
+  const isStarting = busy && (status === "failed" || status === "interrupted");
   const isPage = isOpen && !host?.isPanel;
 
   const wasOpenRef = useRef(false);
@@ -378,6 +382,7 @@ export function LearnCourseGeneration({
                   threadId: attempt.threadId,
                   initialThreadRef: attention.thread,
                   focusRequest: attention.kind,
+                  requestId: (requested?.requestId ?? 0) + 1,
                 },
                 "request",
               )
@@ -388,7 +393,8 @@ export function LearnCourseGeneration({
         ) : undefined
       }
       onRetry={onRetry}
-      onChooseTutor={onChooseTutor}
+      // An older server cannot stop the tutor who writes, so another one cannot take over.
+      onChooseTutor={status === "generating" && !onStop ? null : onChooseTutor}
       onStop={stop}
       onPending={setPending}
       activity={
@@ -404,11 +410,7 @@ export function LearnCourseGeneration({
   );
   const activity = opened && (
     <LearnCreationActivity
-      key={
-        opened.initialThreadRef
-          ? `${opened.threadId}:${scopedThreadKey(opened.initialThreadRef)}`
-          : opened.threadId
-      }
+      key={`${opened.threadId}:${opened.requestId ?? 0}`}
       header={host === null}
       environmentId={environmentId}
       threadId={opened.threadId}
@@ -423,6 +425,9 @@ export function LearnCourseGeneration({
         <h1 className="sr-only">
           <T>Creation activity</T>
         </h1>
+        <p role="status" className="sr-only">
+          {status === "ready" && <T>Your course is ready</T>}
+        </p>
         {activity}
         <div className="flex shrink-0 justify-center px-4 pt-2 pb-3">{line}</div>
       </>
@@ -448,7 +453,7 @@ export function LearnCourseGeneration({
                     ? "question"
                     : status === "paused"
                       ? "paused"
-                      : status === "generating"
+                      : status === "generating" || isStarting
                         ? "working"
                         : "failed"
             }
@@ -465,7 +470,7 @@ export function LearnCourseGeneration({
                   <T>Needs your OK</T>
                 ) : attention?.kind === "user_input" ? (
                   <T>Your tutor has a question</T>
-                ) : status === "generating" ? (
+                ) : status === "generating" || isStarting ? (
                   <T>Creating your course</T>
                 ) : status === "paused" ? (
                   <T>Course creation is paused</T>
@@ -490,19 +495,21 @@ export function LearnCourseGeneration({
               <CreationNote>
                 <T>Your finished lessons are kept.</T>
               </CreationNote>
-            ) : status === "failed" || status === "interrupted" ? (
+            ) : !isStarting && (status === "failed" || status === "interrupted") ? (
               <CreationNote>
                 <CreationFailure attempt={attempt} />
               </CreationNote>
             ) : null}
-            {(status === "failed" || status === "interrupted") && attempt?.message && (
-              <details className="text-xs text-muted-foreground">
-                <summary className="cursor-pointer">
-                  <T>Technical details</T>
-                </summary>
-                <p className="mt-2">{attempt.message}</p>
-              </details>
-            )}
+            {!isStarting &&
+              (status === "failed" || status === "interrupted") &&
+              attempt?.message && (
+                <details className="text-xs text-muted-foreground">
+                  <summary className="cursor-pointer">
+                    <T>Technical details</T>
+                  </summary>
+                  <p className="mt-2">{attempt.message}</p>
+                </details>
+              )}
           </div>
           <div className="flex w-full flex-col items-center gap-1.5">
             {line}

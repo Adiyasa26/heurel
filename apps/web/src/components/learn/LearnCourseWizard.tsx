@@ -291,6 +291,7 @@ export function LearnCourseWizard({
     } else {
       remember(result.data.draft);
       setReturned(null);
+      if (tutor) setModel(undefined);
     }
   };
   const stop = async (target: LearnDraft) => {

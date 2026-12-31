@@ -201,7 +201,7 @@ export function LearnCreationLine({
                 <SquareIcon aria-hidden="true" className="size-2.5 fill-current" />
                 <T>Stop</T>
               </Button>
-            ) : draft.phase === "drafting" ? (
+            ) : draft.phase === "drafting" && draftStatus !== "paused" ? (
               <Button size="sm" disabled={busy || !onRetry} onClick={() => onRetry?.()}>
                 {draftStatus === "stopped" ? <T>Resume</T> : <T>Try again</T>}
               </Button>
@@ -221,7 +221,7 @@ export function LearnCreationLine({
           </>
         )}
       </div>
-      {next && (
+      {next && draftStatus !== "ready" && (
         <AlertDialog
           open
           onOpenChange={(open) => {
