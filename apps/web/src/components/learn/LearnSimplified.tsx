@@ -14,6 +14,7 @@ import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 
 import { LearnTerm } from "./LearnMarkdown";
+import { LearnSelectionAction } from "./LearnSelectionToolbar";
 import type { LearnSimplifier } from "./useLearnSimplifications";
 
 /** Draws the links that the text of a lesson with simpler parts holds. */
@@ -169,10 +170,7 @@ export function LearnSimplerButton({
 }) {
   const gt = useGT();
   return (
-    <Button
-      type="button"
-      size="sm"
-      variant="ghost"
+    <LearnSelectionAction
       // Not `disabled`, which would hide the reason.
       aria-disabled={target === null}
       title={
@@ -188,6 +186,6 @@ export function LearnSimplerButton({
     >
       <FeatherIcon aria-hidden="true" />
       <T>Simpler</T>
-    </Button>
+    </LearnSelectionAction>
   );
 }

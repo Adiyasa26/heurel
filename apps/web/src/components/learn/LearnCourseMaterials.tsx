@@ -9,6 +9,7 @@ import {
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT } from "gt-react";
 import {
+  ChevronDownIcon,
   EllipsisIcon,
   FileIcon,
   GlobeIcon,
@@ -16,6 +17,7 @@ import {
   RefreshCwIcon,
   FilePenLineIcon,
   Trash2Icon,
+  TriangleAlertIcon,
 } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import {
@@ -24,10 +26,15 @@ import {
 } from "@heurel/client-runtime/state/learn";
 import { pageSite } from "@heurel/shared/pageAddress";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
-import { randomUUID } from "~/lib/utils";
+import { cn, randomUUID } from "~/lib/utils";
 import { LearnMaterialFailure, LearnPageDialog } from "./LearnPageDialog";
 import { learnLibraryQuery } from "~/rpc/learn";
+import { ThreadDetailsControl } from "../chat/ThreadDetailsControl";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
+import {
+  THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+  THREAD_DETAILS_PANEL_LABEL_CLASS,
+} from "../chat/threadDetailsPanelStyles";
 import {
   AlertDialog,
   AlertDialogDescription,
@@ -107,11 +114,22 @@ function restoreFocusAfterRemoval(element: HTMLDivElement | null) {
   };
 }
 
-export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
+export function LearnCourseMaterials({
+  state,
+  collapsible = false,
+}: {
+  state: CourseMaterials;
+  /** Whether the list folds behind its heading, and starts that way. */
+  collapsible?: boolean;
+}) {
   const gt = useGT();
+  const [opened, setOpened] = useState(false);
   const headingId = useId();
   const locale = useFormattingLocale();
   const { list, refresh, materialClient, work, changeWork } = state;
+  // A source link and a new source both lead to a row, which has to be there.
+  const leadsToRow = list?.materials.some((item) => item.sourceId === state.focus) === true;
+  if (collapsible && !opened && leadsToRow) setOpened(true);
   const [removing, setRemoving] = useState<LearnMaterial | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [address, setAddress] = useState<string>();
@@ -249,6 +267,7 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
   };
   const addPage = (url: URL, replaces?: string) => {
     if (!pageReader) return;
+    setOpened(true);
     const added: LearnMaterial[] = [];
     const page = { url: url.href, site: pageSite(url) };
     const sourceId = randomUUID();
@@ -287,6 +306,7 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
   };
   const add = (inputs: readonly (File | LearnLibraryCourse)[], replaces?: string) => {
     if (!inputs.length) return;
+    setOpened(true);
     const id = replaces ?? { add: randomUUID() };
     const added: LearnMaterial[] = [];
     void change(id, { kind: "saving", progress: 1 }, async () => {
@@ -550,28 +570,78 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
     );
   };
 
+  const addMenu = list ? (
+    <LearnMaterialMenu
+      trigger={
+        <Button variant="ghost" size="xs">
+          <PlusIcon />
+          <T>Add</T>
+        </Button>
+      }
+      onFiles={add}
+      onPage={pageReader ? addPage : undefined}
+      onCourses={() => setPickerOpen(true)}
+    />
+  ) : null;
+  const expanded = !collapsible || opened || state.failed;
+  const needsAttention =
+    Array.from(work.values()).some(workNeedsAttention) ||
+    (sourceConflicts?.open.length ?? 0) > 0 ||
+    sourceConflicts?.comparison?.kind === "failed" ||
+    (state.freshness?.lessons.length ?? 0) > 0 ||
+    state.freshness?.check?.kind === "failed" ||
+    items.some(
+      (item) =>
+        item.missing ||
+        item.needsConsent ||
+        state.connectedCourses?.coursesBySourceId.get(item.sourceId)?.newer === true,
+    );
+
   return (
     <ThreadDetailsSection
       ref={section}
       headingId={headingId}
       title={gt`Your material`}
-      actions={
-        list && (
-          <LearnMaterialMenu
-            trigger={
-              <Button variant="ghost" size="xs">
-                <PlusIcon />
-                <T>Add</T>
-              </Button>
-            }
-            onFiles={add}
-            onPage={pageReader ? addPage : undefined}
-            onCourses={() => setPickerOpen(true)}
-          />
-        )
-      }
+      showHeading={!collapsible}
+      actions={collapsible ? null : addMenu}
     >
-      <div className="flex flex-col gap-1 px-2.5 text-xs">
+      {collapsible ? (
+        <div className="flex items-center gap-1 pe-2.5">
+          <ThreadDetailsControl
+            aria-expanded={expanded}
+            data-testid="learn-details-material-toggle"
+            className="shrink"
+            disabled={state.failed}
+            onClick={() => setOpened(!expanded)}
+          >
+            <ChevronDownIcon
+              aria-hidden="true"
+              className={cn(
+                THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+                "transition-transform",
+                !expanded && "-rotate-90",
+              )}
+            />
+            <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+              <T>Your material</T>
+            </span>
+            {items.length > 0 ? (
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                {items.length}
+              </span>
+            ) : null}
+            {!expanded && needsAttention ? (
+              <TriangleAlertIcon
+                role="img"
+                aria-label={gt`Needs attention`}
+                className="size-3.5 shrink-0 text-warning-foreground"
+              />
+            ) : null}
+          </ThreadDetailsControl>
+          {addMenu}
+        </div>
+      ) : null}
+      <div className="flex flex-col gap-1 px-2.5 text-xs" hidden={!expanded}>
         <input
           type="file"
           hidden
@@ -963,6 +1033,27 @@ export function LearnCourseMaterials({ state }: { state: CourseMaterials }) {
       )}
     </ThreadDetailsSection>
   );
+}
+
+/** Whether a source's task waits for the learner, rather than runs or went well. */
+function workNeedsAttention(task: MaterialWork) {
+  switch (task.kind) {
+    case "added":
+    case "asking":
+    case "failed":
+    case "removed":
+    case "unreadable":
+      return true;
+    case "checked":
+      return task.result.result === "changed" || task.result.result === "no-room";
+    case "suggested":
+      return task.decided.size < task.result.proposedPatches.length;
+    case "checking":
+    case "reading":
+    case "saving":
+    case "suggesting":
+      return false;
+  }
 }
 
 function PageCheck({

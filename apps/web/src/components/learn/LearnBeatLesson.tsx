@@ -20,7 +20,6 @@ import {
   ChevronUpIcon,
   CircleCheckIcon,
   CrosshairIcon,
-  MessageSquareTextIcon,
   Volume2Icon,
   VolumeOffIcon,
 } from "lucide-react";
@@ -51,8 +50,13 @@ import {
   rewardFor,
   setLearnSoundsEnabled,
 } from "./learnRewards";
-import { LearnSelectionToolbar, useLearnSelectionToolbar } from "./LearnSelectionToolbar";
-import { LearnSimplerButton, renderLearnSimplifiedReference } from "./LearnSimplified";
+import { LearnSelectionActions } from "./LearnSelectionActions";
+import {
+  LearnSelectionAction,
+  LearnSelectionToolbar,
+  useLearnSelectionToolbar,
+} from "./LearnSelectionToolbar";
+import { renderLearnSimplifiedReference } from "./LearnSimplified";
 import type { LearnNotes } from "./useLearnNotes";
 import type { LearnSimplifier } from "./useLearnSimplifications";
 
@@ -67,6 +71,7 @@ export interface LearnBeatLessonProps {
   readonly notes?: LearnNotes | null;
   /** The simpler parts of this lesson, or null where a lesson cannot have any. */
   readonly simplifier?: LearnSimplifier | null;
+  readonly onAskTutor?: ((anchor: LearnSelectionAnchor) => void) | undefined;
 }
 
 /** A `format: beats` lesson: beats step down the left while the latest stage stays pinned right. */
@@ -77,6 +82,7 @@ export function LearnBeatLesson({
   environmentId,
   notes = null,
   simplifier = null,
+  onAskTutor,
 }: LearnBeatLessonProps) {
   const gt = useGT();
   const view = useOwnerWindow();
@@ -100,7 +106,7 @@ export function LearnBeatLesson({
     shownBeats[Number(source.closest<HTMLElement>("[data-beat-index]")?.dataset.beatIndex)];
   const toolbar = useLearnSelectionToolbar({
     viewport: root,
-    enabled: notes !== null || simplifier?.canSimplify === true,
+    enabled: notes !== null || simplifier?.canSimplify === true || onAskTutor !== undefined,
     lesson: shownLesson,
     partOf,
     scopeKey: `${node.courseId}:${node.slug}`,
@@ -112,6 +118,13 @@ export function LearnBeatLesson({
     toolbar.dismiss();
     if (notes.reattachId === null) setNoteDraft(draft);
     else void notes.reattach(notes.reattachId, draft.anchor);
+  };
+  const askTutor = () => {
+    if (toolbar.selection === null || !onAskTutor) return;
+    const { anchor } = toolbar.selection;
+    view.getSelection()?.removeAllRanges();
+    toolbar.dismiss();
+    onAskTutor(anchor);
   };
   const revealPassage = (anchor: LearnSelectionAnchor) => {
     const start = resolveLearnSelectionAnchor(material, anchor)?.start;
@@ -366,38 +379,23 @@ export function LearnBeatLesson({
       ) : null}
       {toolbar.selection !== null && noteDraft === null ? (
         <LearnSelectionToolbar toolbar={toolbar}>
-          {notes !== null ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
+          {notes?.reattachId ? (
+            <LearnSelectionAction
               disabled={toolbar.selection.noteAnchor === null}
               onClick={openNote}
             >
-              {notes.reattachId === null ? (
-                <MessageSquareTextIcon aria-hidden="true" />
-              ) : (
-                <CrosshairIcon aria-hidden="true" />
-              )}
-              {notes.reattachId !== null ? (
-                <T>Attach here</T>
-              ) : notes.canAsk ? (
-                <T>Ask beside the text</T>
-              ) : (
-                <T>Add a note</T>
-              )}
-            </Button>
-          ) : null}
-          {simplifier?.canSimplify && !notes?.reattachId ? (
-            <LearnSimplerButton
+              <CrosshairIcon aria-hidden="true" />
+              <T>Attach here</T>
+            </LearnSelectionAction>
+          ) : (
+            <LearnSelectionActions
+              toolbar={toolbar}
+              notes={notes}
               simplifier={simplifier}
-              target={toolbar.selection.simplify}
-              onDone={() => {
-                view.getSelection()?.removeAllRanges();
-                toolbar.dismiss();
-              }}
+              onOpenNote={openNote}
+              onAskTutor={onAskTutor ? askTutor : undefined}
             />
-          ) : null}
+          )}
         </LearnSelectionToolbar>
       ) : null}
     </section>

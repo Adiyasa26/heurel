@@ -223,6 +223,7 @@ import {
   buildAskTutorQuizMissPrompt,
   buildAskTutorSelectionPrompt,
   buildContinueMarginNotePrompt,
+  learnPassageTitle,
   buildRewriteSelectionPrompt,
   buildDifferentExplanationPrompt,
   buildExplainNodePrompt,
@@ -380,8 +381,8 @@ export function LearnWorkspaceView({
       setCrowded(next);
     });
   };
-  const [detailsKeptBy, setDetailsKeptBy] = useState<string | null>(null);
-  if (detailsKeptBy !== null && shownFile === null) setDetailsKeptBy(null);
+  const [detailsPopupOpen, setDetailsPopupOpen] = useState(false);
+  const detailsToggleRef = useRef<HTMLButtonElement>(null);
   const storedLessonOpen = useLearnStudioStore((state) => state.lessonOpen);
   const lessonOpen = view === undefined ? storedLessonOpen : view === "lesson";
   const [notebookPlace, setNotebookPlace] = useState(LEARN_NOTEBOOK_START);
@@ -1485,18 +1486,24 @@ export function LearnWorkspaceView({
     steps: nodeDoc?.steps,
   });
   const threadsAvailable = tutorEnabled && environmentId !== null && projectId !== null;
-  const detailsGiveWay =
-    crowded && threadsAvailable && tutorOpen && shownFile !== null && detailsKeptBy !== shownFile;
+  // Without room beside the page, the card opens over it and leaves the learner's own choice alone.
+  const detailsAsPopup =
+    !isNarrowViewport &&
+    crowded &&
+    view !== "notebook" &&
+    (lessonOpen || (threadsAvailable && tutorOpen));
+  if (detailsPopupOpen && !detailsAsPopup) setDetailsPopupOpen(false);
   const effectiveDetailsOpen = isNarrowViewport
     ? narrowDetailsOpen
-    : detailsOpen && !detailsGiveWay;
-  const openDetails = () => {
-    if (isNarrowViewport) setNarrowDetailsOpen(true);
-    else {
-      setDetailsKeptBy(shownFile);
-      useLearnStudioStore.getState().setDetailsOpen(true);
-    }
+    : detailsAsPopup
+      ? detailsPopupOpen
+      : detailsOpen;
+  const setEffectiveDetailsOpen = (open: boolean) => {
+    if (isNarrowViewport) setNarrowDetailsOpen(open);
+    else if (detailsAsPopup) setDetailsPopupOpen(open);
+    else useLearnStudioStore.getState().setDetailsOpen(open);
   };
+  const openDetails = () => setEffectiveDetailsOpen(true);
   const sourceReview: CourseSourceReviewBridge | undefined =
     workspaceRoot !== null &&
     tree?.nodes.some((node) => node.readiness !== "planned") &&
@@ -1550,7 +1557,13 @@ export function LearnWorkspaceView({
       openDetails();
     },
     onList: useLearnStudioStore((state) => state.keepListedFiles),
-    openFile: threadsAvailable && !handsOnPreviewOpen ? openFile : undefined,
+    openFile:
+      threadsAvailable && !handsOnPreviewOpen
+        ? (file) => {
+            setDetailsPopupOpen(false);
+            openFile(file);
+          }
+        : undefined,
     sourceReview,
   });
   const files = liveLearnFiles(openFiles, environmentId, materials.courseUid, materials.list);
@@ -1685,6 +1698,7 @@ export function LearnWorkspaceView({
 
   const backToMap = () => {
     setNoteTarget(null);
+    setDetailsPopupOpen(false);
     const fresh =
       lastUnlock !== null &&
       !lastUnlock.shownOnMap &&
@@ -1715,6 +1729,7 @@ export function LearnWorkspaceView({
     }
     selectNode(slug, "lesson");
     if (narrowDetailsOpen) setNarrowDetailsOpen(false);
+    setDetailsPopupOpen(false);
     useLearnStudioStore.getState().setLessonOpen(true);
   };
 
@@ -2073,8 +2088,8 @@ export function LearnWorkspaceView({
   const handleSelectConnected = (selection: LearnConnectedLessonSelection | null) => {
     setConnectedStatusNotice(null);
     setConnectedSelection(selection);
-    if (selection !== null && !isNarrowViewport && !detailsOpen) {
-      useLearnStudioStore.getState().setDetailsOpen(true);
+    if (selection !== null && !isNarrowViewport && !effectiveDetailsOpen) {
+      openDetails();
     }
   };
 
@@ -2246,6 +2261,27 @@ export function LearnWorkspaceView({
   const stableStartQuickHelp = useStableCallback(() => void quickHelp.start());
   const stableStopQuickHelp = useStableCallback(() => quickHelp.stop());
   const canStartQuickHelp = nodeDoc !== null && quickHelp.blocked === null && !quickHelp.active;
+  const handleDetailsPopupKey = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || !detailsPopupOpen) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest(
+        '[role="dialog"],[role="alertdialog"],[role="menu"],[data-testid="learn-threads-sidebar"]',
+      )
+    ) {
+      return;
+    }
+    event.preventDefault();
+    if (
+      workspaceLayoutElement
+        ?.querySelector('[data-testid="learn-course-details"]')
+        ?.contains(document.activeElement)
+    ) {
+      detailsToggleRef.current?.focus();
+    }
+    setDetailsPopupOpen(false);
+  };
   const handleReaderKey = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || !lessonOpen || !tree || workspaceRoot === null) return;
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -2317,6 +2353,8 @@ export function LearnWorkspaceView({
       return;
     }
     if (event.defaultPrevented || isEditableFocused(event.target)) return;
+    handleDetailsPopupKey(event);
+    if (event.defaultPrevented) return;
     handleReaderKey(event);
     handleRouteKey(event);
     if (
@@ -2520,7 +2558,9 @@ export function LearnWorkspaceView({
   }
   const detailsShown =
     effectiveDetailsOpen && tree !== null && workspaceRoot !== null && !notebookShown;
-  const detailsInset = detailsShown && !isNarrowViewport ? DETAILS_INSET : 0;
+  // The map always knows what the card covers, so that it can show a node beside it.
+  const mapInset = detailsShown && !isNarrowViewport ? DETAILS_INSET : 0;
+  const detailsInset = detailsAsPopup ? 0 : mapInset;
   const blockedNode =
     nodeDoc && ungradedCheck(nodeDoc) === "environment_blocked" ? nodeDoc.slug : undefined;
   const editablePath =
@@ -2847,17 +2887,10 @@ export function LearnWorkspaceView({
                   side="bottom"
                 >
                   <Toggle
+                    ref={detailsToggleRef}
                     className="relative shrink-0 [-webkit-app-region:no-drag]"
                     pressed={effectiveDetailsOpen}
-                    onPressedChange={(pressed) => {
-                      if (isNarrowViewport) {
-                        setNarrowDetailsOpen(pressed);
-                      } else if (pressed) {
-                        openDetails();
-                      } else {
-                        useLearnStudioStore.getState().setDetailsOpen(false);
-                      }
-                    }}
+                    onPressedChange={setEffectiveDetailsOpen}
                     aria-label={
                       effectiveDetailsOpen
                         ? gt`Hide course details`
@@ -3022,7 +3055,10 @@ export function LearnWorkspaceView({
               </Dialog>
             ) : null}
             {lessonShown && workspaceRoot ? (
-              <div className="flex min-h-0 flex-1 flex-col">
+              <div
+                className="flex min-h-0 flex-1 flex-col"
+                onPointerDown={() => setDetailsPopupOpen(false)}
+              >
                 <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
                   <LearnLessonReader
                     lessonTools={
@@ -3093,7 +3129,7 @@ export function LearnWorkspaceView({
                         practiceTab !== null &&
                         practiceTab.courseId === nodeDoc.courseId)
                     }
-                    showMasteryRule={!detailsShown}
+                    showMasteryRule={!detailsShown || detailsAsPopup}
                     onSubmitQuizResult={
                       permissions.canRecordExternalCheck && nodeDoc?.status !== "locked"
                         ? (quiz) => void recordQuizResult(quiz)
@@ -3226,7 +3262,7 @@ export function LearnWorkspaceView({
                                 explanation: question.explanation,
                                 misconceptionTag: question.misconceptionTag,
                               }),
-                              titleSeed: `Quiz: ${question.prompt.trim().slice(0, 80)}`,
+                              titleSeed: `Quiz: ${learnPassageTitle(question.prompt)}`,
                             })
                         : undefined
                     }
@@ -3239,7 +3275,7 @@ export function LearnWorkspaceView({
                                 anchor,
                                 instruction,
                               }),
-                              titleSeed: "Rewrite: " + anchor.text.trim().slice(0, 80),
+                              titleSeed: `Rewrite: ${learnPassageTitle(anchor.text)}`,
                             })
                         : undefined
                     }
@@ -3255,7 +3291,7 @@ export function LearnWorkspaceView({
                                 headingPath: anchor.headingPath,
                                 exercisePath: nodeDoc?.exercisePath,
                               }),
-                              titleSeed: `Explain: ${anchor.text.trim().slice(0, 80)}`,
+                              titleSeed: `Explain: ${learnPassageTitle(anchor.text)}`,
                             })
                         : undefined
                     }
@@ -3542,14 +3578,14 @@ export function LearnWorkspaceView({
                   onSelectConnected={handleSelectConnected}
                   onOpenConnected={connected.enabled ? openConnectedLesson : undefined}
                   filter={filter}
-                  insetRight={detailsInset}
+                  insetRight={mapInset}
                   detailsShown={detailsShown}
                   onFilterChange={(next) => useLearnStudioStore.getState().setSelectedFilter(next)}
                   onSelectNode={(slug) => {
                     setConnectedStatusNotice(null);
                     selectNode(slug);
-                    if (mapMode === "graph" && !isNarrowViewport && !detailsOpen) {
-                      useLearnStudioStore.getState().setDetailsOpen(true);
+                    if (mapMode === "graph" && !isNarrowViewport && !effectiveDetailsOpen) {
+                      openDetails();
                     }
                   }}
                   onOpenNode={openLesson}

@@ -16,6 +16,7 @@ import {
   sanitizeComposerContextLabel,
   toKindScopedComposerContextId,
 } from "@heurel/shared/composerContextReferences";
+import { stripLearnGlossaryRefs } from "@heurel/shared/learnGlossaryRefs";
 import { resolveLearnNodeRole } from "@heurel/shared/learnTree";
 
 import {
@@ -50,6 +51,12 @@ const quoteBlock = (text: string) =>
     .map((line) => (line.length > 0 ? `> ${line}` : ">"))
     .join("\n");
 
+/** A lesson passage as the page shows it: an anchor holds the raw `[[term]]` references. */
+const quotePassage = (text: string) => quoteBlock(stripLearnGlossaryRefs(text));
+
+/** The start of a lesson passage, for a conversation title. */
+export const learnPassageTitle = (text: string) => stripLearnGlossaryRefs(text).trim().slice(0, 80);
+
 const lines = (...parts: ReadonlyArray<string | false | null | undefined>) =>
   parts.filter((part): part is string => typeof part === "string").join("\n");
 
@@ -83,7 +90,7 @@ export function buildAskTutorSelectionPrompt(
   return lines(
     "I'm studying a Heurel lesson and highlighted this passage:",
     "",
-    quoteBlock(input.selectedText),
+    quotePassage(input.selectedText),
     "",
     ...nodeContextLines(input),
     input.headingPath ? `Section: ${input.headingPath}` : null,
@@ -103,7 +110,7 @@ export function buildContinueMarginNotePrompt(
   return lines(
     "I asked about this passage of a Heurel lesson:",
     "",
-    quoteBlock(anchor.text),
+    quotePassage(anchor.text),
     "",
     ...nodeContextLines(input),
     anchor.headingPath ? `Section: ${anchor.headingPath}` : null,
@@ -182,13 +189,13 @@ export function buildAskTutorQuizMissPrompt(
     ...nodeContextLines(input),
     "",
     "Question:",
-    quoteBlock(input.question),
+    quotePassage(input.question),
     "",
     "My answer:",
-    quoteBlock(input.answer.trim().length > 0 ? input.answer : "(no answer)"),
+    quotePassage(input.answer.trim().length > 0 ? input.answer : "(no answer)"),
     "",
     "The quiz says:",
-    quoteBlock(input.explanation),
+    quotePassage(input.explanation),
     input.misconceptionTag ? `Misconception: \`${input.misconceptionTag}\`` : null,
     "",
     "Read the node with `learn_read_node` first. Name the mental model that led me to my answer, show where it breaks with one small example, then ask me one question to check the corrected idea.",

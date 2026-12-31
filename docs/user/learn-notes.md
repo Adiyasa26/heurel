@@ -4,7 +4,7 @@ You can ask a short question or keep a note right next to the words it is about,
 
 ## Ask or write
 
-Select text in a lesson and choose **Ask beside the text**. Type a question and press **Enter**, or choose **Save note** to keep your own words instead. The card stands in the margin beside the text, and the text stays underlined. In a narrow window and in step-by-step lessons, the cards open from the button below the lesson.
+Select text in a lesson and choose **Ask or note**. Type a question and press **Enter**, or choose **Save note** to keep your own words instead. The card stands in the margin beside the text, and the text stays underlined. In a narrow window and in step-by-step lessons, the cards open from the button below the lesson.
 
 The answer comes from the AI your tutor uses, and it uses your AI plan. It is a quick explanation: it does not change the lesson or your results. For a longer talk, choose **Continue in tutor chat** on the card.
 
