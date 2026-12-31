@@ -3804,7 +3804,9 @@ const layerWsRpc = (
                       writeLessonIds: learnMapIds.write(input.workspaceRoot),
                     }),
                   ),
-                  Effect.tap(() => learnKnowledge.courseOpened(input)),
+                  Effect.tap(({ courseUid }) =>
+                    courseUid === undefined ? Effect.void : learnKnowledge.courseOpened(courseUid),
+                  ),
                 )
               : learn.getTree(input)
             ).pipe(Effect.mapError(toLearnRpcError)),

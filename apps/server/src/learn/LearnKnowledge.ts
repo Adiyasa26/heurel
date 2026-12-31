@@ -1,6 +1,5 @@
 import type {
   LearnGetKnowledgeInput,
-  LearnGetTreeInput,
   LearnKnowledge as LearnKnowledgeAnswer,
   LearnKnowledgeCourse,
 } from "@heurel/contracts/learn";
@@ -29,7 +28,7 @@ export class LearnKnowledge extends Context.Service<
       input: LearnGetKnowledgeInput,
     ) => Effect.Effect<LearnKnowledgeAnswer, LearnError>;
     /** Brings one course up to date in the background, so opening it never waits. */
-    readonly courseOpened: (input: Pick<LearnGetTreeInput, "workspaceRoot">) => Effect.Effect<void>;
+    readonly courseOpened: (courseUid: string) => Effect.Effect<void>;
   }
 >()("heurel/learn/LearnKnowledge") {}
 
@@ -52,6 +51,9 @@ const unavailableEntry = (entry: Entry, source: Unavailable): Entry =>
                 state: "unknown",
               })),
       };
+
+const hasResults = (entry: Entry | undefined) =>
+  entry !== undefined && entry.lessons.some((lesson) => lesson.state !== "none");
 
 const isAt = (workspaceRoot: string) => {
   const key = LearnRegistryRepository.learnRegistryPathKey(workspaceRoot);
@@ -111,20 +113,19 @@ const make = Effect.gen(function* () {
     );
     if (typeof read === "string") return yield* markUnavailable(look, course, read);
     const { courseUid: foundUid, ...picture } = read;
-    // As in the library, a folder without a uid belongs to the only entry that has it.
-    const isSameCourse =
-      foundUid === undefined
-        ? (yield* registry.list).filter(isAt(workspaceRoot)).length === 1
-        : foundUid === courseUid;
-    if (!isSameCourse) return yield* markUnavailable(look, course, "missing");
+    const isOnlyOneThere = (yield* registry.list).filter(isAt(workspaceRoot)).length === 1;
     const readAt = DateTime.formatIso(yield* DateTime.now);
-    return yield* store.saveCourse(look, course, () => ({
-      version: 1,
-      courseUid,
-      source: "available",
-      readAt,
-      ...picture,
-    }));
+    return yield* store.saveCourse(look, course, (current) => {
+      // Without a uid the only entry there owns the folder, unless that would put a course with
+      // another id in place of something the learner showed.
+      const isSameCourse =
+        foundUid === undefined
+          ? isOnlyOneThere && (current?.courseId === picture.courseId || !hasResults(current))
+          : foundUid === courseUid;
+      return isSameCourse
+        ? { version: 1, courseUid, source: "available", readAt, ...picture }
+        : current && unavailableEntry(current, "missing");
+    });
   });
 
   const refreshAll = Effect.fn("LearnKnowledge.refreshAll")(function* () {
@@ -138,7 +139,7 @@ const make = Effect.gen(function* () {
     yield* Effect.forEach(
       [...entries.keys()].filter((courseUid) => !shown.has(courseUid)),
       (courseUid) =>
-        store.removeCourse(courseUid).pipe(
+        store.removeCourse(courseUid, libraryLook).pipe(
           Effect.catch((cause) =>
             Effect.logWarning("Could not remove the saved picture of a Learn course.", {
               courseUid,
@@ -199,9 +200,9 @@ const make = Effect.gen(function* () {
   ).pipe(Effect.flatMap(Fiber.join));
 
   const refreshInBackground = Effect.fn("LearnKnowledge.refreshInBackground")(
-    function* (find: (entry: RegistryEntry) => boolean) {
+    function* (courseUid: string) {
       const entries = yield* registry.list;
-      const course = entries.find(find);
+      const course = entries.find((entry) => entry.courseUid === courseUid);
       if (course === undefined) return;
       // Only a refresh of all courses knows whether this is a copy, which the library leaves out.
       const mayBeCopy = entries.some(
@@ -216,12 +217,7 @@ const make = Effect.gen(function* () {
     Effect.asVoid,
   );
 
-  yield* learn.onResultSaved(({ courseUid }) =>
-    refreshInBackground((entry) => entry.courseUid === courseUid),
-  );
-
-  const courseOpened: LearnKnowledge["Service"]["courseOpened"] = ({ workspaceRoot }) =>
-    refreshInBackground(isAt(workspaceRoot));
+  yield* learn.onResultSaved(({ courseUid }) => refreshInBackground(courseUid));
 
   const get: LearnKnowledge["Service"]["get"] = Effect.fn("LearnKnowledge.get")(function* ({
     live,
@@ -234,7 +230,7 @@ const make = Effect.gen(function* () {
     };
   });
 
-  return LearnKnowledge.of({ get, courseOpened });
+  return LearnKnowledge.of({ get, courseOpened: refreshInBackground });
 });
 
 export const layer = Layer.effect(LearnKnowledge, make).pipe(

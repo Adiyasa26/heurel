@@ -56,7 +56,11 @@ export class LearnKnowledgeStore extends Context.Service<
       course: LearnKnowledgeCourseAt,
       next: (current: LearnKnowledgeEntry | undefined) => LearnKnowledgeEntry | undefined,
     ) => Effect.Effect<LearnKnowledgeEntry | undefined>;
-    readonly removeCourse: (courseUid: string) => Effect.Effect<void, LearnStorageError>;
+    /** With `look`, only when no later look at the course was saved. */
+    readonly removeCourse: (
+      courseUid: string,
+      look?: number,
+    ) => Effect.Effect<void, LearnStorageError>;
   }
 >()("heurel/learn/LearnKnowledgeStore") {}
 
@@ -132,7 +136,11 @@ const make = Effect.gen(function* () {
   const removeCourse: LearnKnowledgeStore["Service"]["removeCourse"] = Effect.fn(
     "LearnKnowledgeStore.removeCourse",
   )(
-    function* (courseUid) {
+    function* (courseUid, look) {
+      if (look !== undefined) {
+        if ((savedLooks.get(courseUid) ?? 0) > look) return;
+        savedLooks.set(courseUid, look);
+      }
       const file = fileOf(courseUid);
       yield* fileSystem
         .remove(file, { force: true })
