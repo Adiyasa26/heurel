@@ -3623,12 +3623,6 @@ code {
     z-index: 2;
   }
 
-  .learn-book-spine[data-orientation="upright"] {
-    width: var(--book-width);
-    height: var(--book-height);
-    writing-mode: vertical-rl;
-  }
-
   .learn-book-spine[data-orientation="horizontal"] {
     --sheen: 180deg;
     border-radius: 2px 4px 4px 2px;
@@ -3732,16 +3726,6 @@ code {
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.22);
   }
 
-  .learn-book-spine[data-binding="hubbed"][data-orientation="upright"]::before,
-  .learn-book-spine[data-binding="hubbed"][data-orientation="upright"]::after {
-    position: static;
-    flex: none;
-    block-size: var(--book-width);
-    order: -1;
-  }
-  .learn-book-spine[data-binding="hubbed"][data-orientation="upright"] .learn-book-title {
-    order: -1;
-  }
   .learn-book-spine[data-orientation="horizontal"]::after {
     inset-inline-end: 2px;
     inline-size: 3px;
@@ -4368,9 +4352,6 @@ code {
         0 1px 3px #0a040099;
     }
   }
-  .learn-book-spine[aria-hidden] {
-    cursor: inherit;
-  }
   /* The sidebar is a chest of drawers from straight above: its header is the chest's top, and only
      the top edge of each drawer front shows, never its face. Seen that way every drawer is as wide
      as the chest, and books and folders are filed spine up. */
@@ -4655,7 +4636,9 @@ code {
    hundred books cost more to paint than one small tile. */
 @layer components {
   .learn-case,
-  .learn-case-mini {
+  .learn-case-mini,
+  .learn-binding {
+    --cloth-tile: url("./assets/learn/cloth.webp");
     --surface-grain: url("./assets/learn/grain.webp");
     --surface-grain-size: 240px 240px;
     --case-silk: linear-gradient(90deg, #99521c, #ffda86 22%, #edb54e 64%, #b86b23);
@@ -4666,7 +4649,6 @@ code {
     }
   }
   .learn-case {
-    --cloth-tile: url("./assets/learn/cloth.webp");
     --wood-tile: url("./assets/learn/wood-light.webp");
     --wood: #c99c6c;
     --wood-light: #dcb688;
@@ -4892,6 +4874,9 @@ code {
       1px 1px 4px #18090080;
     cursor: pointer;
     scroll-margin-block: 40px 14px;
+    &[aria-hidden] {
+      cursor: inherit;
+    }
     &:disabled {
       cursor: default;
       filter: saturate(0.5) brightness(0.8);
@@ -5208,6 +5193,12 @@ code {
       .learn-volume-options {
         z-index: 2;
         padding-bottom: 11px;
+        /* The dots stay small; a press near them counts, also on a laptop's touch screen. */
+        > button::after {
+          content: "";
+          position: absolute;
+          inset: -18px -12px -6px;
+        }
       }
       &:hover > .learn-case-book:enabled {
         translate: 0 var(--lift, -10px);
@@ -6213,12 +6204,9 @@ code {
     display: flex;
     align-items: end;
     gap: 3px;
-    .learn-book-spine[data-orientation="upright"] {
-      height: calc(var(--book-height) * 0.8);
-      cursor: default;
-    }
-    .learn-book-title {
-      font-size: 0.875rem;
+    .learn-case-book {
+      --scale: 0.75;
+      --title-scale: 0.88;
     }
   }
   .learn-binding-rest,
@@ -6291,8 +6279,9 @@ code {
   }
   .learn-binding-book {
     flex: none;
-    .learn-book-spine[data-orientation="upright"] {
-      height: 17rem;
+    .learn-case-book {
+      --scale: 1.08;
+      --title-scale: 1.08;
     }
     [data-status="failed"] & {
       opacity: 0.45;

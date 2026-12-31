@@ -28,7 +28,6 @@ function learnBookLook(seed: string) {
     ...(BOOK_CLOTHS[hash % BOOK_CLOTHS.length] ?? BOOK_CLOTHS[0]),
     binding: (["hubbed", "cartouche", "tooled", "archival"] as const)[(hash >>> 10) % 4],
     width: 52 + ((hash >>> 4) % 19),
-    height: 204 + ((hash >>> 13) % 33),
     length: 90 + ((hash >>> 20) % 10),
   };
 }
@@ -63,7 +62,6 @@ function bookStyle(look: BookLook) {
     "--book-cloth": look.cloth,
     "--book-ink": look.ink,
     "--book-width": `${look.width}px`,
-    "--book-height": `${look.height}px`,
     "--book-length": `${look.length}%`,
   } as CSSProperties;
 }
@@ -287,7 +285,7 @@ function CaseBookFace({
   LearnBookProps,
   "title" | "mastered" | "total" | "showProgress" | "copy" | "statusTag" | "cover"
 > & {
-  readonly newLabel: string | undefined;
+  readonly newLabel?: string | undefined;
 }) {
   const gt = useGT();
   const tag = !showProgress ? null : statusTag ? (
@@ -455,28 +453,16 @@ function SpineFace({
   );
 }
 
-/** Without `total` it is a book that already stands on the shelf, and says nothing of progress. */
-export function LearnBookStanding({
-  seed,
-  title,
-  total,
-}: Pick<Volume, "seed" | "title"> & { readonly total?: number }) {
-  const look = learnBookLook(seed);
+/** A book in a picture, as it stands in the bookcase. It says nothing of progress. */
+export function LearnBookStanding({ seed, title }: Pick<Volume, "seed" | "title">) {
   return (
     <span
       aria-hidden="true"
-      className="learn-book-spine"
-      data-orientation="upright"
-      data-binding={look.binding}
-      style={bookStyle(look)}
+      className="learn-case-book"
+      data-binding={learnBookLook(seed).binding}
+      style={caseBookStyle(seed, false)}
     >
-      <SpineFace
-        seed={seed}
-        title={title}
-        total={total ?? 0}
-        mastered={0}
-        showProgress={total !== undefined}
-      />
+      <CaseBookFace title={title} mastered={0} total={0} showProgress={false} />
     </span>
   );
 }
