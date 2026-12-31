@@ -92,6 +92,7 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.learnGetTree,
       WS_METHODS.learnConnectedCourses,
       WS_METHODS.learnGetKnowledge,
+      WS_METHODS.learnGetKnownIdeas,
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemReadScope);
     }
@@ -103,6 +104,9 @@ describe("RPC authorization scopes", () => {
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
     }
+    expect(requiredScopeForRpcMethod(WS_METHODS.learnSubmitKnownIdeas)).toBe(
+      AuthFilesystemWriteScope,
+    );
   });
 
   it("runs Learn preflight and compile as a terminal does, and writes wagers and disputes", () => {

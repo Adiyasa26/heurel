@@ -1,11 +1,16 @@
 import type {
   LearnGetKnowledgeInput,
+  LearnGetKnownIdeasInput,
+  LearnGetKnownIdeasResult,
+  LearnIdeaLesson,
   LearnIdeaChange,
   LearnJoinIdeasInput,
   LearnKeepIdeasApartInput,
   LearnKnowledge as LearnKnowledgeAnswer,
   LearnKnowledgeCourse,
   LearnSeparateIdeaInput,
+  LearnSubmitKnownIdeasInput,
+  LearnSubmitKnownIdeasResult,
 } from "@heurel/contracts/learn";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -16,6 +21,8 @@ import * as Layer from "effect/Layer";
 
 import type { LearnError } from "./LearnErrors.ts";
 import {
+  areJoined,
+  findKnownIdea,
   joinIdeas,
   keepIdeasApart,
   learnIdeaCourses,
@@ -48,6 +55,13 @@ export class LearnKnowledge extends Context.Service<
     readonly keepApart: (
       input: LearnKeepIdeasApartInput,
     ) => Effect.Effect<LearnIdeaChange, LearnError>;
+    /** What the learner may skip of an article, because they showed the same idea elsewhere. */
+    readonly getKnownIdeas: (
+      input: LearnGetKnownIdeasInput,
+    ) => Effect.Effect<LearnGetKnownIdeasResult, LearnError>;
+    readonly submitKnownIdeas: (
+      input: LearnSubmitKnownIdeasInput,
+    ) => Effect.Effect<LearnSubmitKnownIdeasResult, LearnError>;
     readonly separateIdea: (
       input: LearnSeparateIdeaInput,
     ) => Effect.Effect<LearnIdeaChange, LearnError>;
@@ -86,6 +100,12 @@ const isAt = (workspaceRoot: string) => {
   return (entry: RegistryEntry) =>
     LearnRegistryRepository.learnRegistryPathKey(entry.workspaceRoot) === key;
 };
+
+const toRef = ({ courseUid, lessonId, nodeSlug }: LearnGetKnownIdeasInput) => ({
+  courseUid,
+  lessonId,
+  slug: nodeSlug,
+});
 
 /** The oldest first, so a course keeps its place whatever happens to the others. */
 const inOrder = (courses: ReadonlyArray<LearnKnowledgeCourse>) =>
@@ -174,6 +194,9 @@ const make = Effect.gen(function* () {
     return entry;
   });
 
+  /** Since the server started. Until then a saved picture can be of any age. */
+  let wasRefreshed = false;
+
   const refreshAll = Effect.fn("LearnKnowledge.refreshAll")(function* () {
     const libraryLook = yield* store.beginLook;
     const rows = (yield* library.listLibrary({})).courses.filter(
@@ -209,6 +232,7 @@ const make = Effect.gen(function* () {
       }),
       { concurrency: COURSES_AT_ONCE },
     );
+    wasRefreshed = true;
     const left = new Set((yield* registry.list).map((entry) => entry.courseUid));
     return courses.flat().filter((course) => left.has(course.courseUid));
   });
@@ -245,23 +269,21 @@ const make = Effect.gen(function* () {
       : Effect.succeed(running),
   ).pipe(Effect.flatMap(Fiber.join));
 
-  const refreshInBackground = Effect.fn("LearnKnowledge.refreshInBackground")(
-    function* (courseUid: string) {
-      const entries = yield* registry.list;
-      const course = entries.find((entry) => entry.courseUid === courseUid);
-      if (course === undefined) return;
-      // Only a refresh of all courses knows whether this is a copy, which the library leaves out.
-      const mayBeCopy = entries.some(
-        (entry) =>
-          entry.courseId === course.courseId &&
-          LearnRegistryRepository.compareLearnCourseOriginal(entry, course) < 0,
-      );
-      if (mayBeCopy && (yield* store.getCourse(course.courseUid)) === undefined) return;
-      yield* readCourse(course);
-    },
-    Effect.forkIn(serviceScope),
-    Effect.asVoid,
-  );
+  const refreshCourse = Effect.fn("LearnKnowledge.refreshCourse")(function* (courseUid: string) {
+    const entries = yield* registry.list;
+    const course = entries.find((entry) => entry.courseUid === courseUid);
+    if (course === undefined) return;
+    // Only a refresh of all courses knows whether this is a copy, which the library leaves out.
+    const mayBeCopy = entries.some(
+      (entry) =>
+        entry.courseId === course.courseId &&
+        LearnRegistryRepository.compareLearnCourseOriginal(entry, course) < 0,
+    );
+    if (mayBeCopy && (yield* store.getCourse(course.courseUid)) === undefined) return;
+    yield* readCourse(course);
+  });
+  const refreshInBackground = (courseUid: string) =>
+    refreshCourse(courseUid).pipe(Effect.forkIn(serviceScope), Effect.asVoid);
 
   yield* learn.onResultSaved(({ courseUid }) => refreshInBackground(courseUid));
 
@@ -325,8 +347,80 @@ const make = Effect.gen(function* () {
     return yield* changeIdeas((links, courses) => separateIdea(links, courses, input));
   });
 
+  /** Undefined for a copy that shares its uid with the course that the registry knows. */
+  const findCourseAt = (courseUid: string, workspaceRoot: string) =>
+    Effect.map(registry.list, (entries) =>
+      entries.find((entry) => entry.courseUid === courseUid && isAt(workspaceRoot)(entry)),
+    );
+
+  const getKnownIdeas: LearnKnowledge["Service"]["getKnownIdeas"] = Effect.fn(
+    "LearnKnowledge.getKnownIdeas",
+  )(function* (input) {
+    if (!wasRefreshed) yield* refreshedCourses;
+    if ((yield* findCourseAt(input.courseUid, input.workspaceRoot)) === undefined) return {};
+    // It may have just been opened, or got a new chapter.
+    yield* refreshCourse(input.courseUid);
+    const courses = new Map<string, LearnKnowledgeCourse>(
+      inOrder(yield* savedCourses()).map((one) => [one.courseUid, one]),
+    );
+    const { links } = yield* store.links;
+    const article = toRef(input);
+    const known = findKnownIdea(
+      links,
+      yield* ideaCourses([...courses.values()]),
+      article,
+      (courseUid) => courses.get(courseUid)?.source === "available",
+    );
+    const from = known && courses.get(known.source.courseUid);
+    if (known === undefined || from === undefined) return {};
+    const check = yield* learn.getKnownIdeaCheck({
+      article: input,
+      source: { ...known.source, workspaceRoot: from.workspaceRoot },
+    });
+    if (check === undefined) return {};
+    if (known.isJoined) return { offer: check };
+    const named = (lesson: LearnIdeaLesson) => ({
+      ...lesson,
+      courseTitle: courses.get(lesson.courseUid)?.title ?? "",
+    });
+    return {
+      offer: { _tag: "Ask", lesson: named(known.lesson), others: known.others.map(named) },
+    };
+  });
+
+  const submitKnownIdeas: LearnKnowledge["Service"]["submitKnownIdeas"] = Effect.fn(
+    "LearnKnowledge.submitKnownIdeas",
+  )(function* (input) {
+    // The links stay locked until the result is saved, so nobody separates the two in between. The
+    // order is always links, then results.
+    const { announce, result } = yield* store.changeLinks((links) =>
+      Effect.gen(function* () {
+        const changed = { result: { _tag: "Changed" as const }, announce: Effect.void };
+        const courses = yield* savedCourses();
+        const from = courses.find((course) => course.courseUid === input.source.courseUid);
+        const isHere = yield* findCourseAt(input.courseUid, input.workspaceRoot);
+        if (
+          from === undefined ||
+          isHere === undefined ||
+          !areJoined(links, yield* ideaCourses(courses), toRef(input), input.source)
+        ) {
+          return { ...changed, next: undefined };
+        }
+        const submitted = yield* learn.submitKnownIdeaCheck({
+          article: input,
+          source: { ...input.source, workspaceRoot: from.workspaceRoot },
+        });
+        return { ...submitted, next: undefined };
+      }),
+    );
+    yield* announce;
+    return result;
+  });
+
   return LearnKnowledge.of({
     get,
+    getKnownIdeas,
+    submitKnownIdeas,
     courseOpened: refreshInBackground,
     joinIdeas: join,
     keepApart,
