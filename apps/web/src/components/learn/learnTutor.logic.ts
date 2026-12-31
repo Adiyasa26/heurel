@@ -16,6 +16,7 @@ import {
   sanitizeComposerContextLabel,
   toKindScopedComposerContextId,
 } from "@heurel/shared/composerContextReferences";
+import { stripLearnGlossaryRefs } from "@heurel/shared/learnGlossaryRefs";
 import { resolveLearnNodeRole } from "@heurel/shared/learnTree";
 
 import {
@@ -50,6 +51,12 @@ const quoteBlock = (text: string) =>
     .map((line) => (line.length > 0 ? `> ${line}` : ">"))
     .join("\n");
 
+/** A lesson passage as the page shows it: an anchor holds the raw `[[term]]` references. */
+const quotePassage = (text: string) => quoteBlock(stripLearnGlossaryRefs(text));
+
+/** The start of a lesson passage, for a conversation title. */
+export const learnPassageTitle = (text: string) => stripLearnGlossaryRefs(text).trim().slice(0, 80);
+
 const lines = (...parts: ReadonlyArray<string | false | null | undefined>) =>
   parts.filter((part): part is string => typeof part === "string").join("\n");
 
@@ -83,7 +90,7 @@ export function buildAskTutorSelectionPrompt(
   return lines(
     "I'm studying a Heurel lesson and highlighted this passage:",
     "",
-    quoteBlock(input.selectedText),
+    quotePassage(input.selectedText),
     "",
     ...nodeContextLines(input),
     input.headingPath ? `Section: ${input.headingPath}` : null,
@@ -103,7 +110,7 @@ export function buildContinueMarginNotePrompt(
   return lines(
     "I asked about this passage of a Heurel lesson:",
     "",
-    quoteBlock(anchor.text),
+    quotePassage(anchor.text),
     "",
     ...nodeContextLines(input),
     anchor.headingPath ? `Section: ${anchor.headingPath}` : null,

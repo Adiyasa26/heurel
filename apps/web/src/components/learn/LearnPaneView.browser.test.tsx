@@ -948,6 +948,11 @@ describe("LearnPaneView exercise studio", () => {
   });
 });
 
+async function chooseEdit(name: string) {
+  await userEvent.click(page.getByRole("button", { name: "Edit", exact: true }));
+  await userEvent.click(page.getByRole("menuitem", { name }));
+}
+
 describe("LearnPaneView AI tutor", () => {
   const TUTOR_PROJECT = ProjectId.make("learn-project");
   const useViewport = async (width: number, height: number) => {
@@ -1030,7 +1035,7 @@ describe("LearnPaneView AI tutor", () => {
     await using screen = await render(tutorView(client));
     const passage = screen.getByText("TypeScript narrows via control flow analysis.");
     await userEvent.tripleClick(passage);
-    await userEvent.click(page.getByRole("button", { name: "Rewrite with AI" }));
+    await chooseEdit("Rewrite with AI");
     await userEvent.fill(page.getByLabelText("Rewrite instructions"), "Give a concrete example");
     await userEvent.click(page.getByRole("button", { name: "Rewrite with AI" }));
     await vi.waitFor(() => expect(tutor.sendToTutor).toHaveBeenCalledOnce());
@@ -1039,7 +1044,7 @@ describe("LearnPaneView AI tutor", () => {
     expect(prompt).toContain("Give a concrete example");
     expect(client.proposePatch).not.toHaveBeenCalled();
     await userEvent.tripleClick(passage);
-    await userEvent.click(page.getByRole("button", { name: "Edit text directly" }));
+    await chooseEdit("Edit text directly");
     const editor = page.getByLabelText("Proposal content");
     await expect.element(editor).toHaveValue("TypeScript narrows via control flow analysis.");
     await userEvent.fill(editor, "TypeScript tracks branches.");
@@ -1099,10 +1104,12 @@ describe("LearnPaneView AI tutor", () => {
       range.selectNodeContents(passage.element());
       window.getSelection()?.removeAllRanges();
       window.getSelection()?.addRange(range);
-      await expect.element(page.getByRole("button", { name: "Explain this" })).toBeVisible();
+      await expect
+        .element(page.getByRole("button", { name: "Explain", exact: true }))
+        .toBeVisible();
     };
     await selectPassage();
-    await userEvent.click(page.getByRole("button", { name: "Explain this" }));
+    await userEvent.click(page.getByRole("button", { name: "Explain", exact: true }));
     expect(ask).toHaveBeenCalledWith(
       expect.objectContaining({
         text: `Read ${link} for context.`,
@@ -1111,7 +1118,7 @@ describe("LearnPaneView AI tutor", () => {
     );
     expect(JSON.stringify(ask.mock.calls)).not.toContain(name);
     await selectPassage();
-    await userEvent.click(page.getByRole("button", { name: "Edit text directly" }));
+    await chooseEdit("Edit text directly");
     await expect
       .element(page.getByLabelText("Proposal content"))
       .toHaveValue(`Read ${link} for context.`);
@@ -1121,7 +1128,7 @@ describe("LearnPaneView AI tutor", () => {
     expect(JSON.stringify(propose.mock.calls)).not.toContain(name);
   });
 
-  it("offers Explain this beside direct edits on a selection and sends the quoted passage", async () => {
+  it("offers Explain beside the Edit menu on a selection and sends the quoted passage", async () => {
     await using _viewport = await useViewport(1280, 800);
     resetTutor();
     await using screen = await render(
@@ -1133,9 +1140,19 @@ describe("LearnPaneView AI tutor", () => {
     await expect.element(passage).toBeVisible();
 
     await userEvent.tripleClick(passage);
-    const ask = page.getByRole("button", { name: "Explain this" });
+    const ask = page.getByRole("button", { name: "Explain", exact: true });
     await expect.element(ask).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Edit text directly" })).toBeVisible();
+
+    // The menu keeps the passage selected, and Escape goes back to the toolbar first.
+    const edit = page.getByRole("button", { name: "Edit", exact: true });
+    await userEvent.click(edit);
+    await expect.element(page.getByRole("menuitem", { name: "Edit text directly" })).toBeVisible();
+    expect(window.getSelection()?.toString()).toContain("TypeScript narrows");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+    await expect.element(ask).toBeVisible();
+    await userEvent.keyboard("{ArrowLeft}");
+    await expect.element(ask).toHaveFocus();
 
     await userEvent.click(ask);
     await vi.waitFor(() => expect(tutor.sendToTutor).toHaveBeenCalledOnce());
@@ -1177,10 +1194,10 @@ describe("LearnPaneView AI tutor", () => {
     window.getSelection()?.removeAllRanges();
     window.getSelection()?.addRange(range);
     expect(window.getSelection()?.isCollapsed).toBe(false);
-    expect(page.getByRole("button", { name: "Explain this" }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Explain", exact: true }).elements()).toHaveLength(0);
 
     await userEvent.tripleClick(screen.getByText("TypeScript narrows via control flow analysis."));
-    await expect.element(page.getByRole("button", { name: "Explain this" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Explain", exact: true })).toBeVisible();
   });
 
   it("sends a failed check to the tutor from the challenge bar", async () => {

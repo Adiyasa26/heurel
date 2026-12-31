@@ -75,7 +75,7 @@ describe("buildAskTutorSelectionPrompt", () => {
   it("quotes the selection and names the node, section, and exercise", () => {
     const prompt = buildAskTutorSelectionPrompt({
       ...NODE,
-      selectedText: 'typeof [] is "object"\nso arrays need Array.isArray',
+      selectedText: 'typeof [] is "object"\nso [[Array|arrays]] need Array.isArray',
       headingPath: "Type narrowing > Traps",
       exercisePath: "exercises/type-narrowing.ts",
     });

@@ -6,6 +6,7 @@ import {
   toLearnSourceRange,
 } from "@heurel/client-runtime/learn-simplified";
 import type { LearnSimplifiedQuote } from "@heurel/contracts/learn";
+import { Toolbar } from "@base-ui/react/toolbar";
 import { useGT } from "gt-react";
 import {
   useEffect,
@@ -13,12 +14,14 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 
-import { usePortalContainer } from "~/components/ui/portal-container";
+import { Button } from "~/components/ui/button";
+import { PortalContainerContext, usePortalContainer } from "~/components/ui/portal-container";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import {
   isSelectionRectVisible,
@@ -207,13 +210,14 @@ export function LearnSelectionToolbar({
   const gt = useGT();
   const view = useOwnerWindow();
   const portalContainer = usePortalContainer();
+  const [menus, setMenus] = useState<HTMLDivElement | null>(null);
   return createPortal(
-    <div
+    <Toolbar.Root
       ref={toolbar.toolbarRef}
-      role="toolbar"
       aria-label={gt`Selection actions`}
-      className="fixed z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
-      onPointerDown={(event) => event.preventDefault()}
+      className="fixed z-50 flex flex-wrap items-center gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+      // Keeps the text selected. On pointerdown it would also stop the mousedown that opens a menu.
+      onMouseDown={(event) => event.preventDefault()}
       onKeyDown={(event) => {
         event.stopPropagation();
         if (event.key === "Escape" && !event.nativeEvent.isComposing) {
@@ -222,8 +226,20 @@ export function LearnSelectionToolbar({
         }
       }}
     >
-      {children}
-    </div>,
+      <PortalContainerContext value={menus ?? undefined}>{children}</PortalContainerContext>
+      {/* A press or focus outside the toolbar dismisses it, so its menus open inside it. */}
+      <div ref={setMenus} className="contents" />
+    </Toolbar.Root>,
     portalContainer ?? view.document.body,
+  );
+}
+
+export function LearnSelectionAction({ disabled, ...props }: ComponentProps<typeof Button>) {
+  return (
+    <Toolbar.Button
+      disabled={disabled}
+      focusableWhenDisabled={false}
+      render={<Button type="button" size="sm-touch" variant="ghost" {...props} />}
+    />
   );
 }

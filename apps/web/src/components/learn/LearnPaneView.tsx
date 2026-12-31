@@ -153,6 +153,7 @@ import { LearnStagedBuildBar } from "./LearnStagedBuildBar";
 import {
   buildAskTutorSelectionPrompt,
   buildContinueMarginNotePrompt,
+  learnPassageTitle,
   buildRewriteSelectionPrompt,
   buildExplainCheckFailurePrompt,
   buildDifferentExplanationPrompt,
@@ -1163,7 +1164,7 @@ export function LearnPaneView({
         headingPath: anchor.headingPath,
         exercisePath: nodeDoc?.exercisePath,
       }),
-      titleSeed: `Explain: ${anchor.text.trim().slice(0, 80)}`,
+      titleSeed: `Explain: ${learnPassageTitle(anchor.text)}`,
     });
   };
 
@@ -1797,6 +1798,9 @@ export function LearnPaneView({
                                           environmentId={environmentId}
                                           notes={notes}
                                           simplifier={simplifier}
+                                          onAskTutor={
+                                            tutorEnabled ? askTutorAboutSelection : undefined
+                                          }
                                         />
                                       ) : (
                                         <LearnMaterialCanvas
@@ -1823,8 +1827,7 @@ export function LearnPaneView({
                                                       anchor,
                                                       instruction,
                                                     }),
-                                                    titleSeed:
-                                                      "Rewrite: " + anchor.text.trim().slice(0, 80),
+                                                    titleSeed: `Rewrite: ${learnPassageTitle(anchor.text)}`,
                                                   })
                                               : undefined
                                           }
