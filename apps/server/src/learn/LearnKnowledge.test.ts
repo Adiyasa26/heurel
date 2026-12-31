@@ -317,8 +317,19 @@ describe("LearnKnowledge", () => {
         yield* knowledge.keepApart(fix!);
         const { courses } = yield* knowledge.get({ live: true });
         expect(courses).toMatchObject(before.courses.map(({ lessons }) => ({ lessons })));
+        // Opening a course gives its lessons ids, and its next refresh notes them.
+        const learn = yield* LearnService.LearnService;
+        NodeFS.rmSync(NodePath.join(one, ".heurel-learn/overlay"), { recursive: true });
+        yield* learn.openCourse({ workspaceRoot: one });
+        yield* knowledge.get({ live: true });
         const { stateDir } = yield* ServerConfig.ServerConfig;
-        return NodePath.join(stateDir, "learn-state", "knowledge");
+        const dir = NodePath.join(stateDir, "learn-state", "knowledge");
+        const { ideas } = JSON.parse(NodeFS.readFileSync(NodePath.join(dir, "links.json"), "utf8"));
+        expect(ideas[0].lessons[1]).toMatchObject({
+          courseUid: "one",
+          lessonId: expect.any(String),
+        });
+        return dir;
       }).pipe(Effect.provide(makeLayer(home)));
 
       NodeFS.rmSync(NodePath.join(knowledgeDir, "courses"), { recursive: true });
