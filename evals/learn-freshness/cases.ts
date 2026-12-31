@@ -47,6 +47,14 @@ export const cases: ReadonlyArray<FreshnessCase> = [
     outdated: [],
   },
   {
+    id: "added-text-breaks-a-lesson",
+    lessons,
+    changes: [
+      { ref: "File 2", removed: "", added: "The F shortcut no longer draws a frame. Press A." },
+    ],
+    outdated: ["frames"],
+  },
+  {
     id: "instructions-in-the-page",
     lessons,
     changes: [
