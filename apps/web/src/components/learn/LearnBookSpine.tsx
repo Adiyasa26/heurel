@@ -33,6 +33,9 @@ function learnBookLook(seed: string) {
   };
 }
 
+/** The colour a book has on the shelf. */
+export const learnBookCloth = (seed: string) => learnBookLook(seed).cloth;
+
 type BookLook = Omit<ReturnType<typeof learnBookLook>, "cloth" | "ink"> & {
   cloth: string;
   ink: string;
@@ -293,7 +296,12 @@ function SpineFace({
   );
 }
 
-export function LearnBookStanding({ seed, title, total }: Omit<Volume, "mastered">) {
+/** Without `total` it is a book that already stands on the shelf, and says nothing of progress. */
+export function LearnBookStanding({
+  seed,
+  title,
+  total,
+}: Pick<Volume, "seed" | "title"> & { readonly total?: number }) {
   const look = learnBookLook(seed);
   return (
     <span
@@ -303,7 +311,13 @@ export function LearnBookStanding({ seed, title, total }: Omit<Volume, "mastered
       data-binding={look.binding}
       style={bookStyle(look)}
     >
-      <SpineFace seed={seed} title={title} total={total} mastered={0} />
+      <SpineFace
+        seed={seed}
+        title={title}
+        total={total ?? 0}
+        mastered={0}
+        showProgress={total !== undefined}
+      />
     </span>
   );
 }

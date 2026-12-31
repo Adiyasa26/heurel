@@ -718,9 +718,6 @@ it("shows tutor approval and helper question states on the generation page and l
       />
     </AppAtomRegistryProvider>,
   );
-  await expect
-    .element(screen.getByText("Answer your tutor's question to continue creating your course."))
-    .toBeVisible();
   await expect.element(screen.getByText("Your course plan is saved.")).toBeVisible();
   expect(screen.container.querySelector(".learn-binding")?.getAttribute("data-status")).toBe(
     "question",

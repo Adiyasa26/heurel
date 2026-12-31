@@ -1,5 +1,9 @@
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
-import { canGenerateLearnDraft, learnDraftStatus } from "@heurel/client-runtime/state/learn";
+import {
+  canGenerateLearnDraft,
+  generateLearnDraft,
+  learnDraftStatus,
+} from "@heurel/client-runtime/state/learn";
 import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import type { EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
 import type {
@@ -189,13 +193,7 @@ export function LearnPlanningChatProvider({
   const generate = (tutor?: ModelSelection) => {
     if (inFlight.current) return;
     setReturned(null);
-    void write(() =>
-      client.generateDraft({
-        draftId: draft.id,
-        expectedRevision: draft.revision,
-        ...(tutor ? { modelSelection: tutor } : {}),
-      }),
-    );
+    void write(() => generateLearnDraft(client, draft, tutor));
   };
   const stop = async () => {
     if (inFlight.current || !draft.lastAttempt) return;
@@ -240,6 +238,7 @@ export function LearnPlanningChatProvider({
     </div>
   );
   const attemptKey = attemptKeyOf(draft);
+  if (returned !== null && returned !== attemptKey) setReturned(null);
   const showStatus =
     !isLearnDraftEditable(draft) ||
     status === "failed" ||

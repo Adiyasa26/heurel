@@ -18,7 +18,7 @@ You always need a topic too: your tutor has to know what you want from the file.
 - **Files**: PDF, Word, PowerPoint, Excel, and any plain text, such as notes, CSV, subtitles, or code.
 - **Not yet**: pictures, scanned pages, audio, video, and older formats like `.doc`. Save those documents as PDF or Word first.
 - **Web pages**: articles, documentation, and PDF or Office files by link, as long as everyone can open them without signing in. The computer that runs Heurel opens the page.
-- **Limits**: 10 files and web pages together, up to 16 MB each, and 3 past courses. From a very long file or page, only the first part is used. Heurel tells you when that happens.
+- **Limits**: 10 files and web pages together, up to 16 MB each, and 8 past courses. From a very long file or page, only the first part is used. Heurel tells you when that happens.
 
 From a past course, your tutor gets the goal, the lesson titles, the glossary, and how far you got in each lesson. It does not get your answers, your journal, or your chats.
 

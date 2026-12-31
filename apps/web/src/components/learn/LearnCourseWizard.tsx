@@ -1,4 +1,8 @@
-import { canGenerateLearnDraft, learnDraftStatus } from "@heurel/client-runtime/state/learn";
+import {
+  canGenerateLearnDraft,
+  generateLearnDraft,
+  learnDraftStatus,
+} from "@heurel/client-runtime/state/learn";
 import { isLearnDraftEditable } from "@heurel/shared/learnPlanning";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { learnDraftMaterials, learnMaterialKey } from "@heurel/shared/learnMaterials";
@@ -194,6 +198,8 @@ export function LearnCourseWizard({
     status === "ready" ||
     status === "generating";
   const attempt = [draft?.phase, status, draft?.lastAttempt?.attemptId].join(":");
+  // Only the attempt that the learner left stays left, also when it later comes back to this state.
+  if (returned !== null && returned !== attempt) setReturned(null);
   const showStatus = recovery && returned !== attempt;
   const editable = !draft?.archivedAt && (!draft || isLearnDraftEditable(draft));
   const topic = (draft?.topic ?? draft?.brief?.goal ?? draft?.wizard?.topic ?? "")
@@ -275,11 +281,7 @@ export function LearnCourseWizard({
   const generate = async (target: LearnDraft, tutor?: typeof modelSelection) => {
     setBusy(true);
     setError(null);
-    const result = await actions.generateDraft({
-      draftId: target.id,
-      expectedRevision: target.revision,
-      ...(tutor ? { modelSelection: tutor } : {}),
-    });
+    const result = await generateLearnDraft(actions, target, tutor ?? undefined);
     setBusy(false);
     if (!result.ok) {
       setError(learnRequestError(gt, result));
@@ -289,6 +291,7 @@ export function LearnCourseWizard({
     } else {
       remember(result.data.draft);
       setReturned(null);
+      if (tutor) setModel(undefined);
     }
   };
   const stop = async (target: LearnDraft) => {

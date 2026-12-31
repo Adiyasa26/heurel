@@ -35,8 +35,8 @@ No. The course is paused, and your plan and the lessons already written are kept
 
 - **Resume at reset**: Heurel goes on by itself when your limit resets. You can leave the page, but Heurel has to be running.
 - **Resume now**: shown when the limit has reset, or when the provider did not say when it will.
-- **Choose another tutor**: another tutor makes the course instead. It uses the lessons that are already written.
-- **Stop creation**: ends it. You can try again later with the same plan.
+- **Pick another model** in the line under the picture: that tutor goes on in a new chat. It uses the lessons that are already written. You can do this at any time, also while a tutor is writing.
+- **Stop**: ends it. **Resume** goes on later with the same plan.
 
 Some providers do not tell Heurel that an error was a usage limit. Then the page says that course creation failed, and **Try again** goes on with the same plan.
 
