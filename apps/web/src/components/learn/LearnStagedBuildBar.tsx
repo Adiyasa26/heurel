@@ -1392,40 +1392,29 @@ export function LearnCourseWritingStatus({
         </span>
         <p className="min-w-0 flex-1 font-medium wrap-anywhere text-foreground">{writing.line}</p>
       </div>
-      {progress !== null ? (
-        <div className="flex items-center gap-2">
-          <span
-            aria-hidden="true"
-            className="flex h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-muted-foreground/20"
-          >
-            <span
-              className={cn(
-                "h-full",
-                writing.detailsIndicator === "attention" ? "bg-warning" : "bg-primary",
-              )}
-              style={{
-                width: `${Math.round((progress.ready / Math.max(1, progress.total)) * 100)}%`,
-              }}
-            />
-          </span>
-          <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
-            {gt`${{ written: progress.ready }} of ${{ total: progress.total }} lessons`}
-          </span>
-        </div>
-      ) : null}
-      {writing.blocked === "no-tutor" ||
-      (writing.blocked === "tutor-busy" && writing.state !== "tutor-busy") ? (
-        <p className="text-xs wrap-anywhere text-muted-foreground">
-          <BlockedReason writing={writing} />
-        </p>
-      ) : null}
-      {writing.error ? (
-        <p role="alert" className="text-xs wrap-anywhere text-destructive">
-          {writing.error}
-        </p>
-      ) : null}
-      {primary !== null || quiet !== null ? (
-        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+      {progress !== null || primary !== null || quiet !== null ? (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+          {progress !== null ? (
+            <div className="flex min-w-32 flex-1 items-center gap-2">
+              <span
+                aria-hidden="true"
+                className="flex h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-muted-foreground/20"
+              >
+                <span
+                  className={cn(
+                    "h-full",
+                    writing.detailsIndicator === "attention" ? "bg-warning" : "bg-primary",
+                  )}
+                  style={{
+                    width: `${Math.round((progress.ready / Math.max(1, progress.total)) * 100)}%`,
+                  }}
+                />
+              </span>
+              <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
+                {gt`${{ written: progress.ready }} of ${{ total: progress.total }} lessons`}
+              </span>
+            </div>
+          ) : null}
           {primary !== null ? (
             <Button
               ref={primaryRef}
@@ -1462,6 +1451,17 @@ export function LearnCourseWritingStatus({
             </Button>
           ) : null}
         </div>
+      ) : null}
+      {writing.blocked === "no-tutor" ||
+      (writing.blocked === "tutor-busy" && writing.state !== "tutor-busy") ? (
+        <p className="text-xs wrap-anywhere text-muted-foreground">
+          <BlockedReason writing={writing} />
+        </p>
+      ) : null}
+      {writing.error ? (
+        <p role="alert" className="text-xs wrap-anywhere text-destructive">
+          {writing.error}
+        </p>
       ) : null}
     </div>
   );

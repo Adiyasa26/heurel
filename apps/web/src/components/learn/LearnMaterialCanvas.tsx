@@ -1,3 +1,4 @@
+import { Toolbar } from "@base-ui/react/toolbar";
 import { buildLearnShownLesson } from "@heurel/client-runtime/learn-simplified";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
@@ -12,11 +13,11 @@ import { T, useGT, Var } from "gt-react";
 import {
   BookmarkIcon,
   BotIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
   CrosshairIcon,
-  MessageCircleQuestionMarkIcon,
   MessageSquarePlusIcon,
-  MessageSquareTextIcon,
+  PencilIcon,
   XIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
@@ -25,6 +26,7 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/components/u
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { Input } from "~/components/ui/input";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Popover, PopoverPopup } from "~/components/ui/popover";
 import { Textarea } from "~/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
@@ -42,8 +44,13 @@ import {
 import { LearnMarkdown } from "./LearnMarkdown";
 import { LEARN_SOURCE_ATTRIBUTE, setNamedHighlights } from "./learnMaterialSelection";
 import { parseLearnNodeHref } from "./learnPane.logic";
-import { LearnSelectionToolbar, useLearnSelectionToolbar } from "./LearnSelectionToolbar";
-import { LearnSimplerButton, renderLearnSimplifiedReference } from "./LearnSimplified";
+import { LearnSelectionActions } from "./LearnSelectionActions";
+import {
+  LearnSelectionAction,
+  LearnSelectionToolbar,
+  useLearnSelectionToolbar,
+} from "./LearnSelectionToolbar";
+import { renderLearnSimplifiedReference } from "./LearnSimplified";
 import type { LearnNotes } from "./useLearnNotes";
 import type { LearnSimplifier } from "./useLearnSimplifications";
 
@@ -467,79 +474,34 @@ export function LearnMaterialCanvas({
       {selection !== null && activeDraft === null && noteDraft === null ? (
         <LearnSelectionToolbar toolbar={toolbar}>
           {notes?.reattachId ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={selection.noteAnchor === null}
-              onClick={openNote}
-            >
+            <LearnSelectionAction disabled={selection.noteAnchor === null} onClick={openNote}>
               <CrosshairIcon aria-hidden="true" />
               <T>Attach here</T>
-            </Button>
+            </LearnSelectionAction>
           ) : reanchoringPatch !== null ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
+            <LearnSelectionAction
               disabled={!canProposePatch || !selection.editable}
               aria-label={gt`Re-anchor patch to selected text`}
               onClick={() => openInlineComposer("answer")}
             >
               <CrosshairIcon aria-hidden="true" />
               <T>Re-anchor here</T>
-            </Button>
+            </LearnSelectionAction>
           ) : (
             <>
-              {notes !== null ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  disabled={selection.noteAnchor === null}
-                  onClick={openNote}
-                >
-                  <MessageSquareTextIcon aria-hidden="true" />
-                  {notes.canAsk ? <T>Ask beside the text</T> : <T>Add a note</T>}
-                </Button>
-              ) : null}
-              {simplifier?.canSimplify ? (
-                <LearnSimplerButton
-                  simplifier={simplifier}
-                  target={selection.simplify}
-                  onDone={() => {
-                    view.getSelection()?.removeAllRanges();
-                    dismissToolbar();
-                  }}
-                />
-              ) : null}
-              {onAskTutor ? (
-                <Button type="button" size="sm" variant="ghost" onClick={askTutor}>
-                  <MessageCircleQuestionMarkIcon aria-hidden="true" />
-                  <T>Explain this</T>
-                </Button>
-              ) : null}
-              {onRewriteSelection ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={!canProposePatch || !selection.editable}
-                  onClick={() => openInlineComposer("ai")}
-                >
-                  <BotIcon aria-hidden="true" />
-                  <T>Rewrite with AI</T>
-                </Button>
-              ) : null}
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
+              <LearnSelectionActions
+                toolbar={toolbar}
+                notes={notes}
+                simplifier={simplifier}
+                onOpenNote={openNote}
+                onAskTutor={onAskTutor ? askTutor : undefined}
+              />
+              <Toolbar.Separator className="mx-0.5 h-4 w-px shrink-0 bg-border" />
+              <LearnEditMenu
                 disabled={!canProposePatch || !selection.editable}
-                onClick={() => openInlineComposer("rewrite")}
-              >
-                <MessageSquarePlusIcon aria-hidden="true" />
-                <T>Edit text directly</T>
-              </Button>
+                onRewrite={onRewriteSelection ? () => openInlineComposer("ai") : undefined}
+                onEditText={() => openInlineComposer("rewrite")}
+              />
             </>
           )}
         </LearnSelectionToolbar>
@@ -690,5 +652,49 @@ export function LearnMaterialCanvas({
         </Popover>
       ) : null}
     </div>
+  );
+}
+
+/** Holds its own state, so a toolbar that is dismissed takes an open menu with it. */
+function LearnEditMenu({
+  disabled,
+  onEditText,
+  onRewrite,
+}: {
+  readonly disabled: boolean;
+  readonly onRewrite: (() => void) | undefined;
+  readonly onEditText: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Menu modal={false} open={open} onOpenChange={setOpen}>
+      <MenuTrigger disabled={disabled} render={<LearnSelectionAction />}>
+        <PencilIcon aria-hidden="true" />
+        <T context="verb, opens a menu with ways to change the selected text">Edit</T>
+        <ChevronDownIcon aria-hidden="true" />
+      </MenuTrigger>
+      <MenuPopup
+        align="end"
+        width="content"
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          // Closes the menu and keeps the toolbar with the selected text.
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen(false);
+        }}
+      >
+        {onRewrite ? (
+          <MenuItem onClick={onRewrite}>
+            <BotIcon aria-hidden="true" />
+            <T>Rewrite with AI</T>
+          </MenuItem>
+        ) : null}
+        <MenuItem onClick={onEditText}>
+          <MessageSquarePlusIcon aria-hidden="true" />
+          <T>Edit text directly</T>
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
   );
 }

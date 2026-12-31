@@ -282,8 +282,8 @@ export function LearnNotebookView({
                 </EmptyTitle>
                 <EmptyDescription>
                   <T>
-                    Select text in a lesson and choose "Ask beside the text". Your questions and
-                    notes come here, in lesson order.
+                    Select text in a lesson and choose "Ask or note". Your questions and notes come
+                    here, in lesson order.
                   </T>
                 </EmptyDescription>
               </EmptyHeader>

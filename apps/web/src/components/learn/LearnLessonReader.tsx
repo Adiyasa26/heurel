@@ -533,6 +533,7 @@ export function LearnLessonReader({
                         environmentId={environmentId}
                         notes={notes}
                         simplifier={simplifier}
+                        onAskTutor={onAskTutor}
                       />
                     ) : (
                       <LearnMaterialCanvas

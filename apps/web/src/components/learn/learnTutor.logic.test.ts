@@ -75,7 +75,7 @@ describe("buildAskTutorSelectionPrompt", () => {
   it("quotes the selection and names the node, section, and exercise", () => {
     const prompt = buildAskTutorSelectionPrompt({
       ...NODE,
-      selectedText: 'typeof [] is "object"\nso arrays need Array.isArray',
+      selectedText: 'typeof [] is "object"\nso [[Array|arrays]] need Array.isArray',
       headingPath: "Type narrowing > Traps",
       exercisePath: "exercises/type-narrowing.ts",
     });
@@ -109,7 +109,7 @@ describe("buildAskTutorQuizMissPrompt", () => {
   it("quotes the question, the learner's answer, and the quiz's explanation", () => {
     const prompt = buildAskTutorQuizMissPrompt({
       ...NODE,
-      question: "What does typeof [] return?",
+      question: "What does [[typeof]] [] return?",
       answer: '"array"',
       explanation: "Arrays are objects.",
       misconceptionTag: "typeof-array",

@@ -353,6 +353,20 @@ export function CourseDetailsCard({
               ) : null}
             </>
           ) : null}
+          {lessonOpen && onBackToTree ? (
+            <div className="border-b border-border/65 px-2 py-1.5">
+              <SharedTooltipTrigger
+                side="left"
+                label={gt`Back to map (${{ shortcut: "Esc" }})`}
+                render={<ThreadDetailsControl aria-keyshortcuts="Escape" onClick={onBackToTree} />}
+              >
+                <ArrowLeftIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+                <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+                  <T>Back to map</T>
+                </span>
+              </SharedTooltipTrigger>
+            </div>
+          ) : null}
           {lessonOpen && courseWriting !== null ? (
             <ThreadDetailsSection
               headingId="learn-details-writing-heading"
@@ -372,7 +386,6 @@ export function CourseDetailsCard({
               doc={doc}
               unmet={unmet}
               lessonOpen={lessonOpen}
-              onBackToTree={onBackToTree}
               onAskTutorAboutNode={onAskTutorAboutNode}
               openIn={openIn}
               onSelectNode={onSelectNode}
@@ -389,6 +402,7 @@ export function CourseDetailsCard({
           <LearnCourseMaterials
             key={JSON.stringify([materials.environmentId, materials.courseUid])}
             state={materials}
+            collapsible={lessonOpen}
           />
           {!lessonOpen ? (
             <>
@@ -424,24 +438,15 @@ export function CourseDetailsCard({
               ) : null}
             </>
           ) : null}
-          {lessonOpen && selected !== null && stepSlugs.includes(selected.slug) ? (
-            <ThreadDetailsSection
-              headingId="learn-details-lesson-steps-heading"
-              title={gt({ context: "the steps of the open route or course" })`Steps`}
-              showHeading={false}
-            >
-              <div className="px-1">
-                <LessonStepNav
-                  slug={selected.slug}
-                  stepSlugs={stepSlugs}
-                  onSelectNode={onSelectNode}
-                />
-              </div>
-            </ThreadDetailsSection>
-          ) : null}
         </div>
       </ScrollArea>
-      {!lessonOpen ? <div ref={mapFooterRef} /> : null}
+      {!lessonOpen ? (
+        <div ref={mapFooterRef} />
+      ) : selected !== null && stepSlugs.includes(selected.slug) ? (
+        <div className="border-t border-border/65 px-3 py-1.5">
+          <LessonStepNav slug={selected.slug} stepSlugs={stepSlugs} onSelectNode={onSelectNode} />
+        </div>
+      ) : null}
     </aside>
   );
 }
@@ -894,7 +899,6 @@ function ModuleSection({
   doc,
   unmet,
   lessonOpen,
-  onBackToTree,
   onAskTutorAboutNode,
   openIn,
   onSelectNode,
@@ -914,7 +918,6 @@ function ModuleSection({
   | "buildsOnLinks"
   | "onSelectBuildsOn"
   | "lessonOpen"
-  | "onBackToTree"
   | "onAskTutorAboutNode"
   | "openIn"
   | "onSelectNode"
@@ -971,7 +974,6 @@ function ModuleSection({
               doc={doc}
               unmet={unmet}
               lessonOpen={lessonOpen}
-              onBackToTree={onBackToTree}
               onAskTutorAboutNode={onAskTutorAboutNode}
               openIn={openIn}
               onSelectNode={onSelectNode}
@@ -1113,7 +1115,6 @@ function ExpandedModuleContent({
   doc,
   unmet,
   lessonOpen,
-  onBackToTree,
   onAskTutorAboutNode,
   openIn,
   onSelectNode,
@@ -1129,7 +1130,6 @@ function ExpandedModuleContent({
   | "buildsOnLinks"
   | "onSelectBuildsOn"
   | "lessonOpen"
-  | "onBackToTree"
   | "onAskTutorAboutNode"
   | "openIn"
   | "onSelectNode"
@@ -1144,7 +1144,6 @@ function ExpandedModuleContent({
   readonly unmet: ReadonlyArray<LearnTreeNodeSummary>;
   readonly courseWriting: LearnCourseWriting | null;
 }) {
-  const gt = useGT();
   const m = useMessages();
   const visual = learnNodeVisual(selected.status);
   const locked = selected.status === "locked";
@@ -1176,20 +1175,6 @@ function ExpandedModuleContent({
 
   return (
     <>
-      {lessonOpen && onBackToTree ? (
-        <div className="mb-1">
-          <SharedTooltipTrigger
-            side="left"
-            label={gt`Back to map (${{ shortcut: "Esc" }})`}
-            render={<ThreadDetailsControl aria-keyshortcuts="Escape" onClick={onBackToTree} />}
-          >
-            <ArrowLeftIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-            <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-              <T>Back to map</T>
-            </span>
-          </SharedTooltipTrigger>
-        </div>
-      ) : null}
       <div className="flex flex-col gap-1.5 px-2.5 pt-1.5 pb-1">
         <h3 className="min-w-0 text-sm leading-snug font-semibold wrap-anywhere text-foreground">
           {selected.title}

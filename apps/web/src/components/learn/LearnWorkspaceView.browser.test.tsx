@@ -2540,7 +2540,7 @@ describe("LearnWorkspaceView", () => {
       .element(details.getByTestId("learn-details-module-toggle"))
       .not.toBeInTheDocument();
     await expect.element(details.getByTestId("learn-details-mastery")).not.toBeInTheDocument();
-    await expect.element(module.getByRole("button", { name: "Back to map" })).toBeVisible();
+    await expect.element(details.getByRole("button", { name: "Back to map" })).toBeVisible();
     await expect.element(module.getByRole("button", { name: /Start Hands-On/ })).toBeVisible();
     await expect.element(module.getByRole("group", { name: "Zoom level" })).not.toBeInTheDocument();
     await expect.element(module.getByRole("button", { name: "Ask Tutor" })).toBeVisible();
@@ -2548,7 +2548,7 @@ describe("LearnWorkspaceView", () => {
     await expect.element(checkSection.getByTestId("learn-check-list-toggle")).toBeVisible();
     expect(getComputedStyle(checkSection.element()).borderTopWidth).toBe("0px");
 
-    await userEvent.click(module.getByRole("button", { name: "Back to map" }));
+    await userEvent.click(details.getByRole("button", { name: "Back to map" }));
     await expect
       .element(details.getByTestId("learn-details-project-toggle"))
       .toHaveAttribute("aria-expanded", "true");
