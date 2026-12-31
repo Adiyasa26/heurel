@@ -22,7 +22,6 @@ import {
 import {
   forceCollide,
   forceLink,
-  forceManyBody,
   forceSimulation,
   forceX,
   forceY,
@@ -31,6 +30,12 @@ import {
 } from "d3-force";
 import { curveBumpY, line } from "d3-shape";
 
+import {
+  layoutLearnIsland,
+  LEARN_ISLAND_SHORE,
+  LEARN_MAP_UNIT,
+  type LearnMapPoint,
+} from "./learnMapIslands.logic";
 import type { LearnSkillTreeFilter } from "~/learnStudioStore";
 
 /**
@@ -365,21 +370,11 @@ function labelBox(
 
 export type LearnSkillTreeMode = "path" | "graph";
 
-export interface LearnGraphSettings {
-  readonly spacing: number;
-  readonly attraction: number;
-  readonly repulsion: number;
-}
-
 export interface LearnSkillTreeGeometryOptions {
   readonly mode?: LearnSkillTreeMode | undefined;
   readonly relationships?: ReadonlyArray<LearnKnowledgeRelationship> | undefined;
-  readonly graphSettings?: LearnGraphSettings | undefined;
-  readonly nodeScale?: number | undefined;
-  /** Previous token top-left coordinates keyed by slug (matching `LearnSkillTreeGeometryNode` `x`/`y`). */
+  /** Top-left corners from the last layout, keyed by slug: those lessons keep their place. */
   readonly previousPositions?: ReadonlyMap<string, LearnSkillTreePoint> | undefined;
-  /** Slugs kept fixed during warm-start relaxation and weighted 0 during overlap resolution. */
-  readonly pinnedSlugs?: ReadonlySet<string> | undefined;
   readonly routeGoalSlug?: string | null | undefined;
   readonly recommendedGoal?: string | null | undefined;
   readonly courseCompletion?: LearnTreeSnapshot["courseCompletion"];
@@ -390,12 +385,6 @@ export interface LearnSkillTreeGeometryOptions {
 export interface LearnSkillTreeLayoutOptions extends LearnSkillTreeGeometryOptions {
   readonly clusters?: ReadonlyArray<LearnCluster> | undefined;
 }
-
-export const DEFAULT_LEARN_GRAPH_SETTINGS: LearnGraphSettings = {
-  spacing: 1,
-  attraction: 1,
-  repulsion: 1,
-};
 
 export type LearnSkillTreeEdgeHighlight = "prereq" | "unlocks" | "spine" | "none";
 /** How loud an edge draws: the selection or route, the suggested or walked path, the rest. */
@@ -589,23 +578,11 @@ function forceRankCollide(ranks: ReadonlyArray<ReadonlyArray<Vertex>>) {
   };
 }
 
-const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
-const GRAPH_TICKS = 180;
-const GRAPH_WARM_TICKS = 70;
-const GRAPH_WARM_ALPHA = 0.35;
-const GRAPH_WARM_ANCHOR_STRENGTH = 0.14;
-const GRAPH_NODE_SCALE_MIN = 0.75;
-const GRAPH_NODE_SCALE_MAX = 1.25;
+const GRAPH_TOKEN_SIZE = 44;
+const GRAPH_MAIN_TOKEN_SIZE = 68;
 const GRAPH_LABEL_MAX_WIDTH = 184;
 const GRAPH_LABEL_CHAR_WIDTH = 9.5;
 const GRAPH_LABEL_LINE = 18;
-const GRAPH_BADGE_CLEARANCE = 18;
-const GRAPH_TOKEN_SIDE_CLEARANCE = 12;
-const GRAPH_LABEL_BOTTOM_PAD = 4;
-const GRAPH_LABEL_PAD_X = 14;
-const GRAPH_LABEL_PAD_Y = 12;
-const GRAPH_DEOVERLAP_PASSES = 96;
-const GRAPH_DEOVERLAP_EPSILON = 0.5;
 const MAX_GEOMETRY_CACHE_SIZE = 12;
 
 const VALID_RELATIONSHIP_KINDS = new Set<LearnKnowledgeRelationshipKind>(
@@ -619,24 +596,6 @@ const SYMMETRIC_RELATIONSHIP_KINDS = new Set<LearnKnowledgeRelationshipKind>([
 
 const geometryCache = new Map<string, LearnSkillTreeGeometry>();
 
-function normalizeGraphMultiplier(value: number | undefined): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return 1;
-  return Math.min(8, Math.max(0.1, value));
-}
-
-function normalizeGraphNodeScale(value: number | undefined): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return 1;
-  return Math.min(GRAPH_NODE_SCALE_MAX, Math.max(GRAPH_NODE_SCALE_MIN, value));
-}
-
-function slugHash01(slug: string): number {
-  let state = 2_166_136_261;
-  for (let index = 0; index < slug.length; index += 1) {
-    state = Math.imul(state ^ slug.charCodeAt(index), 16_777_619);
-  }
-  return (state >>> 0) / 4_294_967_296;
-}
-
 function graphLabelBox(
   node: Pick<LearnTreeNodeSummary, "title">,
   size: number,
@@ -645,44 +604,6 @@ function graphLabelBox(
   return {
     width: Math.max(size, Math.min(GRAPH_LABEL_MAX_WIDTH, oneLine)),
     height: 2 * GRAPH_LABEL_LINE,
-  };
-}
-
-interface GraphNodeFootprint {
-  readonly halfW: number;
-  readonly above: number;
-  readonly below: number;
-  readonly minRadius: number;
-}
-
-/**
- * Visual extent around a graph token's center at `nodeScale`, reserving constant badge clearance
- * above and corner-dot clearance on the sides so status/readiness changes never reflow the map.
- */
-function graphNodeFootprint(
-  size: number,
-  labelWidth: number,
-  labelHeight: number,
-  nodeScale: number,
-): GraphNodeFootprint {
-  const halfToken = (size * nodeScale) / 2;
-  const halfW = Math.max(halfToken + GRAPH_TOKEN_SIDE_CLEARANCE, labelWidth / 2);
-  const above = halfToken + GRAPH_BADGE_CLEARANCE;
-  const below = halfToken + LEARN_SKILL_LABEL_GAP + labelHeight + GRAPH_LABEL_BOTTOM_PAD;
-  return {
-    halfW,
-    above,
-    below,
-    minRadius: Math.hypot(halfW, (above + below) / 2) + 10,
-  };
-}
-
-function normalizeGraphSettings(settings: LearnGraphSettings | undefined): LearnGraphSettings {
-  if (!settings) return DEFAULT_LEARN_GRAPH_SETTINGS;
-  return {
-    spacing: normalizeGraphMultiplier(settings.spacing),
-    attraction: normalizeGraphMultiplier(settings.attraction),
-    repulsion: normalizeGraphMultiplier(settings.repulsion),
   };
 }
 
@@ -737,8 +658,6 @@ function buildGeometryCacheKey(
   nodes: ReadonlyArray<LearnTreeNodeSummary>,
   clusters: ReadonlyArray<LearnCluster> | undefined,
   relationships: ReadonlyArray<LearnKnowledgeRelationship>,
-  graphSettings: LearnGraphSettings,
-  nodeScale: number,
   pathSlugs: ReadonlyArray<string>,
 ): string {
   if (mode === "path") {
@@ -775,7 +694,6 @@ function buildGeometryCacheKey(
       "graph",
       nodeShape,
       relationships.map((rel) => [rel.from, rel.to, rel.kind]),
-      [graphSettings.spacing, graphSettings.attraction, graphSettings.repulsion, nodeScale],
     ]);
   }
   return JSON.stringify(["legacy", nodeShape, clusters?.map((cluster) => cluster.id) ?? []]);
@@ -896,7 +814,7 @@ function layoutLinearPath(
 }
 
 /**
- * The course as a linear Path, an organic force-directed Graph, or (when `mode` is omitted)
+ * The course as a linear Path, a Graph of chapters on one island, or (when `mode` is omitted)
  * the legacy ranked/grouped DAG map. Positions depend on structural shape alone, never status
  * or selection, so cached geometry is reused across status and selection updates.
  */
@@ -917,11 +835,6 @@ export function layoutLearnSkillTreeGeometry(
   }
   const bySlug = new Map(nodes.map((node) => [node.slug, node]));
   const pathSlugs = mode === "path" ? resolveLinearPathSlugs(nodes, bySlug, options) : [];
-  const graphSettings =
-    mode === "graph"
-      ? normalizeGraphSettings(options?.graphSettings)
-      : DEFAULT_LEARN_GRAPH_SETTINGS;
-  const nodeScale = mode === "graph" ? normalizeGraphNodeScale(options?.nodeScale) : 1;
   const relationships =
     mode === "graph" ? normalizeGraphRelationships(options?.relationships, bySlug) : [];
   const previousPositions = mode === "graph" ? options?.previousPositions : undefined;
@@ -934,15 +847,7 @@ export function layoutLearnSkillTreeGeometry(
     });
   const cacheKey = isWarmGraph
     ? null
-    : buildGeometryCacheKey(
-        mode,
-        nodes,
-        clusters,
-        relationships,
-        graphSettings,
-        nodeScale,
-        pathSlugs,
-      );
+    : buildGeometryCacheKey(mode, nodes, clusters, relationships, pathSlugs);
   if (cacheKey !== null) {
     const cached = geometryCache.get(cacheKey);
     if (cached !== undefined && cached.mode === mode) {
@@ -973,10 +878,7 @@ export function layoutLearnSkillTreeGeometry(
       prereqsBySlug,
       tiers,
       relationships,
-      graphSettings,
-      nodeScale,
       isWarmGraph ? previousPositions : undefined,
-      isWarmGraph ? options?.pinnedSlugs : undefined,
     );
     return cacheKey === null ? graphGeometry : cacheGeometry(cacheKey, graphGeometry);
   }
@@ -1222,244 +1124,6 @@ export function layoutLearnSkillTreeGeometry(
   });
 }
 
-interface GraphOverlapItem {
-  readonly slug: string;
-  readonly pinned: boolean;
-  readonly halfW: number;
-  readonly above: number;
-  readonly below: number;
-  cx: number;
-  cy: number;
-  left: number;
-  right: number;
-  moved: boolean;
-}
-
-/**
- * Separates overlapping graph nodes using X-axis sweep-and-prune over visual footprints, keeping
- * pinned nodes stationary against unpinned neighbors and falling back to deterministic nearest free
- * space if residual overlaps survive the pass cap.
- */
-export function resolveGraphOverlaps(
-  entries: ReadonlyArray<LearnSkillTreeGeometryNode>,
-  options?: {
-    readonly spacing?: number | undefined;
-    readonly nodeScale?: number | undefined;
-    readonly pinnedSlugs?: ReadonlySet<string> | undefined;
-  },
-): ReadonlyArray<LearnSkillTreeGeometryNode> {
-  if (entries.length <= 1) return entries.map((entry) => ({ ...entry }));
-  const spacing = normalizeGraphMultiplier(options?.spacing);
-  const nodeScale = normalizeGraphNodeScale(options?.nodeScale);
-  const pinnedSlugs = options?.pinnedSlugs;
-  const padX = Math.max(8, Math.round(GRAPH_LABEL_PAD_X * Math.min(spacing, 2)));
-  const padY = Math.max(8, Math.round(GRAPH_LABEL_PAD_Y * Math.min(spacing, 2)));
-
-  const items: GraphOverlapItem[] = entries.map((entry) => {
-    const { halfW, above, below } = graphNodeFootprint(
-      entry.size,
-      entry.labelWidth,
-      entry.labelHeight,
-      nodeScale,
-    );
-    const cx = entry.x + entry.size / 2;
-    const cy = entry.y + entry.size / 2;
-    return {
-      slug: entry.node.slug,
-      pinned: pinnedSlugs?.has(entry.node.slug) ?? false,
-      halfW,
-      above,
-      below,
-      cx,
-      cy,
-      left: cx - halfW,
-      right: cx + halfW,
-      moved: false,
-    };
-  });
-
-  const order = items.map((_, index) => index);
-  let anyMoved = false;
-  let converged = false;
-  for (let pass = 0; pass < GRAPH_DEOVERLAP_PASSES; pass += 1) {
-    order.sort(
-      (leftIndex, rightIndex) =>
-        items[leftIndex]!.left - items[rightIndex]!.left ||
-        (items[leftIndex]!.slug < items[rightIndex]!.slug ? -1 : 1),
-    );
-    let moved = false;
-    for (let i = 0; i < order.length; i += 1) {
-      const a = items[order[i]!]!;
-      for (let j = i + 1; j < order.length; j += 1) {
-        const b = items[order[j]!]!;
-        if (b.left >= a.right + padX) break;
-        const dx = b.cx - a.cx;
-        const dy = b.cy - a.cy;
-        const overlapX = a.halfW + b.halfW + padX - Math.abs(dx);
-        if (overlapX <= 0) continue;
-        const pushDown = a.below + b.above + padY - dy;
-        const pushUp = b.below + a.above + padY + dy;
-        const overlapY = Math.min(pushDown, pushUp);
-        if (overlapY <= 0) continue;
-
-        moved = true;
-        anyMoved = true;
-        const weightA = a.pinned === b.pinned ? 0.5 : a.pinned ? 0 : 1;
-        const weightB = 1 - weightA;
-        const slugSign = a.slug < b.slug ? 1 : -1;
-        if (overlapX <= overlapY) {
-          const sign = dx === 0 ? slugSign : Math.sign(dx);
-          const delta = overlapX + GRAPH_DEOVERLAP_EPSILON;
-          if (weightA > 0) {
-            a.cx -= sign * delta * weightA;
-            a.left = a.cx - a.halfW;
-            a.right = a.cx + a.halfW;
-            a.moved = true;
-          }
-          if (weightB > 0) {
-            b.cx += sign * delta * weightB;
-            b.left = b.cx - b.halfW;
-            b.right = b.cx + b.halfW;
-            b.moved = true;
-          }
-        } else {
-          const sign = pushDown === pushUp ? slugSign : pushDown < pushUp ? 1 : -1;
-          const delta = overlapY + GRAPH_DEOVERLAP_EPSILON;
-          if (weightA > 0) {
-            a.cy -= sign * delta * weightA;
-            a.moved = true;
-          }
-          if (weightB > 0) {
-            b.cy += sign * delta * weightB;
-            b.moved = true;
-          }
-        }
-      }
-    }
-    if (!moved) {
-      converged = true;
-      break;
-    }
-  }
-
-  if (!converged) {
-    const collidesAt = (
-      cx: number,
-      cy: number,
-      halfW: number,
-      above: number,
-      below: number,
-      placed: ReadonlyArray<GraphOverlapItem>,
-      margin: number,
-    ): boolean => {
-      for (const other of placed) {
-        if (Math.abs(other.cx - cx) >= halfW + other.halfW + padX + margin) continue;
-        const dy = other.cy - cy;
-        if (
-          below + other.above + padY + margin - dy > 0 &&
-          other.below + above + padY + margin + dy > 0
-        ) {
-          return true;
-        }
-      }
-      return false;
-    };
-
-    const remaining = items.toSorted(
-      (left, right) =>
-        Number(right.pinned) - Number(left.pinned) || (left.slug < right.slug ? -1 : 1),
-    );
-    const placed: GraphOverlapItem[] = [];
-    const ringDirections = 24;
-    for (const item of remaining) {
-      if (!collidesAt(item.cx, item.cy, item.halfW, item.above, item.below, placed, 0)) {
-        placed.push(item);
-        continue;
-      }
-      const originX = item.cx;
-      const originY = item.cy;
-      const step = Math.max(16, Math.min(item.halfW, (item.above + item.below) / 2) * 0.5);
-      const phase = slugHash01(item.slug) * ((Math.PI * 2) / ringDirections);
-      let found = false;
-      for (let ring = 1; ring <= 128 && !found; ring += 1) {
-        const radius = ring * step;
-        for (let dir = 0; dir < ringDirections; dir += 1) {
-          const angle = phase + (dir * Math.PI * 2) / ringDirections;
-          const candX = originX + Math.cos(angle) * radius;
-          const candY = originY + Math.sin(angle) * radius;
-          if (
-            !collidesAt(
-              candX,
-              candY,
-              item.halfW,
-              item.above,
-              item.below,
-              placed,
-              GRAPH_DEOVERLAP_EPSILON,
-            )
-          ) {
-            item.cx = candX;
-            item.cy = candY;
-            item.left = candX - item.halfW;
-            item.right = candX + item.halfW;
-            item.moved = true;
-            anyMoved = true;
-            found = true;
-            break;
-          }
-        }
-      }
-      if (!found) {
-        const maxRight = Math.max(...placed.map((other) => other.cx + other.halfW));
-        item.cx = maxRight + item.halfW + padX + GRAPH_DEOVERLAP_EPSILON;
-        item.left = item.cx - item.halfW;
-        item.right = item.cx + item.halfW;
-        item.moved = true;
-        anyMoved = true;
-      }
-      placed.push(item);
-    }
-  }
-
-  if (!anyMoved) return entries.map((entry) => ({ ...entry }));
-  return entries.map((entry, index) => {
-    const item = items[index]!;
-    if (!item.moved) return { ...entry };
-    return {
-      ...entry,
-      x: roundCoord(item.cx - entry.size / 2),
-      y: roundCoord(item.cy - entry.size / 2),
-    };
-  });
-}
-
-interface GraphSimNode extends SimulationNodeDatum {
-  readonly slug: string;
-  readonly node: LearnTreeNodeSummary;
-  readonly indexOrder: number;
-  readonly cluster: string;
-  readonly size: number;
-  readonly labelWidth: number;
-  readonly labelHeight: number;
-  readonly halfW: number;
-  readonly above: number;
-  readonly below: number;
-  readonly minRadius: number;
-  readonly collideRadius: number;
-  anchorX: number;
-  anchorY: number;
-  anchorStrength: number;
-  x: number;
-  y: number;
-}
-
-interface GraphSimLink extends SimulationLinkDatum<GraphSimNode> {
-  source: GraphSimNode;
-  target: GraphSimNode;
-  readonly distance: number;
-  readonly strength: number;
-}
-
 interface RawGraphEdge {
   readonly id: string;
   readonly from: string;
@@ -1468,289 +1132,31 @@ interface RawGraphEdge {
 }
 
 /**
- * Bounded, seeded D3-force constellation combining prerequisites and typed cross-links with
- * cluster cohesion and label-box separation. Works identically for single-cluster and multi-cluster courses.
+ * The course as one island: lessons of a chapter close together, chapters further apart. See
+ * `layoutLearnIsland` for what keeps a lesson in its place.
  */
 function layoutGraph(
   nodes: ReadonlyArray<LearnTreeNodeSummary>,
   prereqsBySlug: ReadonlyMap<string, ReadonlyArray<string>>,
   tiers: ReadonlyMap<string, number>,
   relationships: ReadonlyArray<LearnKnowledgeRelationship>,
-  settings: LearnGraphSettings,
-  nodeScale: number,
   previousPositions: ReadonlyMap<string, LearnSkillTreePoint> | undefined,
-  pinnedSlugs: ReadonlySet<string> | undefined,
 ): LearnSkillTreeGeometry {
-  const clusterIds = [
-    ...new Set(nodes.flatMap((node) => (node.cluster ? [node.cluster] : []))),
-  ].toSorted();
-  const hasMultiClusters = clusterIds.length >= 2;
-  const clusterIndexById = new Map(clusterIds.map((id, index) => [id, index]));
-  const clusterAnchor = new Map<string, LearnSkillTreePoint>();
-  if (hasMultiClusters) {
-    const avgClusterSize = nodes.length / clusterIds.length;
-    const clusterSpread = (240 + Math.sqrt(avgClusterSize) * 120) * settings.spacing;
-    const rawAnchors = clusterIds.map((id, index) => {
-      const angle = index * GOLDEN_ANGLE;
-      const radius = Math.sqrt(index + 0.5) * clusterSpread;
-      return { id, x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
-    });
-    const meanX = rawAnchors.reduce((sum, anchor) => sum + anchor.x, 0) / rawAnchors.length;
-    const meanY = rawAnchors.reduce((sum, anchor) => sum + anchor.y, 0) / rawAnchors.length;
-    for (const anchor of rawAnchors) {
-      clusterAnchor.set(anchor.id, { x: anchor.x - meanX, y: anchor.y - meanY });
-    }
-  }
-
-  const existingTopLeft = new Map<string, LearnSkillTreePoint>();
-  if (previousPositions !== undefined && previousPositions.size > 0) {
-    for (const node of nodes) {
-      const point = previousPositions.get(node.slug);
-      if (point !== undefined && Number.isFinite(point.x) && Number.isFinite(point.y)) {
-        existingTopLeft.set(node.slug, point);
-      }
-    }
-  }
-  const isWarmStart = existingTopLeft.size > 0;
-
-  const neighborsBySlug = new Map<string, Set<string>>();
-  const addUndirectedNeighbor = (a: string, b: string) => {
-    if (a === b) return;
-    let setA = neighborsBySlug.get(a);
-    if (!setA) {
-      setA = new Set();
-      neighborsBySlug.set(a, setA);
-    }
-    setA.add(b);
-    let setB = neighborsBySlug.get(b);
-    if (!setB) {
-      setB = new Set();
-      neighborsBySlug.set(b, setB);
-    }
-    setB.add(a);
-  };
-  for (const node of nodes) {
-    for (const prereq of prereqsBySlug.get(node.slug) ?? []) {
-      addUndirectedNeighbor(prereq, node.slug);
-    }
-  }
-  for (const rel of relationships) {
-    addUndirectedNeighbor(rel.from, rel.to);
-  }
-
-  const localCounts = new Map<string, number>();
-  const simNodeBySlug = new Map<string, GraphSimNode>();
-  const simNodes: GraphSimNode[] = nodes.map((node, indexOrder) => {
-    const size = learnSkillTokenSize(node);
-    const label = graphLabelBox(node, size);
-    const { halfW, above, below, minRadius } = graphNodeFootprint(
-      size,
-      label.width,
-      label.height,
-      nodeScale,
-    );
-    const collideRadius = (minRadius + 8) * Math.max(0.65, settings.spacing);
-    const cluster = node.cluster ?? "";
-    let x = 0;
-    let y = 0;
-    let fx: number | undefined;
-    let fy: number | undefined;
-
-    if (isWarmStart) {
-      const prev = existingTopLeft.get(node.slug);
-      if (prev !== undefined) {
-        x = prev.x + size / 2;
-        y = prev.y + size / 2;
-        if (pinnedSlugs?.has(node.slug)) {
-          fx = x;
-          fy = y;
-        }
-      }
-    } else {
-      const anchor = hasMultiClusters && cluster ? clusterAnchor.get(cluster) : undefined;
-      if (anchor !== undefined) {
-        const localIndex = localCounts.get(cluster) ?? 0;
-        localCounts.set(cluster, localIndex + 1);
-        const clusterOrdinal = clusterIndexById.get(cluster) ?? 0;
-        const phase = localIndex * GOLDEN_ANGLE + clusterOrdinal;
-        const radius = Math.sqrt(localIndex + 0.5) * 75 * settings.spacing;
-        x = anchor.x + Math.cos(phase) * radius;
-        y = anchor.y + Math.sin(phase) * radius;
-      } else {
-        const phase = indexOrder * GOLDEN_ANGLE;
-        const radius = Math.sqrt(indexOrder + 0.5) * 95 * settings.spacing;
-        x = Math.cos(phase) * radius;
-        y = Math.sin(phase) * radius;
-      }
-    }
-
-    const simNode: GraphSimNode = {
-      slug: node.slug,
-      node,
-      indexOrder,
-      cluster,
-      size,
-      labelWidth: label.width,
-      labelHeight: label.height,
-      halfW,
-      above,
-      below,
-      minRadius,
-      collideRadius,
-      anchorX: x,
-      anchorY: y,
-      anchorStrength: 0,
-      x,
-      y,
-      ...(fx === undefined ? {} : { fx }),
-      ...(fy === undefined ? {} : { fy }),
-    };
-    simNodeBySlug.set(node.slug, simNode);
-    return simNode;
+  const chapters = new Set<string>();
+  const sized = nodes.map((node) => {
+    const chapter = node.cluster ?? "";
+    const opensChapter = node.cluster !== undefined && !chapters.has(chapter);
+    chapters.add(chapter);
+    const role = resolveLearnNodeRole(node);
+    const main = opensChapter || node.landmark === true || role === "capstone";
+    const size = main ? GRAPH_MAIN_TOKEN_SIZE : GRAPH_TOKEN_SIZE;
+    return { node, chapter, main, role, size };
   });
-
-  let graphCenterX = 0;
-  let graphCenterY = 0;
-  let warmBoundingRadius = 0;
-  if (isWarmStart) {
-    const existingSimNodes = simNodes.filter((entry) => existingTopLeft.has(entry.slug));
-    for (const entry of existingSimNodes) {
-      graphCenterX += entry.x;
-      graphCenterY += entry.y;
-    }
-    graphCenterX /= existingSimNodes.length;
-    graphCenterY /= existingSimNodes.length;
-
-    const clusterAccum = new Map<string, { sumX: number; sumY: number; count: number }>();
-    for (const entry of existingSimNodes) {
-      warmBoundingRadius = Math.max(
-        warmBoundingRadius,
-        Math.hypot(entry.x - graphCenterX, entry.y - graphCenterY) + entry.minRadius,
-      );
-      if (entry.cluster) {
-        const acc = clusterAccum.get(entry.cluster);
-        if (acc) {
-          acc.sumX += entry.x;
-          acc.sumY += entry.y;
-          acc.count += 1;
-        } else {
-          clusterAccum.set(entry.cluster, { sumX: entry.x, sumY: entry.y, count: 1 });
-        }
-      }
-    }
-    warmBoundingRadius = Math.max(120, warmBoundingRadius);
-
-    const newSimNodes = simNodes.filter((entry) => !existingTopLeft.has(entry.slug));
-    const newSlugs = new Set(newSimNodes.map((entry) => entry.slug));
-    const oneHopExisting = new Set<string>();
-    for (const slug of newSlugs) {
-      for (const neighbor of neighborsBySlug.get(slug) ?? []) {
-        if (existingTopLeft.has(neighbor)) oneHopExisting.add(neighbor);
-      }
-    }
-    for (const entry of existingSimNodes) {
-      if (!oneHopExisting.has(entry.slug)) {
-        entry.anchorX = entry.x;
-        entry.anchorY = entry.y;
-        entry.anchorStrength = GRAPH_WARM_ANCHOR_STRENGTH;
-      }
-    }
-
-    const placedForSpawn = new Set(existingTopLeft.keys());
-    const fanCounts = new Map<string, number>();
-    let outerRingOrdinal = 0;
-    const nextFanOffset = (groupKey: string, slug: string) => {
-      const ordinal = fanCounts.get(groupKey) ?? 0;
-      fanCounts.set(groupKey, ordinal + 1);
-      const spread =
-        ordinal === 0 ? 0 : (ordinal % 2 === 1 ? 1 : -1) * Math.ceil(ordinal / 2) * 0.45;
-      return spread + (slugHash01(slug) - 0.5) * 0.25;
-    };
-
-    for (const entry of newSimNodes) {
-      const neighborSlugs = [...(neighborsBySlug.get(entry.slug) ?? [])].filter((slug) =>
-        placedForSpawn.has(slug),
-      );
-      if (neighborSlugs.length > 0) {
-        let sumX = 0;
-        let sumY = 0;
-        let sumRadius = 0;
-        for (const slug of neighborSlugs) {
-          const neighbor = simNodeBySlug.get(slug)!;
-          sumX += neighbor.x;
-          sumY += neighbor.y;
-          sumRadius += neighbor.minRadius;
-        }
-        const anchorX = sumX / neighborSlugs.length;
-        const anchorY = sumY / neighborSlugs.length;
-        const avgRadius = sumRadius / neighborSlugs.length;
-        const outDx = anchorX - graphCenterX;
-        const outDy = anchorY - graphCenterY;
-        const baseAngle =
-          Math.hypot(outDx, outDy) > 1e-3
-            ? Math.atan2(outDy, outDx)
-            : slugHash01(entry.slug) * Math.PI * 2;
-        const angle =
-          baseAngle + nextFanOffset(neighborSlugs.toSorted().join("\u001f"), entry.slug);
-        const dist = (entry.minRadius + avgRadius) * 0.95 * settings.spacing;
-        entry.x = anchorX + Math.cos(angle) * dist;
-        entry.y = anchorY + Math.sin(angle) * dist;
-      } else {
-        const clusterCenter = entry.cluster ? clusterAccum.get(entry.cluster) : undefined;
-        if (clusterCenter !== undefined) {
-          const anchorX = clusterCenter.sumX / clusterCenter.count;
-          const anchorY = clusterCenter.sumY / clusterCenter.count;
-          const outDx = anchorX - graphCenterX;
-          const outDy = anchorY - graphCenterY;
-          const baseAngle =
-            Math.hypot(outDx, outDy) > 1e-3
-              ? Math.atan2(outDy, outDx)
-              : slugHash01(entry.slug) * Math.PI * 2;
-          const angle = baseAngle + nextFanOffset(`cluster:${entry.cluster}`, entry.slug);
-          const dist = entry.minRadius * 2.2 * Math.max(0.75, settings.spacing);
-          entry.x = anchorX + Math.cos(angle) * dist;
-          entry.y = anchorY + Math.sin(angle) * dist;
-        } else {
-          const angle = outerRingOrdinal * GOLDEN_ANGLE + slugHash01(entry.slug) * 0.5;
-          outerRingOrdinal += 1;
-          const radius = warmBoundingRadius + entry.minRadius * Math.max(0.75, settings.spacing);
-          entry.x = graphCenterX + Math.cos(angle) * radius;
-          entry.y = graphCenterY + Math.sin(angle) * radius;
-        }
-      }
-      placedForSpawn.add(entry.slug);
-    }
-  }
-
   const rawEdges: RawGraphEdge[] = [];
-  const pairSpec = new Map<
-    string,
-    {
-      readonly source: GraphSimNode;
-      readonly target: GraphSimNode;
-      hasPrereq: boolean;
-      hasTyped: boolean;
-    }
-  >();
-  const registerPair = (from: string, to: string, isPrereq: boolean) => {
-    const source = simNodeBySlug.get(from);
-    const target = simNodeBySlug.get(to);
-    if (!source || !target || source === target) return;
-    const key = from < to ? `${from}\u001f${to}` : `${to}\u001f${from}`;
-    const existing = pairSpec.get(key);
-    if (existing) {
-      if (isPrereq) existing.hasPrereq = true;
-      else existing.hasTyped = true;
-    } else {
-      pairSpec.set(key, { source, target, hasPrereq: isPrereq, hasTyped: !isPrereq });
-    }
-  };
-
   for (const node of nodes) {
     for (const prereq of prereqsBySlug.get(node.slug) ?? []) {
-      if (prereq === node.slug || !simNodeBySlug.has(prereq)) continue;
+      if (prereq === node.slug) continue;
       rawEdges.push({ id: `${prereq}->${node.slug}`, from: prereq, to: node.slug });
-      registerPair(prereq, node.slug, true);
     }
   }
   for (const rel of relationships) {
@@ -1760,231 +1166,101 @@ function layoutGraph(
       to: rel.to,
       relationship: rel.kind,
     });
-    registerPair(rel.from, rel.to, false);
   }
 
-  const simLinks: GraphSimLink[] = [...pairSpec.values()].map(
-    ({ source, target, hasPrereq, hasTyped }) => {
-      const sameCluster = source.cluster !== "" && source.cluster === target.cluster;
-      const baseSpan = source.minRadius + target.minRadius;
-      const distanceFactor = hasPrereq ? (sameCluster ? 0.95 : 1.15) : sameCluster ? 1.05 : 1.2;
-      const baseStrength = hasPrereq ? (sameCluster ? 0.48 : 0.34) : sameCluster ? 0.36 : 0.28;
-      const boostedStrength = hasPrereq && hasTyped ? baseStrength * 1.1 : baseStrength;
-      return {
-        source,
-        target,
-        distance: baseSpan * distanceFactor * settings.spacing,
-        strength: Math.min(0.95, Math.max(0.02, boostedStrength * settings.attraction)),
-      };
-    },
+  let previous: Map<string, LearnMapPoint> | undefined;
+  if (previousPositions) {
+    previous = new Map();
+    for (const { node, size } of sized) {
+      const point = previousPositions.get(node.slug);
+      if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) continue;
+      previous.set(node.slug, {
+        x: (point.x + size / 2) / LEARN_MAP_UNIT,
+        y: (point.y + size / 2) / LEARN_MAP_UNIT,
+      });
+    }
+  }
+  const units = layoutLearnIsland(
+    sized.map(({ node, chapter, main }) => ({ id: node.slug, chapter, main })),
+    rawEdges.filter((edge) => edge.relationship === undefined).map(({ from, to }) => [from, to]),
+    previous,
   );
-
-  if (simNodes.length >= 2) {
-    const random = seededRandom(nodes.map((node) => node.slug));
-    const chargeStrength = -680 * settings.repulsion * Math.pow(settings.spacing, 1.15);
-    const chargeDistanceMax =
-      Math.max(720, Math.sqrt(simNodes.length) * 320) * Math.max(1, settings.spacing);
-    const coldMaxRadius =
-      Math.max(480, Math.sqrt(simNodes.length) * 280) *
-      Math.max(0.75, settings.spacing) *
-      Math.sqrt(Math.max(1, settings.repulsion));
-    const maxRadius = isWarmStart
-      ? Math.max(coldMaxRadius, warmBoundingRadius * 1.35 + 240)
-      : coldMaxRadius;
-    const clusteredGroups = hasMultiClusters
-      ? clusterIds
-          .map((id) => simNodes.filter((entry) => entry.cluster === id))
-          .filter((members) => members.length >= 2)
-      : [];
-
-    const forceCluster = (alpha: number) => {
-      const pull = Math.min(0.45, 0.14 * settings.attraction) * alpha;
-      for (const members of clusteredGroups) {
-        let cx = 0;
-        let cy = 0;
-        for (const member of members) {
-          cx += member.x;
-          cy += member.y;
-        }
-        cx /= members.length;
-        cy /= members.length;
-        for (const member of members) {
-          if (member.fx !== undefined && member.fy !== undefined) continue;
-          member.vx = (member.vx ?? 0) + (cx - member.x) * pull;
-          member.vy = (member.vy ?? 0) + (cy - member.y) * pull;
-        }
-      }
-    };
-
-    const forceBound = (alpha: number) => {
-      for (const entry of simNodes) {
-        if (entry.fx !== undefined && entry.fy !== undefined) continue;
-        const dx = entry.x - graphCenterX;
-        const dy = entry.y - graphCenterY;
-        const dist = Math.hypot(dx, dy);
-        if (dist <= maxRadius) continue;
-        const pull = ((dist - maxRadius) / dist) * (0.28 + 0.12 * alpha);
-        entry.vx = (entry.vx ?? 0) - dx * pull;
-        entry.vy = (entry.vy ?? 0) - dy * pull;
-      }
-    };
-
-    const ticks = isWarmStart ? GRAPH_WARM_TICKS : GRAPH_TICKS;
-    const simulation = forceSimulation(simNodes)
-      .stop()
-      .randomSource(random)
-      .alpha(isWarmStart ? GRAPH_WARM_ALPHA : 1)
-      .alphaDecay(
-        isWarmStart ? 1 - (0.001 / GRAPH_WARM_ALPHA) ** (1 / ticks) : 1 - 0.001 ** (1 / ticks),
-      )
-      .force(
-        "charge",
-        forceManyBody<GraphSimNode>()
-          .strength(chargeStrength)
-          .distanceMin(36)
-          .distanceMax(chargeDistanceMax),
-      )
-      .force(
-        "link",
-        forceLink<GraphSimNode, GraphSimLink>(simLinks)
-          .distance((link) => link.distance)
-          .strength((link) => link.strength),
-      )
-      .force("collide", forceCollide<GraphSimNode>((entry) => entry.collideRadius).iterations(3))
-      .force(
-        "x",
-        forceX<GraphSimNode>(graphCenterX).strength(
-          Math.min(0.25, 0.055 * Math.sqrt(settings.attraction)),
-        ),
-      )
-      .force(
-        "y",
-        forceY<GraphSimNode>(graphCenterY).strength(
-          Math.min(0.32, 0.075 * Math.sqrt(settings.attraction)),
-        ),
-      )
-      .force("bound", forceBound);
-    if (isWarmStart) {
-      simulation
-        .force(
-          "anchorX",
-          forceX<GraphSimNode>((entry) => entry.anchorX).strength((entry) => entry.anchorStrength),
-        )
-        .force(
-          "anchorY",
-          forceY<GraphSimNode>((entry) => entry.anchorY).strength((entry) => entry.anchorStrength),
-        );
-    }
-    if (clusteredGroups.length > 0) {
-      simulation.force("cluster", forceCluster);
-    }
-    simulation.tick(ticks);
-  }
-
-  const rawPlaced: LearnSkillTreeGeometryNode[] = simNodes.map((entry) => {
-    const pinnedPrev =
-      isWarmStart && pinnedSlugs?.has(entry.slug) ? existingTopLeft.get(entry.slug) : undefined;
-    const x = pinnedPrev !== undefined ? pinnedPrev.x : roundCoord(entry.x - entry.size / 2);
-    const y = pinnedPrev !== undefined ? pinnedPrev.y : roundCoord(entry.y - entry.size / 2);
+  const kept =
+    previous !== undefined &&
+    [...previous].some(([slug, point]) => {
+      const now = units.get(slug);
+      return now?.x === point.x && now.y === point.y;
+    });
+  const xs = [...units.values()].map((point) => point.x * LEARN_MAP_UNIT);
+  const ys = [...units.values()].map((point) => point.y * LEARN_MAP_UNIT);
+  const shiftX = kept ? 0 : LEARN_ISLAND_SHORE - Math.min(...xs);
+  const shiftY = kept ? 0 : LEARN_ISLAND_SHORE - Math.min(...ys);
+  const centers = new Map<string, LearnSkillTreePoint>();
+  const placed: LearnSkillTreeGeometryNode[] = sized.map(({ node, role, size }) => {
+    const unit = units.get(node.slug)!;
+    const before = kept ? previousPositions?.get(node.slug) : undefined;
+    const x = before?.x ?? roundCoord(unit.x * LEARN_MAP_UNIT + shiftX - size / 2);
+    const y = before?.y ?? roundCoord(unit.y * LEARN_MAP_UNIT + shiftY - size / 2);
+    centers.set(node.slug, { x: x + size / 2, y: y + size / 2 });
+    const label = graphLabelBox(node, size);
     return {
-      node: entry.node,
-      tier: tiers.get(entry.slug) ?? 0,
+      node,
+      tier: tiers.get(node.slug) ?? 0,
       x,
       y,
-      width: entry.size,
-      height: entry.size,
-      size: entry.size,
-      labelWidth: entry.labelWidth,
-      labelHeight: entry.labelHeight,
-      role: resolveLearnNodeRole(entry.node),
+      width: size,
+      height: size,
+      size,
+      labelWidth: label.width,
+      labelHeight: label.height,
+      role,
     };
   });
 
-  const resolved = resolveGraphOverlaps(rawPlaced, {
-    spacing: settings.spacing,
-    nodeScale,
-    ...(isWarmStart && pinnedSlugs ? { pinnedSlugs } : {}),
-  });
-
-  let minLeft = Number.POSITIVE_INFINITY;
-  let minTop = Number.POSITIVE_INFINITY;
-  let maxRight = Number.NEGATIVE_INFINITY;
-  let maxBottom = Number.NEGATIVE_INFINITY;
-  for (const entry of resolved) {
-    const { halfW, above, below } = graphNodeFootprint(
-      entry.size,
-      entry.labelWidth,
-      entry.labelHeight,
-      nodeScale,
-    );
-    const cx = entry.x + entry.size / 2;
-    const cy = entry.y + entry.size / 2;
-    minLeft = Math.min(minLeft, cx - halfW);
-    minTop = Math.min(minTop, cy - above);
-    maxRight = Math.max(maxRight, cx + halfW);
-    maxBottom = Math.max(maxBottom, cy + below);
-  }
-
-  const shiftX = isWarmStart ? 0 : roundCoord(PADDING - minLeft);
-  const shiftY = isWarmStart ? 0 : roundCoord(PADDING - minTop);
-  const centerBySlug = new Map<string, LearnSkillTreePoint>();
-  const placed: LearnSkillTreeGeometryNode[] = resolved.map((entry) => {
-    const x = shiftX === 0 ? entry.x : roundCoord(entry.x + shiftX);
-    const y = shiftY === 0 ? entry.y : roundCoord(entry.y + shiftY);
-    centerBySlug.set(entry.node.slug, {
-      x: roundCoord(x + entry.size / 2),
-      y: roundCoord(y + entry.size / 2),
-    });
-    return shiftX === 0 && shiftY === 0 ? entry : { ...entry, x, y };
-  });
-
+  const pairKey = (raw: RawGraphEdge) =>
+    raw.from < raw.to ? `${raw.from}\u001f${raw.to}` : `${raw.to}\u001f${raw.from}`;
   const pairCounts = new Map<string, number>();
-  const pairSeen = new Map<string, number>();
   for (const raw of rawEdges) {
-    const key = raw.from < raw.to ? `${raw.from}\u001f${raw.to}` : `${raw.to}\u001f${raw.from}`;
-    pairCounts.set(key, (pairCounts.get(key) ?? 0) + 1);
+    pairCounts.set(pairKey(raw), (pairCounts.get(pairKey(raw)) ?? 0) + 1);
   }
-  const edges: LearnSkillTreeGeometryEdge[] = rawEdges.map((raw) => {
-    const a = centerBySlug.get(raw.from)!;
-    const b = centerBySlug.get(raw.to)!;
-    const pairKey = raw.from < raw.to ? `${raw.from}\u001f${raw.to}` : `${raw.to}\u001f${raw.from}`;
-    const count = pairCounts.get(pairKey) ?? 1;
-    const ordinal = pairSeen.get(pairKey) ?? 0;
-    pairSeen.set(pairKey, ordinal + 1);
-    let points: ReadonlyArray<LearnSkillTreePoint>;
-    let path: string;
-    if (count === 1) {
-      points = [a, b];
-      path = `M${a.x},${a.y}L${b.x},${b.y}`;
-    } else {
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const dist = Math.hypot(dx, dy) || 1;
-      const canonicalSign = raw.from < raw.to ? 1 : -1;
-      const offset = (ordinal - (count - 1) / 2) * 28 * canonicalSign;
-      const mx = roundCoord((a.x + b.x) / 2 - (dy / dist) * offset);
-      const my = roundCoord((a.y + b.y) / 2 + (dx / dist) * offset);
-      points = [a, { x: mx, y: my }, b];
-      path = `M${a.x},${a.y}Q${mx},${my} ${b.x},${b.y}`;
-    }
-    return raw.relationship === undefined
-      ? { id: raw.id, from: raw.from, to: raw.to, points, path }
-      : { id: raw.id, from: raw.from, to: raw.to, points, path, relationship: raw.relationship };
+  const pairSeen = new Map<string, number>();
+  const edges = rawEdges.map((raw, index): LearnSkillTreeGeometryEdge => {
+    const a = centers.get(raw.from)!;
+    const b = centers.get(raw.to)!;
+    const key = pairKey(raw);
+    const ordinal = pairSeen.get(key) ?? 0;
+    pairSeen.set(key, ordinal + 1);
+    const count = pairCounts.get(key) ?? 1;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    // Parallel links between the same two lessons spread apart; a single one bends a little.
+    const bend =
+      count === 1
+        ? index % 2
+          ? -0.07
+          : 0.07
+        : ((ordinal - (count - 1) / 2) * 28 * (raw.from < raw.to ? -1 : 1)) /
+          (Math.hypot(dx, dy) || 1);
+    const middle = {
+      x: roundCoord((a.x + b.x) / 2 + dy * bend),
+      y: roundCoord((a.y + b.y) / 2 - dx * bend),
+    };
+    return {
+      id: raw.id,
+      from: raw.from,
+      to: raw.to,
+      points: [a, middle, b],
+      path: `M${a.x},${a.y}Q${middle.x},${middle.y} ${b.x},${b.y}`,
+      ...(raw.relationship === undefined ? {} : { relationship: raw.relationship }),
+    };
   });
-
-  const width = isWarmStart
-    ? roundCoord(Math.max(maxRight - minLeft + PADDING * 2, maxRight + PADDING))
-    : roundCoord(maxRight + shiftX + PADDING);
-  const height = isWarmStart
-    ? roundCoord(Math.max(maxBottom - minTop + PADDING * 2, maxBottom + PADDING))
-    : roundCoord(maxBottom + shiftY + PADDING);
 
   return {
     mode: "graph",
     nodes: placed,
     edges,
-    width,
-    height,
+    width: roundCoord(Math.max(...xs) + shiftX + LEARN_ISLAND_SHORE),
+    height: roundCoord(Math.max(...ys) + shiftY + LEARN_ISLAND_SHORE),
   };
 }
 
@@ -2196,10 +1472,7 @@ export function layoutLearnSkillTree(
     : layoutLearnSkillTreeGeometry(nodes, options?.clusters, {
         mode,
         relationships: options?.relationships,
-        graphSettings: options?.graphSettings,
-        nodeScale: options?.nodeScale,
         previousPositions: options?.previousPositions,
-        pinnedSlugs: options?.pinnedSlugs,
         ...(mode === "path" ? { routeSlugs } : {}),
       });
   const inRouteMode = routeSlugs.length > 0;

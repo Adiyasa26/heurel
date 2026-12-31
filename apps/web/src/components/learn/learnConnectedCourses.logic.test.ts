@@ -2,10 +2,6 @@ import { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { LearnConnectedCourse, LearnTreeNodeSummary } from "@heurel/contracts/learn";
 import { describe, expect, it } from "vite-plus/test";
 import {
-  CONNECTED_CLOSED_HEIGHT,
-  CONNECTED_CLOSED_WIDTH,
-  CONNECTED_COURSE_GAP,
-  CONNECTED_OWN_COURSE_GAP,
   clearLearnConnectedRestore,
   fitLearnMapWithConnected,
   forgetLearnConnectedSession,
@@ -20,6 +16,7 @@ import {
   triggerLearnConnectedReturn,
   type LearnConnectedLayoutCache,
 } from "./learnConnectedCourses.logic";
+import { readLearnMapPlaces, saveLearnMapPlaces } from "./learnMapPlaces";
 import { layoutLearnSkillTree } from "./learnSkillTree.logic";
 
 function ownNode(slug: string, patch: Partial<LearnTreeNodeSummary> = {}): LearnTreeNodeSummary {
@@ -79,13 +76,6 @@ function makeConnectedCourse(
   };
 }
 
-function rectsOverlap(
-  a: { x: number; y: number; width: number; height: number },
-  b: { x: number; y: number; width: number; height: number },
-): boolean {
-  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
-}
-
 describe("learnConnectedCourses.logic", () => {
   const ownLayout = layoutLearnSkillTree(
     [
@@ -105,67 +95,32 @@ describe("learnConnectedCourses.logic", () => {
     { mode: "graph" },
   );
 
-  it("places connected courses beside the own course with zero overlap across open/close combinations", () => {
+  it("gives every connected course its own island, and showing or hiding one never moves another", () => {
     const cache: LearnConnectedLayoutCache = new Map();
-    const courses = [
-      makeConnectedCourse("src-1", "JavaScript", 6),
-      makeConnectedCourse("src-2", "HTML & CSS", 6),
-      makeConnectedCourse("src-3", "HTTP", 6),
-    ];
-
-    // All three open, then close the middle one (Case 31).
-    for (const openSet of [
-      new Set<string>(),
-      new Set(["src-1", "src-2", "src-3"]),
-      new Set(["src-1", "src-3"]),
-    ]) {
-      const arranged = layoutLearnConnectedCourses(ownLayout, courses, openSet, { cache });
-      expect(arranged.boxes).toHaveLength(3);
-      const ownMinX = Math.min(
-        ...ownLayout.nodes.map((n) => n.x + n.size / 2 - Math.max(n.size, n.labelWidth) / 2),
+    const courses = Array.from({ length: 10 }, (_, index) =>
+      makeConnectedCourse(`src-${index}`, `Course ${index}`, index === 3 ? 60 : 6),
+    );
+    const all = courses.map(({ sourceId }) => sourceId);
+    const middles = (open: ReadonlyArray<string>) =>
+      layoutLearnConnectedCourses(ownLayout, courses, new Set(open), { cache }).boxes.map(
+        ({ x, y, width }) => ({ x: x + width / 2, y: y + width / 2, radius: width / 2 }),
       );
-      for (const box of arranged.boxes) {
-        expect(box.x + box.width).toBeLessThanOrEqual(ownMinX - CONNECTED_OWN_COURSE_GAP + 0.01);
-      }
-      for (let i = 0; i < arranged.boxes.length; i++) {
-        for (let j = i + 1; j < arranged.boxes.length; j++) {
-          expect(rectsOverlap(arranged.boxes[i]!, arranged.boxes[j]!)).toBe(false);
+    const shown = middles(all);
+    const hidden = middles([]);
+    const mixed = all.filter((_, index) => index % 2 === 0);
+    expect(middles(mixed)).toEqual(
+      shown.map((place, index) => (index % 2 === 0 ? place : hidden[index])),
+    );
+    for (const places of [shown, hidden, middles(mixed)]) {
+      for (const [index, a] of places.entries()) {
+        for (const { node: lesson, x, y } of ownLayout.nodes) {
+          expect(Math.hypot(a.x - x, a.y - y), lesson.slug).toBeGreaterThan(a.radius);
+        }
+        for (const b of places.slice(index + 1)) {
+          expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(a.radius + b.radius);
         }
       }
-      expect(arranged.boxes[1]!.y - (arranged.boxes[0]!.y + arranged.boxes[0]!.height)).toBeCloseTo(
-        CONNECTED_COURSE_GAP,
-        3,
-      );
     }
-
-    // Opening and closing five times returns the exact same closed box coordinates (Case 2).
-    const closedFirst = layoutLearnConnectedCourses(ownLayout, [courses[0]!], new Set(), { cache });
-    for (let i = 0; i < 5; i++) {
-      layoutLearnConnectedCourses(ownLayout, [courses[0]!], new Set(["src-1"]), { cache });
-      const closedAgain = layoutLearnConnectedCourses(ownLayout, [courses[0]!], new Set(), {
-        cache,
-      });
-      expect(closedAgain.boxes[0]).toEqual(closedFirst.boxes[0]);
-      expect(closedAgain.boxes[0]!.width).toBe(CONNECTED_CLOSED_WIDTH);
-      expect(closedAgain.boxes[0]!.height).toBe(CONNECTED_CLOSED_HEIGHT);
-    }
-  });
-
-  it("stacks connected courses above the own course on narrow viewports", () => {
-    const cache: LearnConnectedLayoutCache = new Map();
-    const courses = [
-      makeConnectedCourse("src-1", "JavaScript", 4),
-      makeConnectedCourse("src-2", "HTTP", 4),
-    ];
-    const arranged = layoutLearnConnectedCourses(ownLayout, courses, new Set(["src-1"]), {
-      narrow: true,
-      cache,
-    });
-    const ownMinY = Math.min(...ownLayout.nodes.map((n) => n.y));
-    for (const box of arranged.boxes) {
-      expect(box.y + box.height).toBeLessThanOrEqual(ownMinY - CONNECTED_OWN_COURSE_GAP + 0.01);
-    }
-    expect(rectsOverlap(arranged.boxes[0]!, arranged.boxes[1]!)).toBe(false);
   });
 
   it("merges multiple closed-course buildsOn lines to one own lesson and lets the first course win on shared codes", () => {
@@ -281,7 +236,7 @@ describe("learnConnectedCourses.logic", () => {
     const box = arranged.boxes[0]!;
     const current = { x: 1000, y: 500, scale: 0.7 };
     const panned = revealLearnConnectedRect(
-      box.revealRect,
+      box,
       current,
       { width: 1200, height: 800 },
       { right: 288 },
@@ -289,7 +244,7 @@ describe("learnConnectedCourses.logic", () => {
     expect(panned.scale).toBe(0.7);
     expect(panned).not.toBe(current);
     const alreadyVisible = revealLearnConnectedRect(
-      box.revealRect,
+      box,
       panned,
       { width: 1200, height: 800 },
       { right: 288 },
@@ -310,7 +265,7 @@ describe("learnConnectedCourses.logic", () => {
       mapMode: "graph",
       selectedSlug: "types",
       selectedConnected: { sourceId: "src-js", slug: "l-0" },
-      openSourceIds: ["src-js"],
+      hiddenSourceIds: ["src-js"],
     });
 
     expect(readLearnConnectedReturn(envB, "/courses/js")).toBeNull();
@@ -327,10 +282,32 @@ describe("learnConnectedCourses.logic", () => {
       mapMode: "graph",
       selectedSlug: "types",
       selectedConnected: { sourceId: "src-js", slug: "l-0" },
-      openSourceIds: ["src-js"],
+      hiddenSourceIds: ["src-js"],
     });
     expect(secondPeek).toBe(firstPeek);
     clearLearnConnectedRestore(envA, "/courses/ts", firstPeek);
     expect(peekLearnConnectedRestore(envA, "/courses/ts")).toBeNull();
+  });
+});
+
+describe("saved lesson places", () => {
+  const course = (courseKey: string, x = 1) => ({
+    courseKey,
+    places: new Map([["intro", { x, y: 2 }]]),
+  });
+
+  it("returns lessons to their places and drops the course used longest ago", () => {
+    for (let index = 0; index < 80; index += 1) saveLearnMapPlaces([course(`c-${index}`, index)]);
+    saveLearnMapPlaces([course("c-0", 0)]);
+    saveLearnMapPlaces([course("new")]);
+
+    expect(readLearnMapPlaces("c-0")).toEqual(new Map([["intro", { x: 0, y: 2 }]]));
+    expect(readLearnMapPlaces("c-1")).toBeUndefined();
+    expect(readLearnMapPlaces("c-2")).toBeDefined();
+  });
+
+  it("works places out again when the saved ones are damaged", () => {
+    saveLearnMapPlaces([course("damaged", 1e9)]);
+    expect(readLearnMapPlaces("damaged")).toBeUndefined();
   });
 });

@@ -1,12 +1,31 @@
 import { type ReactNode, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { LearnConnectedMapFrame } from "./learnConnectedCourses.logic";
-import { SkillTokenNode, type SkillTokenNodeData } from "./LearnSkillTreeNode";
+
+import { LearnLessonTooltip, SkillTokenNode, type SkillTokenNodeData } from "./LearnSkillTreeNode";
+import { LEARN_MAP_UNIT } from "./learnMapIslands.logic";
+import {
+  forgetLearnWords,
+  learnLessonRadius,
+  learnLessonScale,
+  paintLearnLessons,
+  placeLearnIslandNames,
+  placeLearnLessonLabels,
+  readLearnIslandPalette,
+  type LearnIslandPalette,
+  type PlacedIslandName,
+  type PlacedLessonLabel,
+} from "./learnMapLessonPaint";
+import { createLearnMapOverlay } from "./learnMapOverlay";
+import { learnPathLand, paintLearnPath } from "./learnMapPathPaint";
+import type { LearnMapLand } from "./learnMapScene";
+import { mixColor, traceLearnIslandCoast, type LearnTerrainBox } from "./learnMapTerrain";
+import { createLearnTerrainLayer } from "./learnMapTerrainLayer";
 import {
   learnSkillTreeLod,
-  LEARN_SKILL_TREE_MIN_SCALE,
+  LEARN_SKILL_TREE_CUE_SCALE,
   LEARN_SKILL_TREE_MAX_SCALE,
+  LEARN_SKILL_TREE_MIN_SCALE,
+  LEARN_SKILL_TREE_OVERVIEW_SCALE,
 } from "./learnSkillTree.logic";
-import { indexMap, mapPalette, paintMap, type SkillEdgeData } from "./learnMapPaint";
 
 export type XYPosition = { x: number; y: number };
 export type Viewport = XYPosition & { zoom: number };
@@ -59,8 +78,8 @@ export function createMapCamera(initial: Viewport = { x: 0, y: 0, zoom: 1 }) {
     },
   };
 }
-type Camera = ReturnType<typeof createMapCamera>;
-export function ZoomReadout({ camera }: { camera: Camera }) {
+export type LearnMapCamera = ReturnType<typeof createMapCamera>;
+export function ZoomReadout({ camera }: { camera: LearnMapCamera }) {
   const percent = useSyncExternalStore(camera.subscribe, () => Math.round(camera.get().zoom * 100));
   return (
     <span
@@ -71,326 +90,343 @@ export function ZoomReadout({ camera }: { camera: Camera }) {
     </span>
   );
 }
+
+export interface LearnMapIslandTitle {
+  readonly id: string;
+  readonly title: string;
+  readonly detail: string | null;
+  readonly own: boolean;
+}
+
 interface Props {
-  camera: Camera;
+  camera: LearnMapCamera;
   size: { width: number; height: number };
+  /** Room on the right that the details card covers. */
+  readonly insetRight: number;
+  readonly graph: boolean;
   nodes: readonly SkillTokenNodeData[];
-  edges: readonly SkillEdgeData[];
-  readonly frames?: ReadonlyArray<LearnConnectedMapFrame> | undefined;
-  /** World-space interactive controls (closed big nodes, open frame headers, menus) that stay real buttons even above 64 lessons. */
-  readonly worldOverlay?: ReactNode | undefined;
-  readonly animateNodes?: boolean | undefined;
-  readonly animationScopeKey?: string | undefined;
+  /** Graph mode's islands and links; null in Path. */
+  readonly land: LearnMapLand | null;
+  readonly islands: ReadonlyArray<LearnMapIslandTitle>;
+  /** The lesson pointed at or reached with the keyboard: the rest steps back. */
+  readonly probe: string | null;
+  /** Course names, edge pills and buttons that `createLearnMapOverlay` puts in place. */
+  readonly overlay?: ReactNode | undefined;
   routeActive: boolean;
   onReveal: (id: string) => void;
   onMenu: (e: React.MouseEvent<HTMLElement>, id: string) => void;
   onMove: (view: Viewport) => void;
-  onDropNode: (id: string, pos: XYPosition) => void;
 }
-type Drag = XYPosition & { id: string };
 type Gesture = {
   start: XYPosition;
   view: Viewport;
-  node?: Drag | undefined;
   distance: number;
   moved: boolean;
 };
 
-type Spring = XYPosition & { vx: number; vy: number; tx: number; ty: number };
-type Motion = {
-  springs: Map<string, Spring>;
-  live: Map<string, Spring>;
-  scope: string | undefined;
-  previous: number;
-  retargeted: number;
-};
+/** Room beside a course name for its menu. */
+const NAME_MENU_WIDTH = 25;
+const LOD_ZOOM = {
+  overview: LEARN_SKILL_TREE_MIN_SCALE,
+  detail: LEARN_SKILL_TREE_OVERVIEW_SCALE,
+  cue: LEARN_SKILL_TREE_CUE_SCALE,
+} as const;
+/** The zoom counts as resting after this long, and the land is painted sharp again. */
+const REST_MS = 120;
+/** Names and labels keep their places while the zoom stays this close to the one they fit. */
+const isNearZoom = (zoom: number, placed: number) => zoom / placed >= 0.6 && zoom / placed <= 1.7;
 
-function neighborOrigins(
-  springs: ReadonlyMap<string, Spring>,
-  index: ReturnType<typeof indexMap>,
-  edges: readonly SkillEdgeData[],
-) {
-  const origins = new Map<string, XYPosition>();
-  const consider = (id: string, other: string) => {
-    if (springs.has(id)) return;
-    const target = index.byId.get(id)?.entry;
-    const neighbor = springs.get(other);
-    if (!target || !neighbor) return;
-    const best = origins.get(id);
-    if (
-      !best ||
-      Math.hypot(neighbor.x - target.x, neighbor.y - target.y) <
-        Math.hypot(best.x - target.x, best.y - target.y)
-    ) {
-      origins.set(id, neighbor);
-    }
-  };
-  for (const { fromKey, toKey } of edges) {
-    consider(fromKey, toKey);
-    consider(toKey, fromKey);
-  }
-  return origins;
-}
-
-function retarget(
-  motion: Motion,
-  index: ReturnType<typeof indexMap>,
-  edges: readonly SkillEdgeData[],
-  animate: boolean,
-) {
-  const { springs, live } = motion;
-  for (const id of springs.keys()) {
-    if (!index.byId.has(id)) {
-      springs.delete(id);
-      live.delete(id);
-    }
-  }
-  const origins =
-    animate && springs.size && springs.size < index.byId.size
-      ? neighborOrigins(springs, index, edges)
-      : null;
-  let changed = false;
-  for (const [id, data] of index.byId) {
-    const { entry } = data;
-    const { x: tx, y: ty } = entry;
-    const instant = data.animatePosition === false;
-    let spring = springs.get(id);
-    if (!spring) {
-      const { x, y } = instant ? entry : (origins?.get(id) ?? entry);
-      spring = { x, y, vx: 0, vy: 0, tx, ty };
-      springs.set(id, spring);
-      if (x === tx && y === ty) continue;
-    } else if (spring.tx === tx && spring.ty === ty) continue;
-    if (instant) {
-      spring.x = spring.tx = tx;
-      spring.y = spring.ty = ty;
-      spring.vx = spring.vy = 0;
-      live.delete(id);
-      continue;
-    }
-    spring.tx = tx;
-    spring.ty = ty;
-    if (spring.x === tx && spring.y === ty && !spring.vx && !spring.vy) {
-      live.delete(id);
-      continue;
-    }
-    live.set(id, spring);
-    changed = true;
-  }
-  if (changed) motion.previous = motion.retargeted = performance.now();
-}
-
-const omega = Math.sqrt(260);
-function advance(motion: Motion, now: number, dragging: string | undefined) {
-  if (now - motion.retargeted >= 600) return false;
-  const dt = Math.max(0, Math.min(0.05, (now - motion.previous) / 1000));
-  motion.previous = now;
-  const decay = Math.exp(-omega * dt);
-  let moving = false;
-  for (const [id, s] of motion.live) {
-    if (dragging === id) continue;
-    // Exact critically damped solution, stable even when a frame takes 50 ms.
-    const dx = s.x - s.tx,
-      dy = s.y - s.ty;
-    const ax = s.vx + omega * dx,
-      ay = s.vy + omega * dy;
-    s.x = s.tx + (dx + ax * dt) * decay;
-    s.y = s.ty + (dy + ay * dt) * decay;
-    s.vx = (s.vx - omega * ax * dt) * decay;
-    s.vy = (s.vy - omega * ay * dt) * decay;
-    // Momentum from an earlier target can carry the spring past a closer one.
-    if (dx * (s.x - s.tx) < 0) {
-      s.x = s.tx;
-      s.vx = 0;
-    }
-    if (dy * (s.y - s.ty) < 0) {
-      s.y = s.ty;
-      s.vy = 0;
-    }
-    if (Math.hypot(s.tx - s.x, s.ty - s.y) >= 0.25 || Math.hypot(s.vx, s.vy) >= 1) moving = true;
-  }
-  return moving;
-}
+const center = ({ entry }: SkillTokenNodeData) => ({
+  x: entry.x + entry.size / 2,
+  y: entry.y + entry.size / 2,
+});
 
 export function MapSurface({
   camera,
   size,
+  insetRight,
+  graph,
   nodes,
-  edges,
-  frames = [],
-  worldOverlay,
-  animateNodes = false,
-  animationScopeKey,
+  land,
+  islands,
+  probe,
+  overlay,
   routeActive,
   onMove,
-  onDropNode,
   onMenu,
   onReveal,
 }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null),
-    layer = useRef<HTMLDivElement>(null);
-  const index = indexMap(nodes);
+    layer = useRef<HTMLDivElement>(null),
+    overlayHost = useRef<HTMLDivElement>(null);
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const pointed = probe === null ? undefined : byId.get(probe);
   const pendingFocus = useRef<string | null>(null);
   const focusedKeyRef = useRef<string | null>(null);
   const [keyboardNode, setKeyboardNode] = useState<string | null>(null);
-  // Keep full controls on small maps. Above this size only the active tokens need rich DOM.
+  // Keep full controls on small maps. Above this size only the active lessons need rich DOM.
   const large = nodes.length > 64;
-  const compact = large && !!nodes[0]?.graph;
-  const zoom = useSyncExternalStore(
-    camera.subscribe,
-    () => Math.round(camera.get().zoom * 100) / 100,
-  );
-  const [dragging, setDragging] = useState<string | null>(null);
-  const drag = useRef<Drag | null>(null);
-  const tokens = useRef(new Map<string, HTMLElement>());
-  const motion = useRef<Motion>({
-    springs: new Map(),
-    live: new Map(),
-    scope: animationScopeKey,
-    previous: 0,
-    retargeted: 0,
+  const compact = large && graph;
+  const virtual = large && !graph;
+  // Graph lessons follow the zoom in CSS, so only the change to another level of detail renders them.
+  const zoom = useSyncExternalStore(camera.subscribe, () => {
+    const now = camera.get().zoom;
+    return graph ? LOD_ZOOM[learnSkillTreeLod(now)] : Math.round(now * 100) / 100;
   });
   const pointers = useRef(new Map<number, XYPosition>());
   const gesture = useRef<Gesture | null>(null);
   const suppress = useRef(false);
-  const draw = useRef<() => void>(() => {});
-  const paletteRef = useRef<ReturnType<typeof mapPalette> | null>(null);
+  const redraw = useRef<() => void>(() => {});
+  const [palette, setPalette] = useState<LearnIslandPalette | null>(null);
+  const terrainRef = useRef<ReturnType<typeof createLearnTerrainLayer> | null>(null);
+  const placedNames = useRef<{
+    readonly land: LearnMapLand;
+    readonly islands: Props["islands"];
+    readonly font: string;
+    readonly zoom: number;
+    readonly names: ReadonlyArray<PlacedIslandName>;
+  } | null>(null);
+  const placedLabels = useRef<{
+    readonly nodes: Props["nodes"];
+    readonly names: ReadonlyArray<PlacedIslandName>;
+    readonly probe: string | null;
+    readonly labels: ReadonlyArray<PlacedLessonLabel>;
+  } | null>(null);
+  const zoomed = useRef({ zoom: 0, at: 0 });
   const [range, setRange] = useState({ min: -512, max: 1536 });
-  const virtual = large && !compact;
-  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- refresh canvas palette on theme changes without re-running on node hover/selection
+
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- the canvas needs plain colors read from the theme, again whenever it changes
   useLayoutEffect(() => {
-    const el = canvas.current;
-    if (!el) return;
+    const element = canvas.current;
+    if (!element) return;
+    let known = "";
     const refresh = () => {
-      paletteRef.current = mapPalette(el);
-      draw.current();
+      const next = readLearnIslandPalette(element);
+      const key = JSON.stringify(next);
+      if (key === known) return;
+      known = key;
+      setPalette(next);
     };
-    paletteRef.current = mapPalette(el);
+    refresh();
     const observer = new MutationObserver(refresh);
-    observer.observe(document.documentElement, {
+    observer.observe(element.ownerDocument.documentElement, {
       attributes: true,
       attributeFilter: ["class", "style", "data-theme"],
     });
-    window.addEventListener("resize", refresh);
+    // Names are measured with the app's font, which can arrive after the first paint.
+    let mounted = true;
+    void element.ownerDocument.fonts.ready.then(() => {
+      if (!mounted) return;
+      forgetLearnWords();
+      placedNames.current = null;
+      placedLabels.current = null;
+      redraw.current();
+    });
     return () => {
+      mounted = false;
       observer.disconnect();
-      window.removeEventListener("resize", refresh);
+      terrainRef.current?.release();
+      terrainRef.current = null;
     };
   }, []);
-  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- synchronize the backing store and the interactive layer with the camera
+
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- synchronize the canvas, the lesson buttons and the course names with the camera
   useLayoutEffect(() => {
-    const el = canvas.current,
-      overlay = layer.current;
-    if (!el || !overlay) return;
-    const ctx = el.getContext("2d");
-    if (!ctx) return;
-    const state = motion.current;
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    const switched = state.scope !== animationScopeKey;
-    if (switched) {
-      state.scope = animationScopeKey;
-      gesture.current = null;
-      pointers.current.clear();
-      if (drag.current) {
-        drag.current = null;
-        setDragging(null);
-      }
+    const element = canvas.current,
+      buttons = layer.current,
+      host = overlayHost.current;
+    const ctx = element?.getContext("2d", { alpha: false });
+    if (!element || !buttons || !host || !ctx || !palette) return;
+    const { width, height } = size;
+    if (width <= 0 || height <= 0) return;
+    const view = element.ownerDocument.defaultView ?? window;
+    const ratio = view.devicePixelRatio || 1;
+    const pixelWidth = Math.round(width * ratio),
+      pixelHeight = Math.round(height * ratio);
+    if (element.width !== pixelWidth || element.height !== pixelHeight) {
+      element.width = pixelWidth;
+      element.height = pixelHeight;
     }
-    const animate = animateNodes && !switched && !reduced?.matches;
-    retarget(state, index, edges, animate);
-    let frame = 0;
-    const render = (settle: boolean) => {
-      let palette = paletteRef.current;
-      if (!palette) {
-        palette = mapPalette(el);
-        paletteRef.current = palette;
-      }
-      const moving = drag.current;
-      if (moving) {
-        const spring = state.springs.get(moving.id);
-        if (spring) {
-          spring.x = moving.x;
-          spring.y = moving.y;
-          spring.vx = spring.vy = 0;
-          state.live.set(moving.id, spring);
-        }
-      }
-      for (const [id, spring] of state.live) {
-        if (settle && id !== moving?.id) {
-          spring.x = spring.tx;
-          spring.y = spring.ty;
-          spring.vx = spring.vy = 0;
-          state.live.delete(id);
-        }
-        const token = tokens.current.get(id);
-        if (token) token.style.transform = translate(spring);
-      }
-      paintMap(
-        ctx,
-        camera.get(),
-        size,
-        nodes,
-        edges,
-        index,
-        palette,
-        state.live,
-        compact,
-        moving?.id,
-        frames,
-      );
-    };
-    const tick = (now: number) => {
-      frame = 0;
-      const moving = state.live.size > 0 && advance(state, now, drag.current?.id);
-      render(!moving);
-      if (moving) frame = requestAnimationFrame(tick);
-    };
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(tick);
-    };
-    const syncViewport = () => {
-      const view = camera.get();
-      overlay.style.transform =
-        "translate(" + view.x + "px," + view.y + "px) scale(" + view.zoom + ")";
+    const placeOverlay = overlay ? createLearnMapOverlay(host) : undefined;
+    const coasts = land?.islands.map(traceLearnIslandCoast) ?? [];
+    let frame = 0,
+      again = false,
+      rest: ReturnType<typeof setTimeout> | undefined;
+
+    const paint = () => {
+      const camView = camera.get();
+      const { x, y, zoom: scale } = camView;
+      buttons.style.transform = `translate(${x}px,${y}px) scale(${scale})`;
       if (virtual) {
-        const min = Math.floor(-view.y / view.zoom / 512) * 512 - 512,
-          max = Math.ceil((size.height - view.y) / view.zoom / 512) * 512 + 512;
+        const min = Math.floor(-y / scale / 512) * 512 - 512,
+          max = Math.ceil((height - y) / scale / 512) * 512 + 512;
         setRange((prev) => (prev.min === min && prev.max === max ? prev : { min, max }));
       }
+      if (!graph || !land) {
+        buttons.style.setProperty("--map-zoom", String(scale));
+        paintLearnPath(ctx, { view: camView, size, ratio, nodes, palette });
+        return;
+      }
+      const now = performance.now();
+      if (zoomed.current.zoom !== scale) {
+        const first = zoomed.current.zoom === 0;
+        zoomed.current = { zoom: scale, at: first ? 0 : now };
+        clearTimeout(rest);
+        rest = setTimeout(request, REST_MS + 10);
+      }
+      const resting = now - zoomed.current.at >= REST_MS;
+      // This effect can start again in the middle of a zoom, which stops the earlier timer.
+      if (!resting) rest ??= setTimeout(request, REST_MS + 10);
+      if (resting) {
+        // Each change restyles every button, too slow for a moving zoom. They are see-through, so
+        // until the zoom rests it does not show that they grow with the map.
+        buttons.style.setProperty("--map-zoom", String(scale));
+        buttons.style.setProperty("--lesson-scale", String(learnLessonScale(scale)));
+      }
+
+      let names = placedNames.current;
+      if (
+        !names ||
+        names.land !== land ||
+        names.islands !== islands ||
+        names.font !== palette.font ||
+        !isNearZoom(scale, names.zoom) ||
+        (resting && names.zoom !== scale)
+      ) {
+        names = {
+          land,
+          islands,
+          font: palette.font,
+          zoom: scale,
+          names: placeLearnIslandNames(
+            islands.flatMap((island) => {
+              const at = land.islands.findIndex(({ id }) => id === island.id);
+              return at < 0 ? [] : [{ ...island, coast: coasts[at]! }];
+            }),
+            LEARN_MAP_UNIT * scale,
+            palette.font,
+            { beside: NAME_MENU_WIDTH },
+          ),
+        };
+        placedNames.current = names;
+      }
+      let labels = placedLabels.current;
+      if (
+        !labels ||
+        labels.nodes !== nodes ||
+        labels.names !== names.names ||
+        labels.probe !== probe
+      ) {
+        const free: LearnTerrainBox | undefined =
+          probe === null ? undefined : [4 - x, 4 - y, width - insetRight - 4 - x, height - 4 - y];
+        labels = {
+          nodes,
+          names: names.names,
+          probe,
+          labels: placeLearnLessonLabels(
+            nodes,
+            names.zoom,
+            names.names.map(({ box }) => box),
+            palette.font,
+            probe,
+            free,
+          ),
+        };
+        placedLabels.current = labels;
+      }
+
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = mixColor(palette.paper, palette.terrain.ground, 0.5);
+      ctx.fillRect(0, 0, pixelWidth, pixelHeight);
+      const terrain = (terrainRef.current ??= createLearnTerrainLayer(
+        () => redraw.current(),
+        LEARN_MAP_UNIT,
+      ));
+      const { terrain: colors } = palette;
+      terrain.setScene(land.key + JSON.stringify(colors), { ...land, colors });
+      const boxes = names.names.map(({ box }) => box);
+      terrain.draw(ctx, camView, size, ratio, resting, () => boxes);
+
+      // A name keeps its size, so only its place follows the zoom.
+      const grown = scale / names.zoom;
+      const nameSpots = new Map(
+        names.names.map((name) => [
+          name.id,
+          { x: name.x * grown + x, y: (name.y + 22) * grown - 22 + y },
+        ]),
+      );
+      const shown = paintLearnLessons(ctx, {
+        view: camView,
+        size,
+        insetRight,
+        ratio,
+        nodes,
+        links: land.links,
+        labels: labels.labels,
+        gaps: names.names.map(({ id, box }) => {
+          const spot = nameSpots.get(id)!;
+          const half = (box[2] - box[0]) / 2;
+          return [spot.x - half, spot.y - 12, spot.x + half, spot.y - 12 + box[3] - box[1]];
+        }),
+        probe,
+        unit: LEARN_MAP_UNIT,
+        tints: land.tints,
+        palette,
+      });
+      const unit = LEARN_MAP_UNIT * scale;
+      placeOverlay?.({
+        size,
+        insetRight,
+        islands: land.islands.map(({ id }, index) => {
+          const [left, top, right, bottom] = coasts[index]!.box;
+          return {
+            id,
+            box: [left * unit + x, top * unit + y, right * unit + x, bottom * unit + y],
+            name: nameSpots.get(id),
+          };
+        }),
+        lessons: nodes.map((data) => {
+          const at = center(data);
+          return {
+            x: at.x * scale + x,
+            y: at.y * scale + y,
+            radius: learnLessonRadius(data, scale),
+          };
+        }),
+        labels: shown.map((label) => [
+          label.x - label.width / 2 - 2,
+          label.y - 1,
+          label.x + label.width / 2 + 2,
+          label.y + label.height + 1,
+        ]),
+        quiet: probe !== null,
+        pointed: probe === null ? -1 : nodes.findIndex((data) => data.id === probe),
+      });
     };
-    const snap = () => {
-      cancelAnimationFrame(frame);
-      frame = 0;
-      render(true);
+    // At once for the first move of a frame, so the map stays under the pointer; the rest wait.
+    const request = () => {
+      if (frame) {
+        again = true;
+        return;
+      }
+      paint();
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (!again) return;
+        again = false;
+        request();
+      });
     };
-    reduced?.addEventListener?.("change", snap);
-    const unsubscribe = camera.subscribe(() => {
-      syncViewport();
-      render(false);
-    });
-    draw.current = schedule;
-    syncViewport();
-    render(!animate);
-    const activeSprings =
-      state.live.size - (drag.current && state.live.has(drag.current.id) ? 1 : 0);
-    if (activeSprings > 0) schedule();
+    redraw.current = request;
+    const unsubscribe = camera.subscribe(request);
+    request();
     return () => {
       unsubscribe();
       cancelAnimationFrame(frame);
-      reduced?.removeEventListener?.("change", snap);
+      clearTimeout(rest);
+      redraw.current = () => {};
     };
-  }, [
-    camera,
-    size,
-    nodes,
-    edges,
-    frames,
-    index,
-    compact,
-    virtual,
-    animateNodes,
-    animationScopeKey,
-  ]);
+  }, [camera, size, insetRight, graph, nodes, land, islands, probe, overlay, palette, virtual]);
 
   const move = (next: Viewport) => {
     camera.move(next, 0);
@@ -412,7 +448,7 @@ export function MapSurface({
     const key = focusedKeyRef.current;
     const host = layer.current;
     if (!key || !host) return;
-    if (!index.byId.has(key)) {
+    if (!byId.has(key)) {
       focusedKeyRef.current = null;
       return;
     }
@@ -429,7 +465,7 @@ export function MapSurface({
         button.focus({ preventScroll: true });
       }
     }
-  }, [index]);
+  }, [byId]);
 
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- wheel needs a non-passive listener to prevent native page zoom
   useLayoutEffect(() => {
@@ -453,13 +489,24 @@ export function MapSurface({
     return () => el.removeEventListener("wheel", wheel);
   }, [camera, zoomAt, move]);
 
-  const point = (e: React.PointerEvent<HTMLDivElement>) => {
+  const point = (e: React.MouseEvent<HTMLElement>) => {
     const b = e.currentTarget.getBoundingClientRect();
     return { x: e.clientX - b.left, y: e.clientY - b.top };
   };
   const hit = (p: XYPosition) => {
     const v = camera.get();
-    return index.hit((p.x - v.x) / v.zoom, (p.y - v.y) / v.zoom, motion.current.live);
+    let best: SkillTokenNodeData | undefined;
+    let nearest = Infinity;
+    for (const data of nodes) {
+      if (data.offRoute) continue;
+      const at = center(data);
+      const distance = Math.hypot(at.x * v.zoom + v.x - p.x, at.y * v.zoom + v.y - p.y);
+      const radius = graph ? learnLessonRadius(data, v.zoom) : (data.entry.size / 2) * v.zoom;
+      if (distance >= nearest || distance > radius + 7) continue;
+      best = data;
+      nearest = distance;
+    }
+    return best;
   };
   const pinch = () => {
     const [a, b] = pointers.current.values();
@@ -469,40 +516,14 @@ export function MapSurface({
       distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
     };
   };
-  const release = (drop: boolean) => {
-    const moving = drag.current;
-    if (!moving) return;
-    const { id, x, y } = moving;
-    const spring = motion.current.springs.get(id);
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    if (spring) {
-      spring.vx = spring.vy = 0;
-      if (drop || (animateNodes && !reduced)) {
-        spring.x = x;
-        spring.y = y;
-        motion.current.live.set(id, spring);
-        motion.current.retargeted = performance.now();
-      } else {
-        spring.x = spring.tx;
-        spring.y = spring.ty;
-        motion.current.live.delete(id);
-      }
-      const token = tokens.current.get(id);
-      if (token) token.style.transform = translate(spring);
-    }
-    drag.current = null;
-    setDragging(null);
-    if (drop) onDropNode(id, { x, y });
-    draw.current();
-  };
   const finish = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!pointers.current.delete(e.pointerId)) return;
     const g = gesture.current;
     const next = pointers.current.values().next().value;
     gesture.current = next ? { start: next, view: camera.get(), distance: 0, moved: true } : null;
-    release(e.type === "pointerup");
     suppress.current = !!g?.moved;
   };
+  const pathLand = palette && !graph ? learnPathLand(palette).middle : undefined;
   return (
     <div
       className="group/canvas absolute inset-0 touch-none overflow-hidden bg-background"
@@ -510,6 +531,12 @@ export function MapSurface({
       data-testid="learn-skill-tree-canvas"
       data-lod={learnSkillTreeLod(zoom)}
       data-route-mode={routeActive ? "route" : "full"}
+      style={
+        {
+          "--map-land": pathLand,
+          "--map-on-tone": palette?.dark ? "#251B13" : "#ffffff",
+        } as React.CSSProperties
+      }
       onPointerLeave={() => {
         if (compact && !gesture.current) nodes[0]?.onHover(null);
       }}
@@ -518,24 +545,18 @@ export function MapSurface({
         if (
           e.button !== 0 ||
           !(e.target instanceof Element) ||
+          // Menus and dialogs opened from the map sit elsewhere in the page, but React sends their events here.
+          !e.currentTarget.contains(e.target) ||
           e.target.closest("button:not([data-node-key]), [data-connected-course-control]")
         )
           return;
         const p = point(e);
+        camera.cancel();
         pointers.current.set(e.pointerId, p);
         const pair = pinch();
-        if (pair) release(true);
-        const target = e.target.closest<HTMLElement>("[data-node-key]")?.dataset.nodeKey;
-        const data = target ? index.byId.get(target) : hit(p);
-        let node: Drag | undefined;
-        if (data?.graph && data.draggable !== false) {
-          const id = data.id;
-          const { x, y } = motion.current.live.get(id) ?? data.entry;
-          node = { id, x, y };
-        }
         gesture.current = pair
           ? { ...pair, view: camera.get(), moved: true }
-          : { start: p, view: camera.get(), node, distance: 0, moved: false };
+          : { start: p, view: camera.get(), distance: 0, moved: false };
         if (
           e.target instanceof HTMLElement &&
           e.currentTarget.hasPointerCapture(e.pointerId) === false &&
@@ -561,13 +582,7 @@ export function MapSurface({
           dy = p.y - g.start.y;
         if (!g.moved && Math.hypot(dx, dy) < 3) return;
         g.moved = true;
-        if (g.node) {
-          const { id, x, y } = g.node;
-          const pos = { id, x: x + dx / g.view.zoom, y: y + dy / g.view.zoom };
-          if (!drag.current) setDragging(id);
-          drag.current = pos;
-          draw.current();
-        } else move({ ...g.view, x: g.view.x + dx, y: g.view.y + dy });
+        move({ ...g.view, x: g.view.x + dx, y: g.view.y + dy });
       }}
       onPointerUp={finish}
       onPointerCancel={finish}
@@ -583,8 +598,7 @@ export function MapSurface({
       <canvas
         ref={canvas}
         onContextMenu={(e) => {
-          const b = e.currentTarget.getBoundingClientRect();
-          const token = hit({ x: e.clientX - b.left, y: e.clientY - b.top });
+          const token = hit(point(e));
           if (token) {
             e.stopPropagation();
             onMenu(e, token.id);
@@ -592,27 +606,18 @@ export function MapSurface({
         }}
         className="absolute inset-0 size-full"
         aria-hidden="true"
-        onClick={(e) => {
-          const b = e.currentTarget.getBoundingClientRect();
-          hit({ x: e.clientX - b.left, y: e.clientY - b.top })?.onSelect();
-        }}
-        onDoubleClick={(e) => {
-          const b = e.currentTarget.getBoundingClientRect();
-          hit({ x: e.clientX - b.left, y: e.clientY - b.top })?.onOpen();
-        }}
+        onClick={(e) => hit(point(e))?.onSelect()}
+        onDoubleClick={(e) => hit(point(e))?.onOpen()}
       />
       <div
         ref={layer}
         data-map-layer=""
         className="pointer-events-none absolute left-0 top-0 origin-top-left"
       >
-        {worldOverlay}
         {nodes.map((data) => {
           const { id, entry, selected, spotlight } = data;
-          const moving = id === dragging;
           if (
             keyboardNode !== id &&
-            !moving &&
             !selected &&
             !spotlight &&
             ((virtual && (entry.y < range.min || entry.y > range.max)) || compact)
@@ -638,6 +643,7 @@ export function MapSurface({
               </button>
             );
           }
+          const at = graph ? center(data) : entry;
           return (
             <div
               key={id}
@@ -645,19 +651,11 @@ export function MapSurface({
               data-course={data.courseSourceId ?? undefined}
               data-map-node=""
               ref={(el) => {
-                if (!el) {
-                  tokens.current.delete(id);
-                  return;
-                }
-                tokens.current.set(id, el);
-                const pos = motion.current.live.get(id);
-                if (pos) el.style.transform = translate(pos);
-                if (pendingFocus.current === id) {
-                  pendingFocus.current = null;
-                  el.querySelector<HTMLElement>("button[data-node-key]")?.focus({
-                    preventScroll: true,
-                  });
-                }
+                if (!el || pendingFocus.current !== id) return;
+                pendingFocus.current = null;
+                el.querySelector<HTMLElement>("button[data-node-key]")?.focus({
+                  preventScroll: true,
+                });
               }}
               onFocus={() => {
                 focusedKeyRef.current = id;
@@ -671,18 +669,28 @@ export function MapSurface({
               }}
               className="absolute left-0 top-0"
               style={{
-                transform: translate(entry),
-                zIndex: moving ? 3 : spotlight ? 2 : selected ? 1 : 0,
+                transform: `translate(${at.x}px,${at.y}px)`,
+                zIndex: spotlight ? 2 : selected ? 1 : 0,
               }}
             >
-              <SkillTokenNode data={data} dragging={moving} zoom={zoom} />
+              <SkillTokenNode data={data} zoom={zoom} />
             </div>
           );
         })}
       </div>
+      <div ref={overlayHost} className="pointer-events-none absolute inset-0 overflow-hidden">
+        {overlay}
+        {pointed ? (
+          <div
+            data-lesson-tip=""
+            data-testid="learn-lesson-tip"
+            role="tooltip"
+            className="invisible absolute top-0 left-0 z-10 rounded-lg border bg-popover px-2.5 py-2 text-xs text-popover-foreground shadow-md"
+          >
+            <LearnLessonTooltip data={pointed} />
+          </div>
+        ) : null}
+      </div>
     </div>
   );
-}
-function translate(p: XYPosition) {
-  return "translate(" + p.x + "px," + p.y + "px)";
 }

@@ -7,8 +7,6 @@ import type {
   LearnTreeNodeSummary,
 } from "@heurel/contracts/learn";
 import {
-  DEFAULT_LEARN_GRAPH_SETTINGS,
-  LEARN_SKILL_LABEL_GAP,
   LEARN_SKILL_TREE_MAX_SCALE,
   LEARN_SKILL_TREE_MIN_SCALE,
   layoutLearnSkillTreeGeometry,
@@ -19,9 +17,17 @@ import {
   type LearnConnectedMapLayer,
   type LearnConnectedMapNode,
   type LearnMapResultMark,
-  type LearnSkillTreeLayout,
+  type LearnSkillTreeGeometry,
   type LearnSkillTreeView,
 } from "./learnSkillTree.logic";
+
+import {
+  LEARN_CLOSED_ISLAND_RADIUS,
+  LEARN_ISLAND_SHORE,
+  type LearnIslandArrangement,
+  type LearnMapPoint,
+  placeLearnIslands,
+} from "./learnMapIslands.logic";
 
 export interface LearnConnectedMapInset {
   readonly left?: number;
@@ -30,12 +36,8 @@ export interface LearnConnectedMapInset {
   readonly bottom?: number;
 }
 
-export const CONNECTED_CLOSED_WIDTH = 330;
-export const CONNECTED_CLOSED_HEIGHT = 212;
-export const CONNECTED_FRAME_HEADER_HEIGHT = 96;
-const CONNECTED_FRAME_PADDING = 48;
-export const CONNECTED_COURSE_GAP = 48;
-export const CONNECTED_OWN_COURSE_GAP = 100;
+/** Height kept free above a fitted map, where the top island's name goes. */
+const MAP_FIT_TOP_PX = 72;
 
 export interface LearnConnectedRect {
   readonly x: number;
@@ -63,12 +65,6 @@ export interface LearnConnectedCourseBox extends LearnConnectedRect {
   readonly resultsAt: string | undefined;
   readonly newer: boolean;
   readonly isWriting: boolean;
-  /** Bounds of the frame heading and its earliest lessons, for panning into view on Show lessons. */
-  readonly revealRect: LearnConnectedRect;
-}
-
-export interface LearnConnectedMapFrame extends LearnConnectedRect {
-  readonly sourceId: string;
 }
 
 export interface LearnConnectedBuildsOnLink {
@@ -81,14 +77,13 @@ export interface LearnConnectedBuildsOnLink {
 
 export interface LearnConnectedCrossEdge extends LearnConnectedMapEdge {
   readonly sourceId: string;
-  /** Present when the connected course is closed so the line starts on the closed big node's edge. */
+  /** Present when the connected course is closed so the line starts in the middle of its island. */
   readonly fromPoint?: { readonly x: number; readonly y: number } | undefined;
   readonly connectedSlugs: ReadonlyArray<string>;
 }
 
 export interface LearnConnectedMapArrangement {
   readonly boxes: ReadonlyArray<LearnConnectedCourseBox>;
-  readonly frames: ReadonlyArray<LearnConnectedMapFrame>;
   readonly layers: ReadonlyArray<LearnConnectedMapLayer>;
   readonly crossEdges: ReadonlyArray<LearnConnectedCrossEdge>;
   readonly buildsOnByOwnSlug: ReadonlyMap<string, ReadonlyArray<LearnConnectedBuildsOnLink>>;
@@ -96,8 +91,9 @@ export interface LearnConnectedMapArrangement {
 
 interface CachedConnectedCourseLayout {
   readonly structureKey: string;
-  readonly innerWidth: number;
-  readonly innerHeight: number;
+  /** Middle of the lessons, and the distance from it to the shore. */
+  readonly center: LearnMapPoint;
+  readonly radius: number;
   readonly nodes: ReadonlyArray<{
     readonly lesson: LearnConnectedLesson;
     readonly x: number;
@@ -118,13 +114,12 @@ interface CachedConnectedCourseLayout {
     readonly fromSlug: string;
     readonly toSlug: string;
     readonly points: ReadonlyArray<{ readonly x: number; readonly y: number }>;
-    readonly path: string;
     readonly relationship: LearnConnectedCoursePicture["relationships"][number]["kind"] | undefined;
   }>;
-  /** Bounds (relative to inner origin 0,0) covering the earliest lessons so Show lessons brings them in view. */
-  readonly firstLessonsBounds: LearnConnectedRect | null;
 }
 
+/** Corners of a connected course's lessons, by slug. */
+export type LearnConnectedPlaces = ReadonlyMap<string, LearnMapPoint>;
 export type LearnConnectedLayoutCache = Map<string, CachedConnectedCourseLayout>;
 
 const MAX_DEFAULT_LAYOUT_CACHE = 64;
@@ -134,12 +129,16 @@ function readOrComputeConnectedPictureLayout(
   sourceId: string,
   picture: LearnConnectedCoursePicture,
   cache?: LearnConnectedLayoutCache | undefined,
+  savedPlaces?: ((sourceId: string) => LearnConnectedPlaces | undefined) | undefined,
 ): CachedConnectedCourseLayout {
   const structureKey = connectedPictureStructureKey(picture);
   if (cache) {
     const existing = cache.get(sourceId);
     if (existing && existing.structureKey === structureKey) return existing;
-    const built = layoutConnectedPictureUncached(structureKey, picture);
+    const previous = existing
+      ? new Map(existing.nodes.map(({ lesson, x, y }) => [lesson.slug, { x, y }]))
+      : savedPlaces?.(sourceId);
+    const built = layoutConnectedPictureUncached(structureKey, picture, previous);
     cache.set(sourceId, built);
     return built;
   }
@@ -177,6 +176,21 @@ export function summarizeLearnConnectedCourse(
   };
 }
 
+/** What the learner can do with a connected course from the map or from its lists. */
+export function learnConnectedCourseAbilities(course: LearnConnectedCourse): {
+  readonly show: boolean;
+  readonly goTo: boolean;
+  readonly update: boolean;
+} {
+  const reachable = course.source !== "missing" && course.source !== "unchecked";
+  return {
+    show: course.picture !== undefined && course.picture.lessons.length > 0,
+    goTo: reachable && course.workspaceRoot !== undefined,
+    update:
+      reachable && course.source !== "unreadable" && (course.newer || course.picture === undefined),
+  };
+}
+
 export function resolveConnectedLessonResultMark(
   course: LearnConnectedCourse,
   slug: string,
@@ -207,6 +221,7 @@ function connectedPictureStructureKey(picture: LearnConnectedCoursePicture): str
 function layoutConnectedPictureUncached(
   structureKey: string,
   picture: LearnConnectedCoursePicture,
+  previousPositions?: LearnConnectedPlaces | undefined,
 ): CachedConnectedCourseLayout {
   const clusterById = new Map(picture.clusters.map((cluster) => [cluster.id, cluster]));
   const summaries: LearnTreeNodeSummary[] = picture.lessons.map((lesson) => ({
@@ -232,128 +247,46 @@ function layoutConnectedPictureUncached(
   const geometry = layoutLearnSkillTreeGeometry(summaries, picture.clusters, {
     mode: "graph",
     relationships: picture.relationships,
-    graphSettings: DEFAULT_LEARN_GRAPH_SETTINGS,
+    previousPositions,
   });
 
-  if (geometry.nodes.length === 0) {
-    return {
-      structureKey,
-      innerWidth: 0,
-      innerHeight: 0,
-      nodes: [],
-      edges: [],
-      firstLessonsBounds: null,
-    };
-  }
-
-  let minX = Number.POSITIVE_INFINITY;
-  let minY = Number.POSITIVE_INFINITY;
-  let maxX = Number.NEGATIVE_INFINITY;
-  let maxY = Number.NEGATIVE_INFINITY;
-  for (const node of geometry.nodes) {
-    const labelHalf = Math.max(node.size, node.labelWidth) / 2;
-    const cx = node.x + node.size / 2;
-    minX = Math.min(minX, cx - labelHalf);
-    maxX = Math.max(maxX, cx + labelHalf);
-    minY = Math.min(minY, node.y);
-    maxY = Math.max(maxY, node.y + node.size + LEARN_SKILL_LABEL_GAP + node.labelHeight);
-  }
-
-  const offsetX = -minX;
-  const offsetY = -minY;
   const nodes = geometry.nodes.map((entry) => {
     const lesson = lessonBySlug.get(entry.node.slug)!;
-    const cluster = lesson.cluster !== undefined ? clusterById.get(lesson.cluster) : undefined;
     return {
       lesson,
-      x: entry.x + offsetX,
-      y: entry.y + offsetY,
+      x: entry.x,
+      y: entry.y,
       size: entry.size,
       labelWidth: entry.labelWidth,
       labelHeight: entry.labelHeight,
-      cluster,
+      cluster: lesson.cluster !== undefined ? clusterById.get(lesson.cluster) : undefined,
     };
   });
-
-  const edges = geometry.edges.map((edge) => {
-    const shifted = edge.points.map((point) => ({
-      x: point.x + offsetX,
-      y: point.y + offsetY,
-    }));
-    const path =
-      shifted.length === 3
-        ? `M${shifted[0]!.x},${shifted[0]!.y}Q${shifted[1]!.x},${shifted[1]!.y} ${shifted[2]!.x},${shifted[2]!.y}`
-        : shifted.length >= 2
-          ? `M${shifted[0]!.x},${shifted[0]!.y}L${shifted[shifted.length - 1]!.x},${shifted[shifted.length - 1]!.y}`
-          : "";
-    return {
+  return {
+    structureKey,
+    ...islandCircle(nodes),
+    nodes,
+    edges: geometry.edges.map((edge) => ({
       id: edge.id,
       fromSlug: edge.from,
       toSlug: edge.to,
-      points: shifted,
-      path,
+      points: edge.points,
       relationship: edge.relationship,
-    };
-  });
-
-  // Earliest lessons: up to 3 root/lowest-prerequisite lessons by order so Show lessons brings
-  // both the heading and the start of the course into view.
-  const roots = nodes.filter((entry) => entry.lesson.prerequisites.length === 0);
-  const earliest = (roots.length > 0 ? roots : nodes).slice(0, 3);
-  let fMinX = Number.POSITIVE_INFINITY;
-  let fMinY = Number.POSITIVE_INFINITY;
-  let fMaxX = Number.NEGATIVE_INFINITY;
-  let fMaxY = Number.NEGATIVE_INFINITY;
-  for (const entry of earliest) {
-    const half = Math.max(entry.size, entry.labelWidth) / 2;
-    const cx = entry.x + entry.size / 2;
-    fMinX = Math.min(fMinX, cx - half);
-    fMaxX = Math.max(fMaxX, cx + half);
-    fMinY = Math.min(fMinY, entry.y);
-    fMaxY = Math.max(fMaxY, entry.y + entry.size + LEARN_SKILL_LABEL_GAP + entry.labelHeight);
-  }
-  const firstLessonsBounds =
-    earliest.length > 0
-      ? { x: fMinX, y: fMinY, width: fMaxX - fMinX, height: fMaxY - fMinY }
-      : null;
-
-  return {
-    structureKey,
-    innerWidth: Math.max(0, maxX - minX),
-    innerHeight: Math.max(0, maxY - minY),
-    nodes,
-    edges,
-    firstLessonsBounds,
+    })),
   };
 }
 
-function ownCourseBounds(ownLayout: LearnSkillTreeLayout): {
-  readonly minX: number;
-  readonly minY: number;
-  readonly maxX: number;
-  readonly maxY: number;
+function islandCircle(nodes: ReadonlyArray<LearnMapPoint & { readonly size: number }>): {
+  readonly center: LearnMapPoint;
+  readonly radius: number;
 } {
-  if (ownLayout.nodes.length === 0) {
-    return {
-      minX: 0,
-      minY: 0,
-      maxX: Math.max(320, ownLayout.width),
-      maxY: Math.max(240, ownLayout.height),
-    };
-  }
-  let minX = Number.POSITIVE_INFINITY;
-  let minY = Number.POSITIVE_INFINITY;
-  let maxX = Number.NEGATIVE_INFINITY;
-  let maxY = Number.NEGATIVE_INFINITY;
-  for (const entry of ownLayout.nodes) {
-    const half = Math.max(entry.size, entry.labelWidth) / 2;
-    const cx = entry.x + entry.size / 2;
-    minX = Math.min(minX, cx - half);
-    maxX = Math.max(maxX, cx + half);
-    minY = Math.min(minY, entry.y);
-    maxY = Math.max(maxY, entry.y + entry.size + LEARN_SKILL_LABEL_GAP + entry.labelHeight);
-  }
-  return { minX, minY, maxX, maxY };
+  if (nodes.length === 0) return { center: { x: 0, y: 0 }, radius: LEARN_CLOSED_ISLAND_RADIUS };
+  const xs = nodes.map((node) => node.x + node.size / 2);
+  const ys = nodes.map((node) => node.y + node.size / 2);
+  const x = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const y = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const reach = Math.max(...xs.map((left, index) => Math.hypot(left - x, ys[index]! - y)));
+  return { center: { x, y }, radius: reach + LEARN_ISLAND_SHORE };
 }
 
 /**
@@ -397,16 +330,18 @@ export function resolveLearnBuildsOn(
 }
 
 /**
- * Lays out connected courses beside the own course (Map A — Side by side on wide viewports,
- * stacked above on narrow viewports) without moving any own lesson or letting frames overlap.
+ * Places every connected course as an island around the own course, without moving any own
+ * lesson. See `placeLearnIslands` for what keeps an island in its place.
  */
 export function layoutLearnConnectedCourses(
-  ownLayout: LearnSkillTreeLayout,
+  ownLayout: Pick<LearnSkillTreeGeometry, "nodes">,
   courses: ReadonlyArray<LearnConnectedCourse>,
   openSourceIds: ReadonlySet<string>,
   options: {
-    readonly narrow?: boolean | undefined;
+    readonly arrangement?: LearnIslandArrangement | undefined;
     readonly cache?: LearnConnectedLayoutCache | undefined;
+    /** Where a course's lessons stood last time, for one that is not in `cache` yet. */
+    readonly savedPlaces?: ((sourceId: string) => LearnConnectedPlaces | undefined) | undefined;
   } = {},
 ): LearnConnectedMapArrangement {
   const buildsOnByOwnSlug = resolveLearnBuildsOn(
@@ -414,49 +349,36 @@ export function layoutLearnConnectedCourses(
     courses,
   );
   if (courses.length === 0) {
-    return {
-      boxes: [],
-      frames: [],
-      layers: [],
-      crossEdges: [],
-      buildsOnByOwnSlug,
-    };
+    return { boxes: [], layers: [], crossEdges: [], buildsOnByOwnSlug };
   }
-
-  const narrow = options.narrow ?? false;
-  const ownBounds = ownCourseBounds(ownLayout);
-  const ownMidX = (ownBounds.minX + ownBounds.maxX) / 2;
-  const ownMidY = (ownBounds.minY + ownBounds.maxY) / 2;
 
   const sized = courses.map((course) => {
     const stats = summarizeLearnConnectedCourse(course);
-    const hasPicture = course.picture !== undefined;
-    const open = hasPicture && stats.totalLessons > 0 && openSourceIds.has(course.sourceId);
     const cached =
-      open && course.picture
-        ? readOrComputeConnectedPictureLayout(course.sourceId, course.picture, options.cache)
-        : null;
-    const width =
-      open && cached
-        ? Math.max(380, Math.ceil(cached.innerWidth + CONNECTED_FRAME_PADDING * 2))
-        : CONNECTED_CLOSED_WIDTH;
-    const height =
-      open && cached
-        ? Math.ceil(
-            CONNECTED_FRAME_HEADER_HEIGHT +
-              Math.max(160, cached.innerHeight) +
-              CONNECTED_FRAME_PADDING * 2,
+      course.picture && stats.totalLessons > 0
+        ? readOrComputeConnectedPictureLayout(
+            course.sourceId,
+            course.picture,
+            options.cache,
+            options.savedPlaces,
           )
-        : CONNECTED_CLOSED_HEIGHT;
-    return { course, stats, hasPicture, open, cached, width, height };
+        : null;
+    return {
+      course,
+      stats,
+      cached,
+      open: cached !== null && openSourceIds.has(course.sourceId),
+      radius: cached?.radius ?? LEARN_CLOSED_ISLAND_RADIUS,
+    };
   });
-
-  const totalStackHeight =
-    sized.reduce((sum, entry) => sum + entry.height, 0) +
-    Math.max(0, sized.length - 1) * CONNECTED_COURSE_GAP;
+  const own = islandCircle(ownLayout.nodes);
+  const centers = placeLearnIslands(
+    { ...own.center, radius: own.radius },
+    sized,
+    options.arrangement,
+  );
 
   const boxes: LearnConnectedCourseBox[] = [];
-  const frames: LearnConnectedMapFrame[] = [];
   const layers: LearnConnectedMapLayer[] = [];
   const boxBySourceId = new Map<string, LearnConnectedCourseBox>();
   const openNodePosByKey = new Map<
@@ -464,124 +386,79 @@ export function layoutLearnConnectedCourses(
     { readonly x: number; readonly y: number; readonly size: number }
   >();
 
-  let cursorY = narrow
-    ? ownBounds.minY - CONNECTED_OWN_COURSE_GAP - totalStackHeight
-    : ownMidY - totalStackHeight / 2;
-  const rightEdge = ownBounds.minX - CONNECTED_OWN_COURSE_GAP;
-
-  for (const item of sized) {
-    const x = narrow ? ownMidX - item.width / 2 : rightEdge - item.width;
-    const y = cursorY;
-    cursorY += item.height + CONNECTED_COURSE_GAP;
-
-    let revealRect: LearnConnectedRect = { x, y, width: item.width, height: item.height };
+  sized.forEach((item, index) => {
+    const center = centers[index]!;
+    const { sourceId } = item.course;
     if (item.open && item.cached) {
-      const innerOriginX = x + (item.width - item.cached.innerWidth) / 2;
-      const innerOriginY = y + CONNECTED_FRAME_HEADER_HEIGHT + CONNECTED_FRAME_PADDING;
-
-      if (item.cached.firstLessonsBounds) {
-        const first = item.cached.firstLessonsBounds;
-        const rMinX = Math.min(x, innerOriginX + first.x - 24);
-        const rMinY = y;
-        const rMaxX = Math.max(
-          x + Math.min(item.width, 420),
-          innerOriginX + first.x + first.width + 24,
-        );
-        const rMaxY = Math.max(
-          y + CONNECTED_FRAME_HEADER_HEIGHT,
-          innerOriginY + first.y + first.height + 24,
-        );
-        revealRect = {
-          x: rMinX,
-          y: rMinY,
-          width: rMaxX - rMinX,
-          height: rMaxY - rMinY,
-        };
-      }
-
+      const dx = center.x - item.cached.center.x;
+      const dy = center.y - item.cached.center.y;
       const currentClusterById = new Map(
         (item.course.picture?.clusters ?? []).map((cluster) => [cluster.id, cluster]),
       );
-      const nodes: LearnConnectedMapNode[] = item.cached.nodes.map((entry) => {
-        const worldX = innerOriginX + entry.x;
-        const worldY = innerOriginY + entry.y;
-        const key = learnMapNodeKey(item.course.sourceId, entry.lesson.slug);
-        openNodePosByKey.set(key, { x: worldX, y: worldY, size: entry.size });
+      const nodes = item.cached.nodes.map((entry): LearnConnectedMapNode => {
+        const { lesson } = entry;
+        const x = entry.x + dx;
+        const y = entry.y + dy;
+        openNodePosByKey.set(learnMapNodeKey(sourceId, lesson.slug), { x, y, size: entry.size });
         const cluster =
-          entry.lesson.cluster !== undefined
-            ? (currentClusterById.get(entry.lesson.cluster) ?? entry.cluster)
+          lesson.cluster !== undefined
+            ? (currentClusterById.get(lesson.cluster) ?? entry.cluster)
             : undefined;
         return {
-          slug: entry.lesson.slug,
-          title: entry.lesson.title,
-          x: worldX,
-          y: worldY,
+          slug: lesson.slug,
+          title: lesson.title,
+          x,
+          y,
           size: entry.size,
           labelWidth: entry.labelWidth,
           labelHeight: entry.labelHeight,
-          written: entry.lesson.written,
-          result: resolveConnectedLessonResultMark(item.course, entry.lesson.slug),
-          ...(entry.lesson.kind === undefined ? {} : { kind: entry.lesson.kind }),
-          ...(entry.lesson.role === undefined ? {} : { role: entry.lesson.role }),
-          ...(entry.lesson.landmark === undefined ? {} : { landmark: entry.lesson.landmark }),
+          written: lesson.written,
+          result: resolveConnectedLessonResultMark(item.course, lesson.slug),
+          ...(lesson.kind === undefined ? {} : { kind: lesson.kind }),
+          ...(lesson.role === undefined ? {} : { role: lesson.role }),
+          ...(lesson.landmark === undefined ? {} : { landmark: lesson.landmark }),
           ...(cluster === undefined ? {} : { cluster }),
         };
       });
-
-      const edges: LearnConnectedMapEdge[] = item.cached.edges.map((edge) => {
-        const shifted = edge.points.map((point) => ({
-          x: innerOriginX + point.x,
-          y: innerOriginY + point.y,
-        }));
-        const path =
-          shifted.length === 3
-            ? `M${shifted[0]!.x},${shifted[0]!.y}Q${shifted[1]!.x},${shifted[1]!.y} ${shifted[2]!.x},${shifted[2]!.y}`
-            : shifted.length >= 2
-              ? `M${shifted[0]!.x},${shifted[0]!.y}L${shifted[shifted.length - 1]!.x},${shifted[shifted.length - 1]!.y}`
-              : "";
+      const edges = item.cached.edges.map((edge): LearnConnectedMapEdge => {
+        const points = edge.points.map((point) => ({ x: point.x + dx, y: point.y + dy }));
+        const [from, control, to] = points;
         return {
-          id: `${item.course.sourceId}:${edge.id}`,
-          fromKey: learnMapNodeKey(item.course.sourceId, edge.fromSlug),
-          toKey: learnMapNodeKey(item.course.sourceId, edge.toSlug),
-          points: shifted,
-          path,
+          id: `${sourceId}:${edge.id}`,
+          fromKey: learnMapNodeKey(sourceId, edge.fromSlug),
+          toKey: learnMapNodeKey(sourceId, edge.toSlug),
+          points,
+          path: `M${from!.x},${from!.y}Q${control!.x},${control!.y} ${to!.x},${to!.y}`,
           ...(edge.relationship === undefined ? {} : { relationship: edge.relationship }),
           crossCourse: false,
         };
       });
-
-      frames.push({ sourceId: item.course.sourceId, x, y, width: item.width, height: item.height });
-      layers.push({
-        sourceId: item.course.sourceId,
-        title: item.course.title,
-        nodes,
-        edges,
-      });
+      layers.push({ sourceId, title: item.course.title, nodes, edges });
     }
 
+    const radius = item.open ? item.radius : LEARN_CLOSED_ISLAND_RADIUS;
     const box: LearnConnectedCourseBox = {
-      sourceId: item.course.sourceId,
+      sourceId,
       title: item.course.title,
-      x,
-      y,
-      width: item.width,
-      height: item.height,
+      x: center.x - radius,
+      y: center.y - radius,
+      width: radius * 2,
+      height: radius * 2,
       open: item.open,
-      hasPicture: item.hasPicture,
+      hasPicture: item.course.picture !== undefined,
       stats: item.stats,
       source: item.course.source,
       workspaceRoot: item.course.workspaceRoot,
       resultsAt: item.course.resultsAt,
       newer: item.course.newer,
       isWriting: item.course.isWriting,
-      revealRect,
     };
     boxes.push(box);
-    boxBySourceId.set(item.course.sourceId, box);
-  }
+    boxBySourceId.set(sourceId, box);
+  });
 
   // Build dashed cross-course edges. Multiple lines from one closed course to the same own lesson
-  // merge into a single line anchored cleanly on the closed card's edge.
+  // merge into a single line from the middle of its island.
   const ownBySlug = new Map(ownLayout.nodes.map((entry) => [entry.node.slug, entry]));
   const closedGroups = new Map<
     string,
@@ -628,93 +505,71 @@ export function layoutLearnConnectedCourses(
     }
   }
 
-  // Group closed edges by course so anchor points distribute cleanly along the card edge.
-  const closedBySource = new Map<
-    string,
-    Array<{ sourceId: string; ownSlug: string; connectedSlugs: string[] }>
-  >();
   for (const group of closedGroups.values()) {
-    const list = closedBySource.get(group.sourceId) ?? [];
-    list.push(group);
-    closedBySource.set(group.sourceId, list);
-  }
-  for (const [sourceId, groups] of closedBySource) {
-    const box = boxBySourceId.get(sourceId);
-    if (!box) continue;
-    groups.sort((a, b) => {
-      const ea = ownBySlug.get(a.ownSlug);
-      const eb = ownBySlug.get(b.ownSlug);
-      if (!ea || !eb) return a.ownSlug.localeCompare(b.ownSlug);
-      return narrow ? ea.x - eb.x : ea.y - eb.y;
+    const box = boxBySourceId.get(group.sourceId);
+    const ownEntry = ownBySlug.get(group.ownSlug);
+    if (!box || !ownEntry) continue;
+    const fromPoint = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const toX = ownEntry.x + ownEntry.size / 2;
+    const toY = ownEntry.y + ownEntry.size / 2;
+    crossEdges.push({
+      id: `cross-closed:${group.sourceId}->${group.ownSlug}`,
+      sourceId: group.sourceId,
+      fromKey: `course-box:${group.sourceId}`,
+      toKey: learnMapNodeKey(null, group.ownSlug),
+      fromPoint,
+      points: [fromPoint, { x: toX, y: toY }],
+      path: `M${fromPoint.x},${fromPoint.y}L${toX},${toY}`,
+      crossCourse: true,
+      connectedSlugs: group.connectedSlugs,
     });
-    const count = groups.length;
-    for (let i = 0; i < count; i++) {
-      const group = groups[i]!;
-      const ownEntry = ownBySlug.get(group.ownSlug);
-      if (!ownEntry) continue;
-      const ratio = count === 1 ? 0.5 : (i + 1) / (count + 1);
-      const fromPoint = narrow
-        ? { x: box.x + box.width * (0.15 + 0.7 * ratio), y: box.y + box.height }
-        : { x: box.x + box.width, y: box.y + box.height * (0.18 + 0.64 * ratio) };
-      const toX = ownEntry.x + ownEntry.size / 2;
-      const toY = ownEntry.y + ownEntry.size / 2;
-      crossEdges.push({
-        id: `cross-closed:${sourceId}->${group.ownSlug}`,
-        sourceId,
-        fromKey: `course-box:${sourceId}`,
-        toKey: learnMapNodeKey(null, group.ownSlug),
-        fromPoint,
-        points: [fromPoint, { x: toX, y: toY }],
-        path: `M${fromPoint.x},${fromPoint.y}L${toX},${toY}`,
-        crossCourse: true,
-        connectedSlugs: group.connectedSlugs,
-      });
-    }
   }
 
-  return {
-    boxes,
-    frames,
-    layers,
-    crossEdges,
-    buildsOnByOwnSlug,
-  };
+  return { boxes, layers, crossEdges, buildsOnByOwnSlug };
 }
 
-/** Fits the own course together with every connected big node and open frame inside the viewport. */
+/**
+ * Fits the own course and every connected island, with room for the names above them. When they
+ * do not fit at the smallest zoom, it centers the own course.
+ */
 export function fitLearnMapWithConnected(
-  ownLayout: LearnSkillTreeLayout,
+  ownLayout: Pick<LearnSkillTreeGeometry, "nodes">,
   boxes: ReadonlyArray<LearnConnectedRect>,
   viewport: { readonly width: number; readonly height: number },
   inset: LearnConnectedMapInset = {},
 ): LearnSkillTreeView {
   const right = inset.right ?? 0;
-  const top = inset.top ?? 0;
+  const top = (inset.top ?? 0) + MAP_FIT_TOP_PX;
   const availableWidth = Math.max(1, viewport.width - right);
   const availableHeight = Math.max(1, viewport.height - top);
-  const own = ownCourseBounds(ownLayout);
-  let minX = own.minX;
-  let minY = own.minY;
-  let maxX = own.maxX;
-  let maxY = own.maxY;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const entry of ownLayout.nodes) {
+    const x = entry.x + entry.size / 2;
+    const y = entry.y + entry.size / 2;
+    minX = Math.min(minX, x - LEARN_ISLAND_SHORE);
+    minY = Math.min(minY, y - LEARN_ISLAND_SHORE);
+    maxX = Math.max(maxX, x + LEARN_ISLAND_SHORE);
+    maxY = Math.max(maxY, y + LEARN_ISLAND_SHORE);
+  }
   for (const box of boxes) {
     minX = Math.min(minX, box.x);
     minY = Math.min(minY, box.y);
     maxX = Math.max(maxX, box.x + box.width);
     maxY = Math.max(maxY, box.y + box.height);
   }
-  const pad = 40;
+  if (minX > maxX) minX = minY = maxX = maxY = 0;
+  const pad = 12;
   const contentWidth = Math.max(1, maxX - minX + pad * 2);
   const contentHeight = Math.max(1, maxY - minY + pad * 2);
-  const scale = Math.max(
-    LEARN_SKILL_TREE_MIN_SCALE,
-    Math.min(
-      LEARN_SKILL_TREE_MAX_SCALE,
-      Math.min(availableWidth / contentWidth, availableHeight / contentHeight, 1),
-    ),
-  );
-  const cx = (minX + maxX) / 2;
-  const cy = (minY + maxY) / 2;
+  const wanted = Math.min(availableWidth / contentWidth, availableHeight / contentHeight, 1);
+  const scale = Math.max(LEARN_SKILL_TREE_MIN_SCALE, Math.min(LEARN_SKILL_TREE_MAX_SCALE, wanted));
+  // Too many courses for one readable view: the learner's own stays in the middle.
+  const own = wanted < scale ? islandCircle(ownLayout.nodes).center : null;
+  const cx = own?.x ?? (minX + maxX) / 2;
+  const cy = own?.y ?? (minY + maxY) / 2;
   return {
     scale,
     x: availableWidth / 2 - cx * scale,
@@ -782,14 +637,14 @@ export interface LearnConnectedReturnTarget {
   readonly mapMode: "path" | "graph";
   readonly selectedSlug: string | null;
   readonly selectedConnected: LearnConnectedLessonSelection | null;
-  readonly openSourceIds: ReadonlyArray<string>;
+  readonly hiddenSourceIds: ReadonlyArray<string>;
 }
 
 export interface LearnConnectedRestoreState {
   readonly mapMode: "path" | "graph";
   readonly selectedSlug: string | null;
   readonly selectedConnected: LearnConnectedLessonSelection | null;
-  readonly openSourceIds: ReadonlyArray<string>;
+  readonly hiddenSourceIds: ReadonlyArray<string>;
 }
 
 const learnConnectedReturns = new Map<string, LearnConnectedReturnTarget>();
@@ -835,7 +690,7 @@ export function triggerLearnConnectedReturn(
       mapMode: target.mapMode,
       selectedSlug: target.selectedSlug,
       selectedConnected: target.selectedConnected,
-      openSourceIds: target.openSourceIds,
+      hiddenSourceIds: target.hiddenSourceIds,
     },
   );
   return target;

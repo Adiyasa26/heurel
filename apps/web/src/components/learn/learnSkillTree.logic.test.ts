@@ -11,11 +11,9 @@ import { useLearnStudioStore } from "~/learnStudioStore";
 
 import { LEARN_AUTHORING_PACK } from "@heurel/shared/learnAuthoring";
 import { buildLearnRouteSlugs, learnContinueSlug } from "@heurel/shared/learnTree";
-import { overviewCanvasLabelFontSize } from "./learnMapPaint";
 
 import {
   centerLearnSkillTreeView,
-  DEFAULT_LEARN_GRAPH_SETTINGS,
   diffLearnUnlocks,
   estimateLearnRouteMinutes,
   fitLearnSkillTree,
@@ -46,7 +44,6 @@ import {
   nearestLearnMapNode,
   nearestLearnSkillNode,
   refocusLearnSkillTree,
-  resolveGraphOverlaps,
   revealLearnSkillTreeNode,
   summarizeLearnClusters,
   summarizeLearnSkillTree,
@@ -401,7 +398,7 @@ describe("skill tree view", () => {
     expect(fitted.x).toBe(92);
   });
 
-  it("keys map nodes and session state by course location and keeps overview landmark labels at least 12px", () => {
+  it("keys map nodes and session state by course location", () => {
     expect(learnMapNodeKey(null, "intro")).toBe("intro");
     expect(learnMapNodeKey("src-js", "intro")).toBe("connected:src-js:intro");
     expect(learnMapNodeKey("src-js", "intro")).not.toBe(learnMapNodeKey(null, "intro"));
@@ -418,11 +415,6 @@ describe("skill tree view", () => {
     expect(learnMapResultMark({ status: "assisted" }, true)).toBe("helped");
     expect(learnMapResultMark({ status: "active" }, false)).toBe("none");
     expect(learnMapResultMark({ status: "active" }, false, "unknown")).toBe("unknown");
-
-    for (const zoom of [0.12, 0.25, 0.5]) {
-      expect(overviewCanvasLabelFontSize(zoom, true, "auto") * zoom).toBeGreaterThanOrEqual(12);
-      expect(overviewCanvasLabelFontSize(zoom, true, "all") * zoom).toBeGreaterThanOrEqual(12);
-    }
 
     expect(
       nearestLearnMapNode(
@@ -1080,37 +1072,19 @@ function nodeCenter(entry: { readonly x: number; readonly y: number; readonly si
   return { x: entry.x + entry.size / 2, y: entry.y + entry.size / 2 };
 }
 
-function meanPairwiseDistance(
-  entries: ReadonlyArray<{ readonly x: number; readonly y: number; readonly size: number }>,
-): number {
-  let total = 0;
-  let count = 0;
-  for (let i = 0; i < entries.length; i += 1) {
-    const a = nodeCenter(entries[i]!);
-    for (let j = i + 1; j < entries.length; j += 1) {
-      const b = nodeCenter(entries[j]!);
-      total += Math.hypot(a.x - b.x, a.y - b.y);
-      count += 1;
-    }
-  }
-  return count === 0 ? 0 : total / count;
-}
-
-function meanEdgeLength(layout: ReturnType<typeof layoutLearnSkillTree>): number {
-  const bySlug = new Map(layout.nodes.map((entry) => [entry.node.slug, nodeCenter(entry)]));
-  let total = 0;
-  let count = 0;
-  for (const edge of layout.edges) {
-    const a = bySlug.get(edge.from);
-    const b = bySlug.get(edge.to);
-    if (!a || !b) continue;
-    total += Math.hypot(a.x - b.x, a.y - b.y);
-    count += 1;
-  }
-  return count === 0 ? 0 : total / count;
-}
-
 describe("knowledge graph layout", () => {
+  const expectLessonsApart = (nodes: ReadonlyArray<LearnSkillTreeGeometryNode>) => {
+    for (const [index, a] of nodes.entries()) {
+      for (const b of nodes.slice(index + 1)) {
+        const from = nodeCenter(a);
+        const to = nodeCenter(b);
+        expect(
+          Math.hypot(from.x - to.x, from.y - to.y),
+          `${a.node.slug} touches ${b.node.slug}`,
+        ).toBeGreaterThan((a.size + b.size) / 2 + 20);
+      }
+    }
+  };
   const crossLinks: ReadonlyArray<LearnKnowledgeRelationship> = [
     { from: "alpha-1", to: "gamma-2", kind: "related" },
     { from: "beta-3", to: "delta-1", kind: "applies-to" },
@@ -1119,13 +1093,12 @@ describe("knowledge graph layout", () => {
     { from: "beta-6", to: "gamma-0", kind: "combines" },
   ];
 
-  it("keeps omitted legacy mode and explicit Path untouched by relationships or graphSettings", () => {
+  it("keeps omitted legacy mode and explicit Path untouched by relationships", () => {
     const course = deepCourse();
     const legacyBaseline = layoutLearnSkillTree(course, "beta-2", { routeGoalSlug: "delta-7" });
     const legacyWithGraphOptions = layoutLearnSkillTree(course, "beta-2", {
       routeGoalSlug: "delta-7",
       relationships: crossLinks,
-      graphSettings: { spacing: 2, attraction: 2, repulsion: 2 },
     });
     expect(legacyWithGraphOptions).toEqual(legacyBaseline);
     expect(legacyWithGraphOptions.edges.every((edge) => !("relationship" in edge))).toBe(true);
@@ -1138,13 +1111,12 @@ describe("knowledge graph layout", () => {
       mode: "path",
       routeGoalSlug: "delta-7",
       relationships: crossLinks,
-      graphSettings: { spacing: 2, attraction: 2, repulsion: 2 },
     });
     expect(pathWithGraphOptions).toEqual(pathBaseline);
     expect(pathWithGraphOptions.edges.every((edge) => !("relationship" in edge))).toBe(true);
   });
 
-  it("lays out multi-cluster and single-cluster graphs organically with bounded non-overlapping labels", () => {
+  it("lays out multi-cluster and single-cluster graphs organically without lessons on top of each other", () => {
     const multiCluster = deepCourse();
     const singleCluster = Array.from({ length: 14 }, (_, index) =>
       node(`concept-${index}`, {
@@ -1176,17 +1148,7 @@ describe("knowledge graph layout", () => {
       expect(layout.width).toBeLessThan(8_000);
       expect(layout.height).toBeLessThan(8_000);
 
-      const boxes = footprints(layout);
-      for (const [index, a] of boxes.entries()) {
-        expect(a.box.left).toBeGreaterThanOrEqual(0);
-        expect(a.box.top).toBeGreaterThanOrEqual(0);
-        expect(a.box.right).toBeLessThanOrEqual(layout.width);
-        expect(a.box.bottom).toBeLessThanOrEqual(layout.height);
-        for (const b of boxes.slice(index + 1)) {
-          if (a.slug === b.slug) continue;
-          expect(overlaps(a.box, b.box), `${a.slug} overlaps ${b.slug}`).toBe(false);
-        }
-      }
+      expectLessonsApart(layout.nodes);
 
       const xs = layout.nodes.map((entry) => entry.x);
       const ys = layout.nodes.map((entry) => entry.y);
@@ -1237,90 +1199,6 @@ describe("knowledge graph layout", () => {
       }
     }
     expect(intraSum / intraCount).toBeLessThan(interSum / interCount);
-  });
-
-  it("integrates cross-links into force positions and responds to spacing, attraction and repulsion", () => {
-    const chain = Array.from({ length: 8 }, (_, index) =>
-      node(`step-${index}`, {
-        title: `Step ${index}`,
-        prerequisites: index === 0 ? [] : [`step-${index - 1}`],
-      }),
-    );
-    const distBetween = (
-      layout: ReturnType<typeof layoutLearnSkillTree>,
-      slugA: string,
-      slugB: string,
-    ) => {
-      const a = nodeCenter(layout.nodes.find((entry) => entry.node.slug === slugA)!);
-      const b = nodeCenter(layout.nodes.find((entry) => entry.node.slug === slugB)!);
-      return Math.hypot(a.x - b.x, a.y - b.y);
-    };
-    const withoutCross = layoutLearnSkillTree(chain, null, { mode: "graph" });
-    const withCross = layoutLearnSkillTree(chain, null, {
-      mode: "graph",
-      relationships: [{ from: "step-0", to: "step-7", kind: "related" }],
-    });
-    expect(distBetween(withCross, "step-0", "step-7")).toBeLessThan(
-      distBetween(withoutCross, "step-0", "step-7"),
-    );
-
-    const course = [
-      node("a1", { cluster: "a" }),
-      node("a2", { cluster: "a", prerequisites: ["a1"] }),
-      node("a3", { cluster: "a", prerequisites: ["a2"] }),
-      node("b1", { cluster: "b" }),
-      node("b2", { cluster: "b", prerequisites: ["b1"] }),
-      node("b3", { cluster: "b", prerequisites: ["b2"] }),
-      node("c1", { cluster: "c" }),
-      node("c2", { cluster: "c", prerequisites: ["c1"] }),
-      node("c3", { cluster: "c", prerequisites: ["c2"] }),
-    ];
-
-    const base = layoutLearnSkillTree(course, null, {
-      mode: "graph",
-      relationships: [{ from: "a2", to: "b2", kind: "related" }],
-      graphSettings: DEFAULT_LEARN_GRAPH_SETTINGS,
-    });
-    const wider = layoutLearnSkillTree(course, null, {
-      mode: "graph",
-      relationships: [{ from: "a2", to: "b2", kind: "related" }],
-      graphSettings: { spacing: 1.8, attraction: 1, repulsion: 1 },
-    });
-    expect(meanPairwiseDistance(wider.nodes)).toBeGreaterThan(meanPairwiseDistance(base.nodes));
-
-    const weakPull = layoutLearnSkillTree(course, null, {
-      mode: "graph",
-      relationships: [{ from: "a2", to: "b2", kind: "related" }],
-      graphSettings: { spacing: 1, attraction: 0.3, repulsion: 1 },
-    });
-    const strongPull = layoutLearnSkillTree(course, null, {
-      mode: "graph",
-      relationships: [{ from: "a2", to: "b2", kind: "related" }],
-      graphSettings: { spacing: 1, attraction: 2.5, repulsion: 1 },
-    });
-    expect(meanEdgeLength(strongPull)).toBeLessThan(meanEdgeLength(weakPull));
-
-    const lowRepulse = layoutLearnSkillTree(course, null, {
-      mode: "graph",
-      relationships: [{ from: "a2", to: "b2", kind: "related" }],
-      graphSettings: { spacing: 1, attraction: 1, repulsion: 0.3 },
-    });
-    const highRepulse = layoutLearnSkillTree(course, null, {
-      mode: "graph",
-      relationships: [{ from: "a2", to: "b2", kind: "related" }],
-      graphSettings: { spacing: 1, attraction: 1, repulsion: 2.5 },
-    });
-    expect(meanPairwiseDistance(highRepulse.nodes)).toBeGreaterThan(
-      meanPairwiseDistance(lowRepulse.nodes),
-    );
-
-    // Non-positive or NaN multipliers fall back to default 1.
-    const invalidSettings = layoutLearnSkillTree(course, null, {
-      mode: "graph",
-      relationships: [{ from: "a2", to: "b2", kind: "related" }],
-      graphSettings: { spacing: 0, attraction: -2, repulsion: Number.NaN },
-    });
-    expect(invalidSettings).toEqual(base);
   });
 
   it("never lets an active route filter or dominate graph mode, and highlights only selection and immediate neighbors", () => {
@@ -1557,13 +1435,7 @@ describe("knowledge graph layout", () => {
       expect(Number.isFinite(entry.x)).toBe(true);
       expect(Number.isFinite(entry.y)).toBe(true);
     }
-    const boxes = footprints(layout);
-    for (const [index, a] of boxes.entries()) {
-      for (const b of boxes.slice(index + 1)) {
-        if (a.slug === b.slug) continue;
-        expect(overlaps(a.box, b.box)).toBe(false);
-      }
-    }
+    expectLessonsApart(layout.nodes);
     // Parallel edges between `a` and `b` curve apart instead of collapsing onto one line.
     const abPaths = layout.edges
       .filter(
@@ -1574,104 +1446,7 @@ describe("knowledge graph layout", () => {
     expect(new Set(abPaths).size).toBe(abPaths.length);
   });
 
-  function graphVisualBox(
-    entry: Pick<LearnSkillTreeGeometryNode, "x" | "y" | "size" | "labelWidth" | "labelHeight">,
-    nodeScale = 1,
-  ): Box {
-    const cx = entry.x + entry.size / 2;
-    const cy = entry.y + entry.size / 2;
-    const halfToken = (entry.size * nodeScale) / 2;
-    const halfW = Math.max(halfToken + 12, entry.labelWidth / 2);
-    return {
-      left: cx - halfW,
-      top: cy - halfToken - 18,
-      right: cx + halfW,
-      bottom: cy + halfToken + LEARN_SKILL_LABEL_GAP + entry.labelHeight + 4,
-    };
-  }
-
-  function expectNoGraphVisualOverlaps(
-    entries: ReadonlyArray<
-      Pick<LearnSkillTreeGeometryNode, "node" | "x" | "y" | "size" | "labelWidth" | "labelHeight">
-    >,
-    nodeScale = 1,
-  ) {
-    const boxes = entries.map((entry) => ({
-      slug: entry.node.slug,
-      box: graphVisualBox(entry, nodeScale),
-    }));
-    for (let i = 0; i < boxes.length; i += 1) {
-      const a = boxes[i]!;
-      for (let j = i + 1; j < boxes.length; j += 1) {
-        const b = boxes[j]!;
-        expect(overlaps(a.box, b.box), `${a.slug} overlaps ${b.slug} at scale ${nodeScale}`).toBe(
-          false,
-        );
-      }
-    }
-  }
-
-  it("keeps zero visual overlaps across nodeScale and spacing combinations including badge clearance", () => {
-    const course = deepCourse();
-    const denseLinks: ReadonlyArray<LearnKnowledgeRelationship> = [
-      ...crossLinks,
-      { from: "alpha-0", to: "beta-0", kind: "related" },
-      { from: "beta-4", to: "gamma-3", kind: "uses" },
-      { from: "gamma-7", to: "delta-2", kind: "combines" },
-    ];
-    for (const nodeScale of [0.75, 1, 1.25] as const) {
-      for (const spacing of [0.5, 1, 2] as const) {
-        const layout = layoutLearnSkillTree(course, null, {
-          mode: "graph",
-          relationships: denseLinks,
-          nodeScale,
-          graphSettings: { ...DEFAULT_LEARN_GRAPH_SETTINGS, spacing },
-        });
-        expect(layout.nodes).toHaveLength(course.length);
-        expect(layout.width).toBeGreaterThan(0);
-        expect(layout.height).toBeGreaterThan(0);
-        expect(layout.width).toBeLessThan(8_000);
-        expect(layout.height).toBeLessThan(8_000);
-        expectNoGraphVisualOverlaps(layout.nodes, nodeScale);
-        for (const entry of layout.nodes) {
-          const box = graphVisualBox(entry, nodeScale);
-          expect(box.left).toBeGreaterThanOrEqual(0);
-          expect(box.top).toBeGreaterThanOrEqual(0);
-          expect(box.right).toBeLessThanOrEqual(layout.width);
-          expect(box.bottom).toBeLessThanOrEqual(layout.height);
-        }
-      }
-    }
-
-    // Cold-start geometry cache differentiates normalized nodeScale and clamps out-of-range values.
-    const small = layoutLearnSkillTreeGeometry(course, undefined, {
-      mode: "graph",
-      relationships: denseLinks,
-      nodeScale: 0.75,
-    });
-    const clampedSmall = layoutLearnSkillTreeGeometry(course, undefined, {
-      mode: "graph",
-      relationships: denseLinks,
-      nodeScale: 0.2,
-    });
-    const large = layoutLearnSkillTreeGeometry(course, undefined, {
-      mode: "graph",
-      relationships: denseLinks,
-      nodeScale: 1.25,
-    });
-    const clampedLarge = layoutLearnSkillTreeGeometry(course, undefined, {
-      mode: "graph",
-      relationships: denseLinks,
-      nodeScale: 3,
-    });
-    expect(clampedSmall).toBe(small);
-    expect(clampedLarge).toBe(large);
-    expect(large.nodes.map((entry) => [entry.x, entry.y])).not.toEqual(
-      small.nodes.map((entry) => [entry.x, entry.y]),
-    );
-  });
-
-  it("preserves mental map and pinned coordinates on warm-started incremental additions", () => {
+  it("keeps every known lesson exactly in place when new ones arrive", () => {
     const baseCourse = deepCourse();
     const before = layoutLearnSkillTreeGeometry(baseCourse, undefined, {
       mode: "graph",
@@ -1685,7 +1460,6 @@ describe("knowledge graph layout", () => {
         { x: entry.x + worldOffset.x, y: entry.y + worldOffset.y },
       ]),
     );
-    const pinnedSlugs = new Set(["alpha-0", "delta-7"]);
     const newNodes = [
       node("beta-extra-a", {
         title: "Beta follow-up concept A",
@@ -1714,30 +1488,13 @@ describe("knowledge graph layout", () => {
       mode: "graph",
       relationships: expandedLinks,
       previousPositions,
-      pinnedSlugs,
     });
     expect(after.nodes).toHaveLength(expandedCourse.length);
-    expectNoGraphVisualOverlaps(after.nodes, 1);
-
-    const afterBySlug = new Map(after.nodes.map((entry) => [entry.node.slug, entry]));
-    for (const slug of pinnedSlugs) {
-      const prev = previousPositions.get(slug)!;
-      const next = afterBySlug.get(slug)!;
-      expect(next.x).toBe(prev.x);
-      expect(next.y).toBe(prev.y);
+    expectLessonsApart(after.nodes);
+    for (const { node: lesson, x, y } of after.nodes) {
+      const before = previousPositions.get(lesson.slug);
+      if (before) expect({ x, y }).toEqual(before);
     }
-
-    const oneHopSlugs = new Set(["beta-2", "gamma-1"]);
-    const displacements = baseCourse
-      .filter((entry) => !oneHopSlugs.has(entry.slug) && !pinnedSlugs.has(entry.slug))
-      .map((entry) => {
-        const prev = previousPositions.get(entry.slug)!;
-        const next = afterBySlug.get(entry.slug)!;
-        return Math.hypot(next.x - prev.x, next.y - prev.y);
-      })
-      .toSorted((left, right) => left - right);
-    const medianDisplacement = displacements[Math.floor(displacements.length / 2)]!;
-    expect(medianDisplacement).toBeLessThan(20);
 
     // Fitting a warm-started layout with shifted/negative coordinates still centers every node in view.
     const viewport = { width: 1200, height: 800 };
@@ -1748,56 +1505,6 @@ describe("knowledge graph layout", () => {
     );
     expect(minScreenX).toBeGreaterThanOrEqual(0);
     expect(maxScreenX).toBeLessThanOrEqual(viewport.width);
-  });
-
-  it("keeps dropped pinned nodes stationary in resolveGraphOverlaps while clearing neighbors and separating colliding pins", () => {
-    const course = authoringExample();
-    const base = layoutLearnSkillTreeGeometry(course, undefined, { mode: "graph" });
-    const victim = base.nodes[3]!;
-    const mover = base.nodes[0]!;
-    const dropped = base.nodes.map((entry) =>
-      entry.node.slug === mover.node.slug ? { ...entry, x: victim.x, y: victim.y } : { ...entry },
-    );
-    const snapshot = dropped.map((entry) => ({ slug: entry.node.slug, x: entry.x, y: entry.y }));
-
-    for (const nodeScale of [1, 1.25] as const) {
-      const resolved = resolveGraphOverlaps(dropped, {
-        spacing: 1,
-        nodeScale,
-        pinnedSlugs: new Set([mover.node.slug]),
-      });
-      // Input entries remain unmutated.
-      expect(dropped.map((entry) => ({ slug: entry.node.slug, x: entry.x, y: entry.y }))).toEqual(
-        snapshot,
-      );
-      const resolvedMover = resolved.find((entry) => entry.node.slug === mover.node.slug)!;
-      const resolvedVictim = resolved.find((entry) => entry.node.slug === victim.node.slug)!;
-      expect(resolvedMover.x).toBe(victim.x);
-      expect(resolvedMover.y).toBe(victim.y);
-      expect(Math.hypot(resolvedVictim.x - victim.x, resolvedVictim.y - victim.y)).toBeGreaterThan(
-        0,
-      );
-      expectNoGraphVisualOverlaps(resolved, nodeScale);
-    }
-
-    // Two pinned nodes dropped directly on top of each other still separate deterministically.
-    const pinA: LearnSkillTreeGeometryNode = { ...base.nodes[0]!, x: 200, y: 200 };
-    const pinB: LearnSkillTreeGeometryNode = { ...base.nodes[1]!, x: 200, y: 200 };
-    const pinnedPair = new Set([pinA.node.slug, pinB.node.slug]);
-    const separatedA = resolveGraphOverlaps([pinA, pinB], { pinnedSlugs: pinnedPair });
-    const separatedB = resolveGraphOverlaps([pinA, pinB], { pinnedSlugs: pinnedPair });
-    expect(separatedA).toEqual(separatedB);
-    expectNoGraphVisualOverlaps(separatedA, 1);
-    expect([separatedA[0]!.x, separatedA[0]!.y]).not.toEqual([200, 200]);
-    expect([separatedA[1]!.x, separatedA[1]!.y]).not.toEqual([200, 200]);
-
-    // Dense coincident stack with one pin resolves strictly overlap-free and keeps the pin exact.
-    const stack = base.nodes.slice(0, 12).map((entry) => ({ ...entry, x: 150, y: 150 }));
-    const anchorSlug = stack[0]!.node.slug;
-    const unstacked = resolveGraphOverlaps(stack, { pinnedSlugs: new Set([anchorSlug]) });
-    expect(unstacked[0]!.x).toBe(150);
-    expect(unstacked[0]!.y).toBe(150);
-    expectNoGraphVisualOverlaps(unstacked, 1);
   });
 
   it("keeps graph positions invariant across status and readiness transitions", () => {
@@ -1821,12 +1528,10 @@ describe("knowledge graph layout", () => {
     const coldBefore = layoutLearnSkillTreeGeometry(initial, undefined, {
       mode: "graph",
       relationships: crossLinks,
-      nodeScale: 1.25,
     });
     const coldAfter = layoutLearnSkillTreeGeometry(updated, undefined, {
       mode: "graph",
       relationships: crossLinks,
-      nodeScale: 1.25,
     });
     expect(coldAfter.edges).toBe(coldBefore.edges);
     expect(coldAfter.nodes.map((entry) => [entry.x, entry.y])).toEqual(
@@ -1836,20 +1541,15 @@ describe("knowledge graph layout", () => {
     const previousPositions = new Map(
       coldBefore.nodes.slice(0, -2).map((entry) => [entry.node.slug, { x: entry.x, y: entry.y }]),
     );
-    const pinnedSlugs = new Set([initial[0]!.slug]);
     const warmBefore = layoutLearnSkillTreeGeometry(initial, undefined, {
       mode: "graph",
       relationships: crossLinks,
-      nodeScale: 1.25,
       previousPositions,
-      pinnedSlugs,
     });
     const warmAfter = layoutLearnSkillTreeGeometry(updated, undefined, {
       mode: "graph",
       relationships: crossLinks,
-      nodeScale: 1.25,
       previousPositions,
-      pinnedSlugs,
     });
     expect(warmAfter.nodes.map((entry) => [entry.x, entry.y])).toEqual(
       warmBefore.nodes.map((entry) => [entry.x, entry.y]),

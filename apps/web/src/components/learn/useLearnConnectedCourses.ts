@@ -8,12 +8,12 @@ import { useServerConfigs } from "~/state/entities";
 export function useLearnConnectedCourses({
   environmentId,
   courseUid,
-  initialOpenSourceIds,
+  initialHiddenSourceIds,
   onCourseRemoved,
 }: {
   readonly environmentId: EnvironmentId | null;
   readonly courseUid: string | undefined;
-  readonly initialOpenSourceIds?: ReadonlyArray<string> | undefined;
+  readonly initialHiddenSourceIds?: ReadonlyArray<string> | undefined;
   readonly onCourseRemoved?:
     | ((course: { readonly sourceId: string; readonly title: string }) => void)
     | undefined;
@@ -30,13 +30,14 @@ export function useLearnConnectedCourses({
     readonly key: string | null;
     readonly courses: ReadonlyArray<LearnConnectedCourse>;
   }>({ key: null, courses: [] });
+  // Lessons show on the map unless the learner hid them, now or before they left this map.
   const [openState, setOpenState] = useState<{
     readonly key: string | null;
-    readonly ids: ReadonlyArray<string>;
+    readonly hidden: ReadonlySet<string>;
     readonly seeded: boolean;
   }>(() => ({
     key: scopeKey,
-    ids: scopeKey !== null && initialOpenSourceIds ? [...initialOpenSourceIds] : [],
+    hidden: new Set(scopeKey !== null ? initialHiddenSourceIds : []),
     seeded: scopeKey !== null,
   }));
 
@@ -44,7 +45,7 @@ export function useLearnConnectedCourses({
     const useInitial = !openState.seeded && scopeKey !== null;
     setOpenState({
       key: scopeKey,
-      ids: useInitial && initialOpenSourceIds ? [...initialOpenSourceIds] : [],
+      hidden: new Set(useInitial ? initialHiddenSourceIds : []),
       seeded: openState.seeded || scopeKey !== null,
     });
   }
@@ -60,28 +61,36 @@ export function useLearnConnectedCourses({
     },
   );
 
+  const hideCourse = (key: string, sourceId: string, hide: boolean) =>
+    setOpenState((current) => {
+      if (current.key !== key || current.hidden.has(sourceId) === hide) return current;
+      const hidden = new Set(current.hidden);
+      if (hide) hidden.add(sourceId);
+      else hidden.delete(sourceId);
+      return { ...current, hidden };
+    });
+
   const applyCourses = (key: string, nextCourses: ReadonlyArray<LearnConnectedCourse>) => {
     const prev = prevCoursesRef.current;
     if (prev.key === key && prev.courses.length > 0) {
       const nextIds = new Set(nextCourses.map((course) => course.sourceId));
       for (const oldCourse of prev.courses) {
         if (!nextIds.has(oldCourse.sourceId)) {
+          // Connected again later, it starts with its lessons shown.
+          hideCourse(key, oldCourse.sourceId, false);
           notifyRemoved({ sourceId: oldCourse.sourceId, title: oldCourse.title });
         }
       }
     }
     prevCoursesRef.current = { key, courses: nextCourses };
     setState({ key, courses: nextCourses });
-    setOpenState((current) => {
-      if (current.key !== key) return current;
-      const nextIds = new Set(nextCourses.map((course) => course.sourceId));
-      const kept = current.ids.filter((id) => nextIds.has(id));
-      return kept.length === current.ids.length ? current : { ...current, ids: kept };
-    });
   };
 
-  const runLoad = (liveOnly: boolean): Promise<void> => {
-    if (!scopeKey || !courseUid) return Promise.resolve();
+  /** The courses as they are now, null when they could not be read, or "replaced" by a newer read. */
+  const runLoad = (
+    liveOnly: boolean,
+  ): Promise<ReadonlyArray<LearnConnectedCourse> | "replaced" | null> => {
+    if (!scopeKey || !courseUid) return Promise.resolve(null);
     const key = scopeKey;
     const seq = ++seqRef.current;
     const readLive = () =>
@@ -89,15 +98,17 @@ export function useLearnConnectedCourses({
         .connectedCourses({ courseUid, live: true })
         .catch(() => null)
         .then((live) => {
-          if (seqRef.current !== seq || !live?.ok) return;
+          if (seqRef.current !== seq) return "replaced";
+          if (!live?.ok) return null;
           applyCourses(key, live.data.courses);
+          return live.data.courses;
         });
     if (liveOnly) return readLive();
     return actions
       .connectedCourses({ courseUid, live: false })
       .catch(() => null)
       .then((saved) => {
-        if (seqRef.current !== seq) return;
+        if (seqRef.current !== seq) return "replaced";
         if (saved?.ok) applyCourses(key, saved.data.courses);
         return readLive();
       });
@@ -119,21 +130,13 @@ export function useLearnConnectedCourses({
   }, [scopeKey]);
 
   const courses = scopeKey !== null && state.key === scopeKey ? state.courses : [];
-  const openSourceIds = new Set(openState.key === scopeKey ? openState.ids : []);
+  const hidden = openState.key === scopeKey ? openState.hidden : null;
+  const openSourceIds = new Set(
+    courses.flatMap(({ sourceId }) => (hidden?.has(sourceId) ? [] : [sourceId])),
+  );
 
   const setCourseOpen = (sourceId: string, open: boolean) => {
-    if (!scopeKey) return;
-    setOpenState((current) => {
-      const ids = current.key === scopeKey ? current.ids : [];
-      const has = ids.includes(sourceId);
-      if (open && has) return current;
-      if (!open && !has) return current;
-      return {
-        ...current,
-        key: scopeKey,
-        ids: open ? [...ids, sourceId] : ids.filter((id) => id !== sourceId),
-      };
-    });
+    if (scopeKey) hideCourse(scopeKey, sourceId, !open);
   };
 
   return {

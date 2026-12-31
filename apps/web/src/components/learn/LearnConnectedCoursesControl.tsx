@@ -14,29 +14,18 @@ import {
   RefreshCwIcon,
   Trash2Icon,
 } from "lucide-react";
-import { useRef, useState } from "react";
-import { useFormattingLocale } from "~/i18n/I18nProvider";
+import { type RefObject, useRef, useState } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "~/components/ui/popover";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { LearnPastCoursesDialog } from "./LearnCourseMaterials";
-import { summarizeLearnConnectedCourse } from "./learnConnectedCourses.logic";
-
-function formatConnectedListDate(iso: string, locale: string | undefined): string {
-  const parsed = new Date(iso);
-  return Number.isNaN(parsed.getTime())
-    ? iso
-    : new Intl.DateTimeFormat(locale, {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      }).format(parsed);
-}
+import { useLearnConnectedCourseText } from "./LearnConnectedCourseMenu";
+import { learnConnectedCourseAbilities } from "./learnConnectedCourses.logic";
 
 /**
- * Floating map control shown in both Path and Graph modes when `learnConnectedCourses` is on.
- * Lists connected courses with full titles, Section 5 state notes, navigation, and write actions
+ * Floating control over the Path when `learnConnectedCourses` is on; the Graph lists the courses
+ * in its details card. Lists connected courses with full titles, Section 5 state notes, navigation, and write actions
  * (Connect, Update, Remove) gated on operate permissions.
  */
 export function LearnConnectedCoursesControl({
@@ -81,7 +70,7 @@ export function LearnConnectedCoursesControl({
     | undefined;
 }) {
   const gt = useGT();
-  const locale = useFormattingLocale();
+  const describe = useLearnConnectedCourseText();
   const [open, setOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -161,50 +150,14 @@ export function LearnConnectedCoursesControl({
                   </p>
                 ) : (
                   courses.map((course) => {
-                    const stats = summarizeLearnConnectedCourse(course);
-                    const hasPicture = course.picture !== undefined;
-                    const canShowOnMap = hasPicture && stats.totalLessons > 0;
-                    const canGoTo =
-                      course.workspaceRoot !== undefined &&
-                      course.source !== "unchecked" &&
-                      course.source !== "missing";
+                    const can = learnConnectedCourseAbilities(course);
                     const updating = updatingSourceIds.has(course.sourceId);
-                    const canUpdateThis =
-                      canUpdate &&
-                      onUpdateCourse !== undefined &&
-                      (course.newer || !hasPicture) &&
-                      course.source !== "missing" &&
-                      course.source !== "unchecked" &&
-                      course.source !== "unreadable";
-
-                    const progressLine = !hasPicture
-                      ? gt`Map unavailable`
-                      : stats.totalLessons === 0
-                        ? gt`No lessons yet`
-                        : stats.passedAloneCount !== null
-                          ? gt`${{ passed: stats.passedAloneCount }} of ${{ total: stats.totalLessons }} passed alone`
-                          : course.source !== "unchecked"
-                            ? gt`Results unavailable`
-                            : null;
-
-                    const resultsDateLine =
-                      course.resultsAt && stats.passedAloneCount !== null
-                        ? gt`Results from ${{ date: formatConnectedListDate(course.resultsAt, locale) }}`
-                        : null;
-
-                    const statusBadge = course.newer
-                      ? gt`Update available`
-                      : course.source === "missing"
-                        ? gt`Course unavailable`
-                        : course.source === "unreadable"
-                          ? gt`Can't open course`
-                          : course.source === "archived"
-                            ? gt`Archived`
-                            : null;
-
-                    const hasNoLines =
-                      hasPicture && stats.totalLessons > 0 && !linkedSourceIds.has(course.sourceId);
-
+                    const canUpdateThis = canUpdate && onUpdateCourse !== undefined && can.update;
+                    const { progress, resultsDate, status, problems, hints } = describe(course, {
+                      computerLabel,
+                      linked: linkedSourceIds.has(course.sourceId),
+                      canUpdate: canUpdateThis,
+                    });
                     return (
                       <div
                         key={course.sourceId}
@@ -219,80 +172,27 @@ export function LearnConnectedCoursesControl({
                           >
                             {course.title}
                           </span>
-                          {statusBadge ? (
+                          {status ? (
                             <Badge variant="outline" size="micro" className="shrink-0">
-                              {statusBadge}
+                              {status}
                             </Badge>
                           ) : null}
                         </div>
 
-                        {progressLine || resultsDateLine ? (
+                        {progress || resultsDate ? (
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground">
-                            {progressLine ? <span>{progressLine}</span> : null}
-                            {resultsDateLine ? <span>{resultsDateLine}</span> : null}
+                            {progress ? <span>{progress}</span> : null}
+                            {resultsDate ? <span>{resultsDate}</span> : null}
                           </div>
                         ) : null}
-
-                        {!hasPicture && course.source === "missing" ? (
-                          <p className="text-muted-foreground">
-                            <T>We couldn't find the course or its saved map.</T>
+                        {[...problems, ...hints].map((note) => (
+                          <p key={note} className="text-muted-foreground">
+                            {note}
                           </p>
-                        ) : !hasPicture && canUpdateThis ? (
-                          <p className="text-muted-foreground">
-                            <T>Update to load the course map.</T>
-                          </p>
-                        ) : null}
-
-                        {hasPicture && course.source === "missing" ? (
-                          <p className="text-muted-foreground">
-                            {computerLabel
-                              ? gt`This course isn't on ${{ computer: computerLabel }} right now. Showing the saved map.`
-                              : gt`This course isn't available right now. Showing the saved map.`}
-                          </p>
-                        ) : hasPicture && course.source === "unreadable" ? (
-                          <p className="text-muted-foreground">
-                            <T>Showing the saved map.</T>
-                          </p>
-                        ) : null}
-
-                        {hasPicture &&
-                        stats.totalLessons > 0 &&
-                        course.source !== "unchecked" &&
-                        stats.passedAloneCount === null ? (
-                          <p className="text-muted-foreground">
-                            <T>We couldn't read the results.</T>
-                          </p>
-                        ) : null}
-
-                        {course.newer ? (
-                          <p className="text-foreground">
-                            <T>A newer version is available.</T>
-                          </p>
-                        ) : null}
-
-                        {canUpdateThis ? (
-                          course.isWriting ? (
-                            <p className="text-muted-foreground">
-                              {gt`The tutor is writing in ${{ course: course.title }}. Try again when it finishes.`}
-                            </p>
-                          ) : (
-                            <p className="text-muted-foreground">
-                              <T>
-                                Updates the map and your tutor's material. Finished lessons stay the
-                                same.
-                              </T>
-                            </p>
-                          )
-                        ) : null}
-
-                        {hasNoLines ? (
-                          <p className="text-muted-foreground">
-                            <T>No lessons link to this course yet.</T>
-                          </p>
-                        ) : null}
+                        ))}
 
                         <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                          {canShowOnMap ? (
+                          {can.show ? (
                             <Button
                               size="xs"
                               variant="outline"
@@ -306,7 +206,7 @@ export function LearnConnectedCoursesControl({
                               <T>Show on map</T>
                             </Button>
                           ) : null}
-                          {canGoTo ? (
+                          {can.goTo ? (
                             <Button
                               size="xs"
                               variant="outline"
@@ -376,28 +276,102 @@ export function LearnConnectedCoursesControl({
       </Popover>
 
       {pickerOpen && environmentId && canConnect && onConnectCourse ? (
-        <LearnPastCoursesDialog
+        <ConnectCourseDialog
           environmentId={environmentId}
           courseUid={courseUid}
           materials={materials}
-          title={gt`Connect a course`}
-          description={gt`Choose a course`}
-          emptyMessage={gt`No other courses to connect.`}
-          close={() => {
-            setPickerOpen(false);
-            queueMicrotask(() => {
-              triggerRef.current?.focus({ preventScroll: true });
-            });
-          }}
-          pick={(course) => {
-            setPickerOpen(false);
-            onConnectCourse(course);
-            queueMicrotask(() => {
-              triggerRef.current?.focus({ preventScroll: true });
-            });
-          }}
+          triggerRef={triggerRef}
+          close={() => setPickerOpen(false)}
+          onConnectCourse={onConnectCourse}
         />
       ) : null}
     </div>
+  );
+}
+
+function ConnectCourseDialog({
+  environmentId,
+  courseUid,
+  materials,
+  triggerRef,
+  close,
+  onConnectCourse,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly courseUid: string;
+  readonly materials: ReadonlyArray<LearnMaterial>;
+  readonly triggerRef: RefObject<HTMLButtonElement | null>;
+  readonly close: () => void;
+  readonly onConnectCourse: (course: LearnLibraryCourse) => void;
+}) {
+  const gt = useGT();
+  const finish = () => {
+    close();
+    queueMicrotask(() => {
+      triggerRef.current?.focus({ preventScroll: true });
+    });
+  };
+  return (
+    <LearnPastCoursesDialog
+      environmentId={environmentId}
+      courseUid={courseUid}
+      materials={materials}
+      title={gt`Connect a course`}
+      description={gt`Choose a course`}
+      emptyMessage={gt`No other courses to connect.`}
+      close={finish}
+      pick={(course) => {
+        onConnectCourse(course);
+        finish();
+      }}
+    />
+  );
+}
+
+/** "Connect a course" under the Graph's own list of connected courses. */
+export function LearnConnectCourseButton({
+  environmentId,
+  courseUid,
+  materials,
+  connecting,
+  onOpenConnect,
+  onConnectCourse,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly courseUid: string;
+  readonly materials: ReadonlyArray<LearnMaterial>;
+  readonly connecting: boolean;
+  readonly onOpenConnect?: (() => void) | undefined;
+  readonly onConnectCourse: (course: LearnLibraryCourse) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <Button
+        ref={triggerRef}
+        size="xs"
+        variant="outline"
+        disabled={connecting}
+        data-testid="learn-connected-courses-add"
+        onClick={() => {
+          onOpenConnect?.();
+          setOpen(true);
+        }}
+      >
+        <PlusIcon aria-hidden="true" className="size-3.5" />
+        <T>Connect a course</T>
+      </Button>
+      {open ? (
+        <ConnectCourseDialog
+          environmentId={environmentId}
+          courseUid={courseUid}
+          materials={materials}
+          triggerRef={triggerRef}
+          close={() => setOpen(false)}
+          onConnectCourse={onConnectCourse}
+        />
+      ) : null}
+    </>
   );
 }

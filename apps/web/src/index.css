@@ -3109,24 +3109,18 @@ code {
   font-size: 1.0625rem;
 }
 
-/* A token a pass just opened eases out of the locked look once, on the way back to the map. */
-/* Keeps map labels legible where they cross an edge. */
-.learn-node-label {
-  text-shadow:
-    0 0 4px var(--background),
-    0 0 8px var(--background);
-}
-
+/* A lesson a pass just opened gives off one ring, on the way back to the map. */
 @keyframes learn-token-unlock {
   from {
-    border-color: var(--border);
-    background-color: var(--background);
-    color: var(--muted-foreground);
+    box-shadow: 0 0 0 0 var(--primary);
+  }
+  to {
+    box-shadow: 0 0 0 14px transparent;
   }
 }
 
 .learn-token-unlocked {
-  animation: learn-token-unlock 400ms ease-out;
+  animation: learn-token-unlock 700ms ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
