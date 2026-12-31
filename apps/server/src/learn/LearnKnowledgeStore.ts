@@ -17,8 +17,6 @@ import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 const LearnKnowledgeEntry = Schema.Struct({
   version: Schema.Literal(1),
   courseUid: LearnCourseUid,
-  /** The folder said itself which course it holds, so one that no longer does holds another. */
-  pinned: Schema.Boolean,
   courseId: LearnKnowledgeCourse.fields.courseId,
   title: LearnKnowledgeCourse.fields.title,
   source: LearnKnowledgeCourse.fields.source,
@@ -32,37 +30,32 @@ const LearnKnowledgeEntryJson = Schema.fromJsonString(LearnKnowledgeEntry);
 const decodeEntry = Schema.decodeUnknownOption(LearnKnowledgeEntryJson);
 const encodeEntry = Schema.encodeEffect(LearnKnowledgeEntryJson);
 
-/** One look at a course's folder. A look that began earlier never replaces what a later one saw. */
-export interface LearnKnowledgeLook {
+interface LearnKnowledgeCourseAt {
   readonly courseUid: string;
   readonly workspaceRoot: string;
-  readonly order: number;
 }
 
 /**
  * `<stateDir>/learn-state/knowledge/courses/<courseUid>.json`: a copy of what the courses say, which
- * can be deleted at any time. Below the library, because deleting a course removes its file.
+ * can be deleted at any time, so a file that fails is logged and never costs the learner an answer.
+ * Below the library, because deleting a course removes its file.
  */
 export class LearnKnowledgeStore extends Context.Service<
   LearnKnowledgeStore,
   {
-    /** Undefined when nothing was saved, or the file is damaged and will be made again. */
-    readonly getCourse: (
-      courseUid: string,
-    ) => Effect.Effect<LearnKnowledgeEntry | undefined, LearnStorageError>;
-    /** Comes before the course is read. */
-    readonly beginLook: (course: {
-      readonly courseUid: string;
-      readonly workspaceRoot: string;
-    }) => Effect.Effect<LearnKnowledgeLook>;
+    /** Undefined when nothing was saved, or the file cannot be read and will be made again. */
+    readonly getCourse: (courseUid: string) => Effect.Effect<LearnKnowledgeEntry | undefined>;
+    /** The number of a look at one or more course folders. Taken before anything is read. */
+    readonly beginLook: Effect.Effect<number>;
     /**
-     * Saves what `next` makes of the entry until now, and returns what is saved after it. Does nothing
+     * Saves what `next` makes of the entry until now, and returns the entry after it. Does nothing
      * when a later look was faster, or when the course was deleted or moved since the look began.
      */
     readonly saveCourse: (
-      look: LearnKnowledgeLook,
+      look: number,
+      course: LearnKnowledgeCourseAt,
       next: (current: LearnKnowledgeEntry | undefined) => LearnKnowledgeEntry | undefined,
-    ) => Effect.Effect<LearnKnowledgeEntry | undefined, LearnStorageError>;
+    ) => Effect.Effect<LearnKnowledgeEntry | undefined>;
     readonly removeCourse: (courseUid: string) => Effect.Effect<void, LearnStorageError>;
   }
 >()("heurel/learn/LearnKnowledgeStore") {}
@@ -76,9 +69,9 @@ const make = Effect.gen(function* () {
   const coursesDir = path.join(config.stateDir, "learn-state", "knowledge", "courses");
   const fileOf = (courseUid: string) => path.join(coursesDir, `${courseUid}.json`);
 
-  let lastOrder = 0;
+  let lastLook = 0;
   /** By course, the look that was saved last. */
-  const savedOrders = new Map<string, number>();
+  const savedLooks = new Map<string, number>();
 
   const getCourse: LearnKnowledgeStore["Service"]["getCourse"] = Effect.fn(
     "LearnKnowledgeStore.getCourse",
@@ -86,20 +79,21 @@ const make = Effect.gen(function* () {
     const file = fileOf(courseUid);
     const text = yield* fileSystem.readFileString(file).pipe(
       Effect.map((read): string | undefined => read),
-      Effect.catchTags({
-        PlatformError: (cause) =>
-          cause.reason._tag === "NotFound"
-            ? Effect.undefined
-            : Effect.fail(new LearnStorageError({ operation: "read", path: file, cause })),
-      }),
+      Effect.catch((cause) =>
+        cause.reason._tag === "NotFound"
+          ? Effect.undefined
+          : Effect.logWarning("Could not read the saved picture of a Learn course.", {
+              courseUid,
+              cause,
+            }).pipe(Effect.as(undefined)),
+      ),
     );
     return text === undefined ? undefined : Option.getOrUndefined(decodeEntry(text));
   });
 
-  const beginLook: LearnKnowledgeStore["Service"]["beginLook"] = ({ courseUid, workspaceRoot }) =>
-    Effect.sync(() => ({ courseUid, workspaceRoot, order: ++lastOrder }));
+  const beginLook = Effect.sync(() => ++lastLook);
 
-  const isStillThere = ({ courseUid, workspaceRoot }: LearnKnowledgeLook) =>
+  const isStillThere = ({ courseUid, workspaceRoot }: LearnKnowledgeCourseAt) =>
     Effect.map(registry.list, (entries) => {
       const key = LearnRegistryRepository.learnRegistryPathKey(workspaceRoot);
       return entries.some(
@@ -112,27 +106,27 @@ const make = Effect.gen(function* () {
   const saveCourse: LearnKnowledgeStore["Service"]["saveCourse"] = Effect.fn(
     "LearnKnowledgeStore.saveCourse",
   )(
-    function* (look, next) {
-      const { courseUid, order } = look;
+    function* (look, course, next) {
+      const { courseUid } = course;
       const current = yield* getCourse(courseUid);
-      if ((savedOrders.get(courseUid) ?? 0) > order || !(yield* isStillThere(look))) {
+      if ((savedLooks.get(courseUid) ?? 0) > look || !(yield* isStillThere(course))) {
         return current;
       }
       const entry = next(current);
-      savedOrders.set(courseUid, order);
+      savedLooks.set(courseUid, look);
       if (entry === undefined || entry === current) return current;
       const filePath = fileOf(courseUid);
       yield* encodeEntry(entry).pipe(
         Effect.flatMap((contents) => writeFileStringAtomically({ filePath, contents })),
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(Path.Path, path),
-        Effect.mapError(
-          (cause) => new LearnStorageError({ operation: "write", path: filePath, cause }),
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not save the picture of a Learn course.", { courseUid, cause }),
         ),
       );
       return entry;
     },
-    (effect, { courseUid }) => locks.withLock(courseUid, effect),
+    (effect, _look, { courseUid }) => locks.withLock(courseUid, effect),
   );
 
   const removeCourse: LearnKnowledgeStore["Service"]["removeCourse"] = Effect.fn(

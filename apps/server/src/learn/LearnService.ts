@@ -278,10 +278,6 @@ export class LearnService extends Context.Service<
       readonly workspaceRoot: string;
     }) => Effect.Effect<LearnCourseOverview, LearnError>;
     /**
-     * Which course a folder holds, also when its map is broken. A course that was never opened has
-     * no uid. With `isUnreadable` it can have one that nobody can read.
-     */
-    /**
      * What the learner showed in each authored lesson, for the index over all courses. It never opens
      * a private file besides the results, and never changes the course: results in an older format are
      * unknown until the learner opens it.
@@ -289,6 +285,10 @@ export class LearnService extends Context.Service<
     readonly readKnowledge: (input: {
       readonly workspaceRoot: string;
     }) => Effect.Effect<LearnCourseKnowledge, LearnError>;
+    /**
+     * Which course a folder holds, also when its map is broken. A course that was never opened has
+     * no uid. With `isUnreadable` it can have one that nobody can read.
+     */
     readonly findCourseUid: (input: {
       readonly workspaceRoot: string;
     }) => Effect.Effect<

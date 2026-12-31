@@ -199,6 +199,56 @@ describe("LearnKnowledge", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("counts a lesson passed alone that is locked again, and marks a changed check", () =>
+    Effect.gen(function* () {
+      const root = yield* temporaryFolder;
+      const slugs = ["redone", "alone", "changed"];
+      writeText(
+        root,
+        "course/tree.json",
+        JSON.stringify({
+          id: "locked",
+          title: "Locked",
+          nodes: slugs.map((slug) => ({
+            slug,
+            title: slug,
+            kind: "hands-on",
+            prerequisites: slug === "redone" ? [] : ["redone"],
+          })),
+        }),
+      );
+      for (const slug of slugs) {
+        writeText(
+          root,
+          `course/nodes/${slug}/material.md`,
+          `---\nkind: hands-on\ncheck:\n  command: node checks/fix.mjs\n---\n\n# ${slug}\n\nText.`,
+        );
+      }
+      writeText(root, "checks/fix.mjs", "process.exit(0);\n");
+      const passed = JSON.parse(progressWithSecrets).nodes.fix;
+      writeText(
+        root,
+        ".heurel-learn/progress/locked.json",
+        JSON.stringify({
+          version: 1,
+          activeNodeSlug: "redone",
+          lastActiveAt: AT,
+          nodes: {
+            alone: passed,
+            changed: { ...passed, passedAssessmentRevision: "of an older check" },
+          },
+        }),
+      );
+      yield* Effect.gen(function* () {
+        const learn = yield* LearnService.LearnService;
+        const tree = yield* learn.getTree({ workspaceRoot: root });
+        expect(tree.nodes.map((node) => node.status)).toEqual(["active", "locked", "locked"]);
+        const read = yield* learn.readKnowledge({ workspaceRoot: root });
+        expect(read.lessons.map((lesson) => lesson.state)).toEqual(["none", "alone", "changed"]);
+      }).pipe(Effect.provide(makeLayer(NodePath.join(root, "home"))));
+    }).pipe(Effect.scoped),
+  );
+
   it.live("never brings back a deleted course, or an older look at one", () =>
     Effect.gen(function* () {
       const folder = yield* temporaryFolder;
@@ -211,7 +261,6 @@ describe("LearnKnowledge", () => {
         const entry = (title: string) => () => ({
           version: 1 as const,
           courseUid: "one",
-          pinned: true,
           courseId: "one",
           title,
           source: "available" as const,
@@ -220,15 +269,15 @@ describe("LearnKnowledge", () => {
           lessons: [],
         });
 
-        const slow = yield* store.beginLook(course);
-        yield* store.saveCourse(yield* store.beginLook(course), entry("Newer"));
-        yield* store.saveCourse(slow, entry("Older"));
+        const slow = yield* store.beginLook;
+        yield* store.saveCourse(yield* store.beginLook, course, entry("Newer"));
+        yield* store.saveCourse(slow, course, entry("Older"));
         expect((yield* store.getCourse("one"))?.title).toBe("Newer");
 
-        const whileDeleting = yield* store.beginLook(course);
+        const whileDeleting = yield* store.beginLook;
         yield* registry.modify(() => Effect.succeed({ next: [], result: undefined }));
         yield* store.removeCourse("one");
-        yield* store.saveCourse(whileDeleting, entry("Back"));
+        yield* store.saveCourse(whileDeleting, course, entry("Back"));
         expect(yield* store.getCourse("one")).toBeUndefined();
       }).pipe(Effect.provide(makeLayer(NodePath.join(folder, "home"))));
     }).pipe(Effect.scoped),
