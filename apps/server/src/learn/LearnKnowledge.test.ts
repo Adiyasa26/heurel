@@ -598,6 +598,17 @@ describe("LearnKnowledge", () => {
       expect(yield* course.answer(offer)).toEqual({ _tag: "Changed" });
       writeText(course.old, progressFile, progressWithSecrets);
 
+      const other = `${course.fresh}-other`;
+      writeChapter(other, "other");
+      yield* course.learn.openCourse({ workspaceRoot: other });
+      NodeFS.renameSync(course.fresh, `${course.fresh}-moved`);
+      NodeFS.renameSync(other, course.fresh);
+      expect(yield* course.offerFor("loops")).toBeUndefined();
+      expect(yield* course.answer(offer)).toEqual({ _tag: "Changed" });
+      expect(yield* course.nodes).toEqual(NOTHING);
+      NodeFS.renameSync(course.fresh, other);
+      NodeFS.renameSync(`${course.fresh}-moved`, course.fresh);
+
       const again = yield* course.checkOffer;
       const [lesson] = course.pair;
       yield* course.knowledge.separateIdea({ lesson: lesson!, lessons: course.pair });

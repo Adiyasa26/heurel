@@ -133,6 +133,7 @@ import {
   nextLearnHintLevel,
   isLearnNodeOpenable,
   learnFailureTier,
+  collectLearnTransitivePrerequisites,
   learnNodeDirectPrerequisites,
   normalizeLearnTarget,
   parseLearnNodeMarkdown,
@@ -4847,9 +4848,12 @@ const make = Effect.gen(function* () {
   /** Undefined unless one passed check-in really says something about this open article. */
   const knownIdeaCheck = (
     state: Assembled,
-    lesson: { readonly nodeSlug: string; readonly lessonId?: string | undefined },
+    lesson: LearnGetKnownIdeasInput,
     source: ReadKnownIdeaSource,
   ) => {
+    // Another course can sit in the folder by now.
+    const { courseUid = lesson.courseUid } = state.results.found;
+    if (courseUid !== lesson.courseUid) return undefined;
     const article = Result.getOrUndefined(findNode(state, lesson));
     if (
       article === undefined ||
@@ -4863,24 +4867,13 @@ const make = Effect.gen(function* () {
     ) {
       return undefined;
     }
-    const comesAfterArticle = (quiz: AssembledNode) => {
-      const seen = new Set<string>();
-      const waiting = [quiz.slug];
-      for (let slug = waiting.pop(); slug !== undefined; slug = waiting.pop()) {
-        if (seen.has(slug)) continue;
-        seen.add(slug);
-        if (slug === article.slug) return true;
-        waiting.push(...(state.bySlug.get(slug)?.prerequisites ?? []));
-      }
-      return false;
-    };
     const checkIn = state.nodes.find(
       (node) =>
         node.kind === "quiz" &&
         node.role !== "capstone" &&
         !node.isOverlaySplit &&
         node.cluster === article.cluster &&
-        comesAfterArticle(node),
+        collectLearnTransitivePrerequisites(state.nodes, node.slug).has(article.slug),
     );
     if (checkIn === undefined || checkIn.readiness === "planned") return undefined;
     const earned = nodeProgress(state.progress, checkIn.slug);
@@ -4908,7 +4901,8 @@ const make = Effect.gen(function* () {
   const getKnownIdeaCheck: LearnService["Service"]["getKnownIdeaCheck"] = Effect.fn(
     "LearnService.getKnownIdeaCheck",
   )(function* (input) {
-    const state = yield* loadForChange(input.article);
+    const state = yield* load(input.article);
+    if (state.results.issue !== undefined) return undefined;
     const source = yield* readKnownIdeaSource(input.source);
     if (typeof source === "string") return undefined;
     const check = knownIdeaCheck(state, input.article, source);
