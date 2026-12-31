@@ -6373,7 +6373,7 @@ describe("LearnWorkspaceView Hands-On session", () => {
       await userEvent.click(page.getByRole("button", { name: "Graph" }));
       await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
       await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
-      await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("80%");
+      await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("64%");
     }
 
     // Reopen asking for the unwritten off-path lesson in lesson view: must land on Graph map at `tips`, never an empty reader.
@@ -6393,7 +6393,7 @@ describe("LearnWorkspaceView Hands-On session", () => {
     // Clicking planned lessons while zoomed out on the map (with async router updates) must keep the user's zoom.
     await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
     await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
-    await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("80%");
+    await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("64%");
     await userEvent.click(page.getByRole("button", { name: /^Viewport Basics,/ }));
     await expect
       .element(page.getByRole("button", { name: /^Viewport Basics,/ }))
@@ -6402,12 +6402,12 @@ describe("LearnWorkspaceView Hands-On session", () => {
     await expect
       .element(page.getByRole("button", { name: /Quick Tips, .*Planned/ }))
       .toHaveAttribute("aria-pressed", "true");
-    await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("80%");
+    await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("64%");
     await userEvent.click(page.getByRole("button", { name: /Clean Boolean Cutouts, .*Planned/ }));
     await expect
       .element(page.getByRole("button", { name: /Clean Boolean Cutouts, .*Planned/ }))
       .toHaveAttribute("aria-pressed", "true");
-    await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("80%");
+    await expect.element(page.getByTestId("learn-skill-tree-zoom")).toHaveTextContent("64%");
   });
 
   it("gates Map A behind learnConnectedCourses and supports buildsOn, connected card, Open in, and Back to", async () => {
@@ -6494,7 +6494,7 @@ describe("LearnWorkspaceView Hands-On session", () => {
       );
       await userEvent.click(page.getByRole("button", { name: "Graph" }));
       expect(connectedCoursesSpy).not.toHaveBeenCalled();
-      expect(document.querySelector('[data-testid="learn-connected-course-card"]')).toBeNull();
+      expect(document.querySelector('[data-testid="learn-connected-courses"]')).toBeNull();
     }
 
     // 2. With capability ON, loads saved first then live, shows Map A, buildsOn, connected card, Open in, and Back to.
@@ -6516,8 +6516,8 @@ describe("LearnWorkspaceView Hands-On session", () => {
       expect(connectedCoursesSpy.mock.calls.map(([arg]) => arg.live)).toEqual([false, true]);
 
       await expect
-        .element(page.getByTestId("learn-connected-course-progress"))
-        .toHaveTextContent("1 of 3 passed alone");
+        .element(page.getByRole("button", { name: "JavaScript, Variables, passed alone" }))
+        .toBeInTheDocument();
 
       // Own lesson card shows optional "Builds on JavaScript · Variables" without locking.
       await userEvent.click(page.getByRole("button", { name: /^Interfaces,/ }));
@@ -6628,11 +6628,8 @@ describe("LearnWorkspaceView Hands-On session", () => {
         { router: "/learn" },
       );
       await expect
-        .element(page.getByTestId("learn-connected-course-frame-header"))
-        .toBeInTheDocument();
-      expect(
-        page.getByTestId("learn-connected-course-frame-header").element().textContent,
-      ).toContain("JavaScript");
+        .element(page.getByRole("button", { name: "JavaScript, Variables, passed alone" }))
+        .toHaveAttribute("aria-pressed", "true");
       await expect.element(page.getByTestId("learn-connected-lesson-card")).toBeInTheDocument();
       expect(page.getByTestId("learn-connected-lesson-card").element().textContent).toContain(
         "Variables",
@@ -6678,14 +6675,9 @@ describe("LearnWorkspaceView Hands-On session", () => {
     );
     await userEvent.click(page.getByRole("button", { name: "Graph" }));
 
-    const card = page.getByTestId("learn-connected-course-card");
-    await expect
-      .element(page.getByTestId("learn-connected-course-progress"))
-      .toHaveTextContent("Results unavailable");
-    expect(card.element().textContent).not.toContain("0 of");
-    expect(card.element().textContent).not.toContain("chapter");
-
-    await userEvent.click(page.getByRole("button", { name: "Show JavaScript lessons" }));
+    const row = page.getByTestId("learn-connected-courses-item");
+    await expect.element(row).toMatchTextContent(/We couldn't read the results\./);
+    expect(page.getByTestId("learn-connected-courses").element().textContent).not.toContain("0 of");
     await userEvent.click(
       page.getByRole("button", { name: "JavaScript, Variables, results unavailable" }),
     );
@@ -6856,14 +6848,10 @@ describe("LearnWorkspaceView Hands-On session", () => {
         "TypeScript",
       );
       await userEvent.click(page.getByRole("button", { name: "Show on map" }));
-      await expect.element(page.getByTestId("learn-connected-course-card")).toBeVisible();
+      await expect.element(page.getByTestId("learn-connected-courses")).toBeVisible();
       await expect
-        .poll(
-          () =>
-            document.activeElement?.getAttribute("data-connected-course-button") ??
-            document.activeElement?.getAttribute("data-connected-course-hide"),
-        )
-        .toBe("src-ts");
+        .element(page.getByRole("button", { name: "TypeScript, Bevel, no result yet" }))
+        .toBeInTheDocument();
     }
   });
 
