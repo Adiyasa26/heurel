@@ -746,8 +746,8 @@ async function surfaceMenuItem(name: string) {
 }
 const conversations = () => page.getByRole("button", { name: "Conversations", exact: true });
 async function showMaterial() {
-  if (page.getByRole("button", { name: "Show conversations" }).query())
-    await userEvent.click(page.getByRole("button", { name: "Show conversations" }));
+  if (page.getByRole("button", { name: "Show right sidebar" }).query())
+    await userEvent.click(page.getByRole("button", { name: "Show right sidebar" }));
   if (!page.getByTestId("learn-connected-courses-trigger").query())
     await userEvent.click(await surfaceMenuItem("Your material"));
 }
@@ -4651,7 +4651,7 @@ describe("LearnWorkspaceView", () => {
     tutor.canUseTutor = true;
     await using _viewport = await widenViewport();
     await using _screen = await render(<Workspace projectId={PROJECT} />);
-    await userEvent.click(page.getByRole("button", { name: "Show conversations" }));
+    await userEvent.click(page.getByRole("button", { name: "Show right sidebar" }));
     await expect.element(page.getByTestId("learn-threads-sidebar")).toBeVisible();
     await showPanel();
     page
@@ -4673,13 +4673,13 @@ describe("LearnWorkspaceView", () => {
 
     await showPanel();
     await userEvent.click(page.getByRole("button", { name: "Close course panel" }));
-    const toggle = page.getByRole("button", { name: "Show conversations" });
+    const toggle = page.getByRole("button", { name: "Show right sidebar" });
     await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
     expect(toggle.element().closest(".learn-corner")).not.toBeNull();
     await userEvent.click(toggle);
     const sidebar = page.getByTestId("learn-threads-sidebar");
     await expect.element(sidebar).toBeVisible();
-    const hide = page.getByRole("button", { name: "Hide conversations" });
+    const hide = page.getByRole("button", { name: "Hide right sidebar" });
     await expect.element(hide).toHaveAttribute("aria-pressed", "true");
     expect(hide.element().closest(".learn-corner")).not.toBeNull();
     // One way to close the panel: the toggle beside the window controls.

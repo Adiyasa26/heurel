@@ -716,7 +716,7 @@ export function LearnThreadsSidebar({
 
   return (
     <aside
-      aria-label={gt`Conversations`}
+      aria-label={gt`Right sidebar`}
       data-side-chat-pane={chat?.threadRef.threadId ?? "learn-threads"}
       data-testid="learn-threads-sidebar"
       className="@container/learn-side flex h-full min-h-0 flex-col bg-background"

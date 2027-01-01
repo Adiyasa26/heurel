@@ -50,7 +50,7 @@ Only the text of a file goes to the AI provider you chose, never the original fi
 
 ## After the course is made
 
-Open the course details and find **Your material** to add, replace, or remove items.
+Open the right sidebar and choose **Your material** to add, replace, or remove items.
 
 - New material is used in chapters that are not written yet, and when you ask your tutor a question. Finished lessons do not change.
 - After you add a file or web page, choose **Keep as reference** to leave it at that, or **Suggest changes** to ask your AI provider what the source could add to your finished lessons. You can ask later too: open the menu on the item and choose **Suggest course changes…**.
@@ -81,7 +81,7 @@ A lesson on the topic shows a button that opens the disagreement, until you have
 
 Choose **Check for updates now** under **Your material**. Heurel reads the web pages of the course again and compares them with the text your lessons were written from. In the desktop app it also looks at your version of the app the course teaches. If nothing changed, nothing is sent to an AI provider. If something changed, Heurel sends the changed parts of up to 3 sources and the titles and headings of your lessons. What does not fit waits for the next check.
 
-**Review** lists the lessons that may be out of date, with the reason. It is a hint, not a proof: open the lesson and its source to be sure. Your lessons, checks, and progress never change by themselves. **Dismiss** hides the bar above the map, and you can still find the list in the course details.
+**Review** lists the lessons that may be out of date, with the reason. It is a hint, not a proof: open the lesson and its source to be sure. Your lessons, checks, and progress never change by themselves. **Dismiss** hides the message on the course, and you can still find the list under **Your material**.
 
 To let Heurel check by itself, open **Settings → Learn → Lessons** and turn on **Check courses for updates every month**. It is off at first. Heurel then checks each course at most once in 30 days, and leaves out archived courses and courses that are being written. If it cannot read any page or the AI provider does not answer, it tries again after a day, and waits longer each time. Pages that open only in a browser cannot be checked.
 

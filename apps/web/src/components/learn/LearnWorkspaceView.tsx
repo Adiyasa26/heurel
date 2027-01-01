@@ -2777,7 +2777,7 @@ export function LearnWorkspaceView({
   const threadsToggle = threadsAvailable ? (
     <SharedTooltipTrigger
       render={<span className="flex shrink-0" />}
-      label={threadsShown ? gt`Hide conversations` : gt`Show conversations`}
+      label={threadsShown ? gt`Hide right sidebar` : gt`Show right sidebar`}
       side="bottom"
     >
       <Toggle
@@ -2786,7 +2786,7 @@ export function LearnWorkspaceView({
         className="shrink-0 [-webkit-app-region:no-drag]"
         pressed={threadsShown}
         onPressedChange={(pressed) => useLearnStudioStore.getState().setTutorOpen(pressed)}
-        aria-label={threadsShown ? gt`Hide conversations` : gt`Show conversations`}
+        aria-label={threadsShown ? gt`Hide right sidebar` : gt`Show right sidebar`}
         data-right-panel-toggle
         variant="ghost"
         size="sm"

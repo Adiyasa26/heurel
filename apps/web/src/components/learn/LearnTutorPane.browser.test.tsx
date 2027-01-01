@@ -213,10 +213,10 @@ async function openTutorChat(threadId: string) {
   await expect
     .element(page.getByRole("heading", { name: "Hard Surface Modeling", level: 1 }))
     .toBeVisible();
-  const threads = page.getByRole("complementary", { name: "Conversations" });
-  const showThreads = page.getByRole("button", { name: "Show conversations" });
+  const threads = page.getByRole("complementary", { name: "Right sidebar" });
+  const showThreads = page.getByRole("button", { name: "Show right sidebar" });
   await expect
-    .element(page.getByRole("button", { name: /^(Show|Hide) conversations$/ }))
+    .element(page.getByRole("button", { name: /^(Show|Hide) right sidebar$/ }))
     .toBeVisible();
   if (showThreads.query()) await userEvent.click(showThreads);
   await expect.element(threads).toBeVisible();
@@ -452,17 +452,17 @@ it("offers Snap window in the tutor attach menu on web, lands the JPEG without s
     .not.toBeInTheDocument();
 });
 
-it("keeps keyboard focus on the conversations toggle when the panel closes and opens", async () => {
+it("keeps keyboard focus on the sidebar toggle when the panel closes and opens", async () => {
   await page.viewport(1400, 900);
   using _environment = installFakeEnvironment(THREADS, { acceptCommands: true });
   await using _app = await openTutorChat(BROWSER_SNAP_HIDDEN_THREAD.id);
   const sidebar = page.getByTestId("learn-threads-sidebar");
-  const hide = page.getByRole("button", { name: "Hide conversations" });
+  const hide = page.getByRole("button", { name: "Hide right sidebar" });
   hide.element().focus();
   await expect.element(hide).toHaveFocus();
   await userEvent.keyboard("{Enter}");
   await expect.element(sidebar).not.toBeInTheDocument();
-  const show = page.getByRole("button", { name: "Show conversations" });
+  const show = page.getByRole("button", { name: "Show right sidebar" });
   await expect.element(show).toHaveFocus();
   await userEvent.keyboard("{Enter}");
   await expect.element(sidebar).toBeVisible();
@@ -503,7 +503,7 @@ it("hides Snap window in the desktop Electron shell and on insecure LAN HTTP", a
     const attach = page.getByRole("button", { name: "Attach files" });
     await expect.element(attach).toHaveAttribute("aria-haspopup", "menu");
 
-    await userEvent.click(page.getByRole("button", { name: "Hide conversations" }));
+    await userEvent.click(page.getByRole("button", { name: "Hide right sidebar" }));
     await expect.element(page.getByTestId("learn-threads-sidebar")).not.toBeInTheDocument();
     await expect.element(attach).not.toBeInTheDocument();
     Reflect.set(window, "desktopBridge", {
@@ -515,7 +515,7 @@ it("hides Snap window in the desktop Electron shell and on insecure LAN HTTP", a
       onMenuAction: () => () => {},
       onQuitShortcut: () => () => {},
     });
-    const reopen = page.getByRole("button", { name: "Show conversations" });
+    const reopen = page.getByRole("button", { name: "Show right sidebar" });
     await expect.element(reopen).toBeEnabled();
     reopen.element().focus();
     await expect.element(reopen).toHaveFocus();

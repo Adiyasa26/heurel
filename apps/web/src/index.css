@@ -3951,6 +3951,11 @@ code {
       align-items: center;
       gap: 2px;
       padding: 0 max(8px, var(--workspace-native-controls-inset)) 0 6px;
+      /* Over the open sidebar the buttons are the end of its tab bar. */
+      &:has([data-right-panel-toggle][data-pressed]) {
+        background: none;
+        box-shadow: none;
+      }
     }
     .learn-middle {
       grid-column: 2;
