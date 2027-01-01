@@ -130,7 +130,7 @@ const MAX_NODE_SCALE = 1.25;
 const FOUND_STEP_ZOOM = 0.72;
 const NO_SOURCE_IDS: ReadonlySet<string> = new Set();
 
-type LearnMapMenuAction = "open" | "leave-route" | "center" | "fit" | "find";
+type LearnMapMenuAction = "leave-route" | "center" | "fit" | "find";
 const CAMERA_DURATION_MS = 240;
 const FILTER_HEADING =
   "px-1.5 pt-0.5 text-2xs font-medium tracking-wider text-muted-foreground/75 uppercase";
@@ -1020,63 +1020,38 @@ export function LearnSkillTreeCanvas({
       return;
     }
     const slug = targetId !== null && bySlug.has(targetId) ? targetId : null;
-    if (slug !== null && onLessonMenu) {
-      onLessonMenu(slug);
+    if (slug !== null) {
+      onLessonMenu?.(slug);
       return;
     }
     const api = readLocalApi();
     if (!api) return;
-    if (slug !== null && slug !== selectedSlug) {
-      onSelectConnected?.(null);
-      onSelectNode(slug);
-    }
-
     const leaveRoute = {
       id: "leave-route",
       label: gt`Leave route focus`,
       detail: "Esc",
     } as const satisfies ContextMenuItem<LearnMapMenuAction>;
-    const items: ContextMenuItem<LearnMapMenuAction>[] =
-      slug !== null
-        ? [
-            ...(bySlug.has(slug) && isLearnStepUnavailable(bySlug.get(slug)!)
-              ? []
-              : [{ id: "open" as const, label: gt`Open node`, detail: "Enter" }]),
-            ...(routeActive && onRouteGoalChange ? [leaveRoute] : []),
-            { id: "center", label: gt`Center on step` },
-          ]
-        : [
-            { id: "fit", label: gt`Fit map`, detail: "F" },
-            {
-              id: "center",
-              label: gt({ context: "map control: center camera on the active step" })`Refocus`,
-            },
-            { id: "find", label: gt`Find a step`, detail: "/" },
-            ...(routeActive && onRouteGoalChange ? [{ ...leaveRoute, separatorBefore: true }] : []),
-          ];
+    const items: ContextMenuItem<LearnMapMenuAction>[] = [
+      { id: "fit", label: gt`Fit map`, detail: "F" },
+      {
+        id: "center",
+        label: gt({ context: "map control: center camera on the active step" })`Refocus`,
+      },
+      { id: "find", label: gt`Find a step`, detail: "/" },
+      ...(routeActive && onRouteGoalChange ? [{ ...leaveRoute, separatorBefore: true }] : []),
+    ];
 
-    const anchor =
-      source === "keyboard" && slug !== null
-        ? viewportRef.current
-            ?.querySelector(`[data-map-node][data-id="${CSS.escape(slug)}"]`)
-            ?.getBoundingClientRect()
-        : undefined;
     const action = await api.contextMenu.show(
       items,
-      anchor
-        ? { x: anchor.right, y: anchor.top + anchor.height / 2 }
-        : { x: event.clientX, y: event.clientY },
+      { x: event.clientX, y: event.clientY },
       source,
     );
     switch (action) {
-      case "open":
-        if (slug !== null) openStep(slug);
-        return;
       case "leave-route":
         onRouteGoalChange?.(null);
         return;
       case "center":
-        refocus(slug);
+        refocus(null);
         return;
       case "fit":
         fit();

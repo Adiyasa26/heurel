@@ -2,6 +2,7 @@ import { useDeferredValue, useEffect, useRef, useState, type ReactNode, type Ref
 import { SidebarThreadUndoNotice } from "../sidebar/SidebarThreadUndoNotice";
 import { isElectron } from "~/env";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { isEditableFocused } from "~/lib/editableFocus";
 import { isAppModalPage } from "../sidebar/mainAppLocation";
 import { useRouter } from "@tanstack/react-router";
 import type { LearnHomeTab } from "./useLearnHomeLists";
@@ -116,9 +117,12 @@ export function useLearnPanel(page: string | null) {
       /* Storage can be disabled. */
     }
     const previous = origin.current;
-    (previous?.isConnected && previous !== document.body ? previous : input.current)?.focus({
-      preventScroll: true,
-    });
+    const back =
+      previous?.isConnected && previous !== document.body
+        ? previous
+        : (input.current ??
+          document.querySelector<HTMLElement>('[aria-controls="learn-panel-body"]'));
+    back?.focus({ preventScroll: true });
   });
   const escape = useStableCallback((event: KeyboardEvent) => {
     if (
@@ -133,6 +137,14 @@ export function useLearnPanel(page: string | null) {
       event.target instanceof Element &&
       event.target !== document.body &&
       !event.target.closest('[data-slot="learn-home"],.learn-shell')
+    )
+      return;
+    // What the learner types into, the terminal and the tutor keep their own Escape.
+    if (
+      event.target instanceof Element &&
+      !event.target.closest(".learn-left") &&
+      (isEditableFocused(event.target) ||
+        event.target.closest('[data-testid="learn-threads-sidebar"]'))
     )
       return;
     if (

@@ -33,11 +33,11 @@ import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import {
+  ChevronLeftIcon,
   GraduationCapIcon,
   LibraryIcon,
   LightbulbIcon,
   NetworkIcon,
-  ChevronLeftIcon,
   NotebookTextIcon,
   PanelBottomIcon,
   PanelRightIcon,
@@ -847,7 +847,7 @@ export function LearnWorkspaceView({
         return;
       }
       setError(result.message);
-      publish({ tree, loadingTree: false, courseMissing });
+      publish({ tree: tree ?? kept ?? null, loadingTree: false, courseMissing });
       return;
     }
     setError(null);
@@ -918,6 +918,7 @@ export function LearnWorkspaceView({
   }, [selectedSlug, treeCourseId, selectedLocked]);
 
   const selectNode = (slug: string, nextView?: LearnView) => {
+    if (nextView === "lesson" && !lessonOpen) setFromNotebook(view === "notebook");
     setGraphSelected(true);
     setConnectedSelection(null);
     const plannedKey = `${courseLocationKey}\u0000${slug}`;
@@ -1674,7 +1675,7 @@ export function LearnWorkspaceView({
     applyTree(result.data);
   };
 
-  const backToMap = () => {
+  const backToMap = (to: LearnView = fromNotebook ? "notebook" : "map") => {
     setNoteTarget(null);
     setMenuOpen(false);
     const fresh =
@@ -1690,7 +1691,7 @@ export function LearnWorkspaceView({
     );
     setQuizOpenRequest(null);
     useLearnStudioStore.getState().setLessonOpen(false);
-    onViewChange?.(fromNotebook ? "notebook" : "map");
+    onViewChange?.(to);
   };
 
   const pendingPractice = useRef<string | null>(null);
@@ -1707,7 +1708,6 @@ export function LearnWorkspaceView({
       return;
     }
     selectNode(slug, "lesson");
-    if (!lessonOpen) setFromNotebook(view === "notebook");
     closePanel();
     setMenuOpen(false);
     useLearnStudioStore.getState().setLessonOpen(true);
@@ -2042,7 +2042,9 @@ export function LearnWorkspaceView({
 
   const showConnectedCourseOnMap = (course: LearnConnectedCourse) => {
     setConnectedStatusNotice(null);
-    if (mapMode !== "graph") changeMapMode("graph");
+    useLearnStudioStore.getState().setLessonOpen(false);
+    onViewChange?.("map");
+    if (mapMode !== "graph") changeMapMode("graph", "map");
     setConnectedRevealRequest((current) => ({
       seq: (current?.seq ?? 0) + 1,
       sourceId: course.sourceId,
@@ -2300,7 +2302,7 @@ export function LearnWorkspaceView({
     const onPage =
       target === null ||
       target === document.body ||
-      target.closest('[data-testid="learn-lesson-reader"]') !== null;
+      target.closest('[data-testid="learn-lesson-reader"],.learn-shell') !== null;
     if (!onPage || target?.closest('[role="dialog"],[role="alertdialog"],[role="menu"]')) return;
     if (window.getSelection()?.isCollapsed === false) return;
     event.preventDefault();
@@ -2507,6 +2509,7 @@ export function LearnWorkspaceView({
     if (unseenRoot) void rememberSeen();
   }, [unseenRoot]);
   const openWritingActivity = (target: LearnActivityTarget) => {
+    setMenuOpen(false);
     const active = workspaceLayoutElement?.ownerDocument.activeElement;
     activityOpenerRef.current = active instanceof HTMLElement ? active : null;
     activityOpenedFromWritingRef.current = true;
@@ -2754,7 +2757,10 @@ export function LearnWorkspaceView({
           canRecordReview: permissions.canRecordReview,
           canResolveMistake: permissions.canResolveMistake,
           busyId,
-          onSelectNode: selectNode,
+          onSelectNode: (slug) => {
+            useLearnStudioStore.getState().setLessonOpen(false);
+            selectNode(slug, "map");
+          },
           onOpenLesson: openLesson,
           onOpenQuizAttempt: openQuiz,
           onRetakeQuiz: openQuiz,
@@ -2772,9 +2778,8 @@ export function LearnWorkspaceView({
           onExploreSidePath: (slug) => {
             closePanel();
             useLearnStudioStore.getState().setLessonOpen(false);
-            onViewChange?.("map");
             changeMapMode("graph");
-            selectNode(slug);
+            selectNode(slug, "map");
           },
           previewingRecommendation: recommendedGoal !== null,
           routeSlugs: mapSteps,
@@ -2794,11 +2799,8 @@ export function LearnWorkspaceView({
         }
       : null;
   const lessonTitle = lessonShown ? selected?.title : null;
-  const backLabel = returnTarget
-    ? gt`Back to ${{ course: returnTarget.fromCourseTitle }}`
-    : lessonTitle
-      ? tree?.title
-      : gt`All courses`;
+  const returnLabel = returnTarget && gt`Back to ${{ course: returnTarget.fromCourseTitle }}`;
+  const backLabel = lessonTitle ? tree?.title : (returnLabel ?? gt`All courses`);
   const currentView = notebookShown ? "notebook" : mapMode;
   const writingIndicator = courseWriting?.detailsIndicator;
   const content = (
@@ -2818,17 +2820,17 @@ export function LearnWorkspaceView({
           <div className="ms-1.5 min-w-0 flex-1 text-start leading-tight">
             <button
               type="button"
-              data-testid={returnTarget ? "learn-connected-return" : undefined}
+              data-testid={returnLabel && !lessonTitle ? "learn-connected-return" : undefined}
               className="flex w-full cursor-pointer items-center text-xs text-muted-foreground hover:text-primary"
               onClick={
-                returnTarget
-                  ? returnToPreviousCourse
-                  : lessonTitle
-                    ? backToMap
+                lessonTitle
+                  ? () => backToMap()
+                  : returnTarget
+                    ? returnToPreviousCourse
                     : () => void studio?.home()
               }
             >
-              <ChevronLeftIcon className="-ms-0.5 size-3 shrink-0" />
+              <ChevronLeftIcon className="-ms-0.5 size-3 shrink-0 rtl:rotate-180" />
               <span dir="auto" className="truncate">
                 {backLabel}
               </span>
@@ -2925,6 +2927,17 @@ export function LearnWorkspaceView({
                 stepSlugs={lessonStepSlugs}
                 onSelectNode={selectNode}
               />
+              {returnLabel && (
+                <button
+                  type="button"
+                  data-testid="learn-connected-return"
+                  onClick={returnToPreviousCourse}
+                >
+                  <span dir="auto" className="max-w-48">
+                    {returnLabel}
+                  </span>
+                </button>
+              )}
               {writingIndicator && writingIndicator !== "none" && (
                 <i
                   aria-label={courseWriting?.detailsButtonSummary ?? undefined}
@@ -3024,6 +3037,15 @@ export function LearnWorkspaceView({
           inert={rightPanelMaximized}
         >
           <LearnCourseMessages>
+            {error && tree ? (
+              <div
+                key={error}
+                role="alert"
+                className="shrink-0 px-5 py-1.5 text-xs text-destructive"
+              >
+                {error}
+              </div>
+            ) : null}
             {tree && permissions.canPreflight && blockedNode ? (
               <LearnPreflightBanner
                 key={tree.courseId + (blockedNode ?? "")}
@@ -3040,11 +3062,6 @@ export function LearnWorkspaceView({
                 unsaved={unsaved}
                 workspaceRoot={workspaceRoot}
               />
-            ) : null}
-            {error && tree ? (
-              <div role="alert" className="shrink-0 px-5 py-1.5 text-xs text-destructive">
-                {error}
-              </div>
             ) : null}
             {tree && !tree.resultsIssue ? (
               <LearnFinalProjectBanner
@@ -3196,15 +3213,6 @@ export function LearnWorkspaceView({
                         ? { count: lessonConflicts.length, review: sourceConflicts.review }
                         : undefined
                     }
-                    insetRight={0}
-                    clearInsetAtLg={
-                      editorOpen ||
-                      (canOpenPracticeTab &&
-                        nodeDoc !== null &&
-                        practiceTab !== null &&
-                        practiceTab.courseId === nodeDoc.courseId)
-                    }
-                    showMasteryRule
                     onSubmitQuizResult={
                       permissions.canRecordExternalCheck && nodeDoc?.status !== "locked"
                         ? (quiz) => void recordQuizResult(quiz)
@@ -3319,7 +3327,7 @@ export function LearnWorkspaceView({
                         : { current: lessonRouteIndex + 1, total: routeSlugs.length }
                     }
                     onMoveOn={selected ? () => void markRead(selected.slug) : undefined}
-                    onBackToMap={backToMap}
+                    onBackToMap={() => backToMap("map")}
                     unlocked={lessonUnlocked}
                     practiceRunAfter={
                       nodeDoc?.status === "locked" && lessonUnmet.length > 0
@@ -3372,7 +3380,7 @@ export function LearnWorkspaceView({
                     }
                   />
                   {editorOpen && environmentId && editablePath && nodeDoc ? (
-                    <div className="flex min-h-0 min-w-0 flex-1 flex-col border-l md:pe-(--learn-lesson-inset-right)">
+                    <div className="flex min-h-0 min-w-0 flex-1 flex-col border-l">
                       <Suspense fallback={null}>
                         <LearnExerciseEditor
                           environmentId={environmentId}
@@ -3504,7 +3512,7 @@ export function LearnWorkspaceView({
                     onDismiss={
                       permissions.canDismissEscalation ? () => void dismissFailureHelp() : undefined
                     }
-                    className="border-t border-border/70 bg-card/85 px-4 py-2 md:pe-(--learn-lesson-inset-right)"
+                    className="border-t border-border/70 bg-card/85 px-4 py-2"
                   >
                     {hintsInHelp ? openExerciseButton : null}
                   </LearnFailureHelp>
@@ -3514,7 +3522,7 @@ export function LearnWorkspaceView({
                 !hintsInHelp &&
                 (nodeDoc.hasCheck || nodeDoc.wager || nodeDoc.assessmentCapability?.wager) &&
                 (!nodeDoc.quiz || nodeDoc.hints.length > 0) ? (
-                  <div className="flex flex-wrap items-center gap-2.5 border-t border-border/70 bg-background/80 px-4 py-2 text-xs md:pe-(--learn-lesson-inset-right)">
+                  <div className="flex flex-wrap items-center gap-2.5 border-t border-border/70 bg-background/80 px-4 py-2 text-xs">
                     <LightbulbIcon
                       aria-hidden="true"
                       className="size-4 shrink-0 text-muted-foreground"

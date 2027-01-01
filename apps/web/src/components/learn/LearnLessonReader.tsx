@@ -119,12 +119,6 @@ export interface LearnLessonReaderProps extends LearnEvidenceActions {
   readonly needsRepair?: boolean;
   /** Set when sources disagree about what this lesson teaches. */
   readonly disagreement?: { readonly count: number; readonly review: () => void } | undefined;
-  /** Room kept clear on the right for the floating details card. */
-  readonly insetRight?: number;
-  /** Drops the right inset at `lg+` when a side-by-side editor already clears the details card. */
-  readonly clearInsetAtLg?: boolean;
-  /** Shows the node's cognitiveType mastery rule; off while the details card already shows it. */
-  readonly showMasteryRule?: boolean;
   /** Records a graded quiz as the node's check; without it the quiz is practice only. */
   readonly onSubmitQuizResult?: ((result: LearnQuizResult) => void) | undefined;
   readonly submittingQuiz?: boolean;
@@ -194,9 +188,6 @@ export function LearnLessonReader({
   unlockCheck,
   needsRepair = false,
   disagreement,
-  insetRight = 0,
-  clearInsetAtLg = false,
-  showMasteryRule = true,
   onSubmitQuizResult,
   submittingQuiz = false,
   quizOpenRequest,
@@ -325,18 +316,7 @@ export function LearnLessonReader({
       />
       <LearnWidgetResultContext value={onConfirmWidgetResult ?? null}>
         <ScrollArea scrollFade className="min-h-0 flex-1">
-          {/* The inset sits inside the scroller so its scrollbar stays on the stage's right edge;
-            narrow windows let the details card float over the lesson instead. */}
-          <div
-            ref={contentRef}
-            data-testid="learn-lesson-content"
-            className={cn("md:pe-(--learn-lesson-inset-right)", clearInsetAtLg && "lg:pe-0")}
-            style={
-              insetRight > 0
-                ? ({ "--learn-lesson-inset-right": `${insetRight}px` } as CSSProperties)
-                : undefined
-            }
-          >
+          <div ref={contentRef} data-testid="learn-lesson-content">
             <div ref={pageRef} className="flex w-full justify-center">
               <div
                 data-slot="learn-page"
@@ -576,10 +556,7 @@ export function LearnLessonReader({
                           {gt`Keep this · ${{ cue }}`}
                         </p>
                       ) : null}
-                      {showMasteryRule &&
-                      node.hasCheck &&
-                      node.cognitiveType &&
-                      kind !== "hands-on" ? (
+                      {node.hasCheck && node.cognitiveType && kind !== "hands-on" ? (
                         <LearnMasteryRule
                           cognitiveType={node.cognitiveType}
                           status={node.status}
@@ -613,8 +590,7 @@ export function LearnLessonReader({
                         <LearnUnlockedChips nodes={unlocked} onOpenNode={onSelectNode} />
                       ) : null}
                       {/* A practice node earns its rule once there is a pass to measure against. */}
-                      {showMasteryRule &&
-                      node.hasCheck &&
+                      {node.hasCheck &&
                       node.cognitiveType &&
                       kind === "hands-on" &&
                       (done || node.lastCheck?.passed === true) ? (

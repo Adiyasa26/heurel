@@ -65,6 +65,20 @@ function readResume(tree: LearnTreeSnapshot, now: number) {
   return { courseId: tree.courseId, slug: handoff.nodeSlug, key };
 }
 
+/** The one lesson that both the first button and the chapter list call next. */
+export function courseNextSlug(
+  tree: LearnTreeSnapshot,
+  route: {
+    readonly routeSlugs: ReadonlyArray<string>;
+    readonly routeChosen?: boolean | undefined;
+  },
+) {
+  const routing = route.routeSlugs.length > 0;
+  return learnContinueSlug(routing && route.routeChosen ? { nodes: tree.nodes } : tree, {
+    routeSlugs: routing ? route.routeSlugs : undefined,
+  });
+}
+
 export function ProjectSection({
   tree,
   onOpenLesson,
@@ -94,9 +108,7 @@ export function ProjectSection({
   const recommendedSteps =
     recommendedGoal === null ? [] : nodesOf(buildLearnRouteSlugs(tree.nodes, recommendedGoal));
   const recommendedLeft = recommendedSteps.filter((node) => !isLearnNodeDone(node));
-  const nextSlug = learnContinueSlug(routing && routeChosen ? { nodes: tree.nodes } : tree, {
-    routeSlugs: routing ? routeSlugs : undefined,
-  });
+  const nextSlug = courseNextSlug(tree, { routeSlugs, routeChosen });
   const next = nextSlug === null ? undefined : bySlug.get(nextSlug);
   const handoffNode = tree.lastSessionHandoff
     ? bySlug.get(tree.lastSessionHandoff.nodeSlug)

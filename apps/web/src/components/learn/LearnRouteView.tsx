@@ -9,7 +9,8 @@ import { Button } from "../ui/button";
 import { SidebarInset } from "../ui/sidebar";
 import { Spinner } from "../ui/spinner";
 import { LearnPlanningView } from "./LearnPlanningView";
-import { LearnStudioFrame } from "./LearnStudioFrame";
+import { LearnCorner } from "./LearnCorner";
+import { LearnShellSpot, LearnStudioFrame } from "./LearnStudioFrame";
 import { LearnWorkspaceView } from "./LearnWorkspaceView";
 import { isSameLearnWorkspaceRoot } from "./learnPane.logic";
 import { isLearnLibraryHome, type LearnStudioSearch } from "./learnRouteSearch";
@@ -127,6 +128,9 @@ function Studio({
                   />
                 ) : (
                   <div className="m-auto grid gap-4">
+                    <LearnShellSpot name="corner">
+                      <LearnCorner environmentId={environmentId} />
+                    </LearnShellSpot>
                     {!studio.library && !studio.failed ? (
                       <Spinner />
                     ) : (

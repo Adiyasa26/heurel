@@ -181,6 +181,7 @@ function Harness(props: {
   readonly onSelectNode?: (slug: string) => void;
   readonly onFilterChange?: (filter: LearnSkillTreeFilter) => void;
   readonly onOpenNode?: (slug: string) => void;
+  readonly onLessonMenu?: (slug: string) => void;
   readonly arrival?: {
     readonly slug: string;
     readonly unlocked: ReadonlyArray<string>;
@@ -209,6 +210,7 @@ function Harness(props: {
         onFilterChange={props.onFilterChange ?? (() => {})}
         onSelectNode={props.onSelectNode ?? (() => {})}
         onOpenNode={props.onOpenNode ?? (() => {})}
+        onLessonMenu={props.onLessonMenu ?? (() => {})}
         arrival={props.arrival ?? null}
       />
     </div>
@@ -615,33 +617,19 @@ describe("LearnSkillTreeCanvas", () => {
     await expect.element(page.getByTestId("learn-skill-tree-find")).toHaveFocus();
   });
 
-  it("swaps the browser menu for step actions on a step and map actions elsewhere", async () => {
-    const onSelectNode = vi.fn<(slug: string) => void>();
-    const onOpenNode = vi.fn<(slug: string) => void>();
-    const onRouteGoalChange = vi.fn<(slug: string | null) => void>();
+  it("opens the lesson menu on a step and map actions elsewhere", async () => {
+    const onLessonMenu = vi.fn<(slug: string) => void>();
     await using _viewport = await widenViewport();
-    await using _screen = await render(
-      <Harness
-        onSelectNode={onSelectNode}
-        onOpenNode={onOpenNode}
-        onRouteGoalChange={onRouteGoalChange}
-      />,
-    );
+    await using _screen = await render(<Harness onLessonMenu={onLessonMenu} />);
 
     await userEvent.click(page.getByRole("button", { name: /Viewport & Transforms/ }), {
       button: "right",
     });
-    expect(onSelectNode).toHaveBeenLastCalledWith("viewport");
-    await expect
-      .element(page.getByRole("menuitem", { name: /^Show route/ }))
-      .not.toBeInTheDocument();
-    await userEvent.click(page.getByRole("menuitem", { name: /^Center on step/ }));
-    expect(onRouteGoalChange).not.toHaveBeenCalled();
+    expect(onLessonMenu).toHaveBeenLastCalledWith("viewport");
 
     (page.getByTestId("learn-skill-tree-viewport").element() as HTMLElement).focus();
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
-    await userEvent.click(page.getByRole("menuitem", { name: /^Open node/ }));
-    expect(onOpenNode).toHaveBeenLastCalledWith("bevel");
+    expect(onLessonMenu).toHaveBeenLastCalledWith("bevel");
 
     const pane = document.querySelector("[data-testid=learn-skill-tree-canvas]")!;
     const bounds = pane.getBoundingClientRect();
@@ -653,9 +641,6 @@ describe("LearnSkillTreeCanvas", () => {
         clientY: bounds.top + 8,
       }),
     );
-    await expect
-      .element(page.getByRole("menuitem", { name: /^Open node/ }))
-      .not.toBeInTheDocument();
     await userEvent.click(page.getByRole("menuitem", { name: /^Find a step/ }));
     await expect.element(page.getByTestId("learn-skill-tree-find")).toHaveFocus();
   });

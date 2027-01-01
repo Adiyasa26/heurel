@@ -8,11 +8,7 @@ import type {
   LearnTreeNodeSummary,
   LearnTreeSnapshot,
 } from "@heurel/contracts/learn";
-import {
-  isLearnNodeDone,
-  learnContinueSlug,
-  unmetLearnPrerequisiteChain,
-} from "@heurel/shared/learnTree";
+import { isLearnNodeDone, unmetLearnPrerequisiteChain } from "@heurel/shared/learnTree";
 import { T, useGT } from "gt-react";
 import { CheckIcon, ChevronDownIcon, CircleIcon, LockIcon, RotateCcwIcon } from "lucide-react";
 import { useState, type CSSProperties } from "react";
@@ -21,7 +17,7 @@ import { ThreadDetailsControl } from "~/components/chat/ThreadDetailsControl";
 import { cn } from "~/lib/utils";
 
 import type { LearnConnectedBuildsOnLink } from "./learnConnectedCourses.logic";
-import { ProjectSection, PathSection, MasteryRow } from "./LearnCourseGoal";
+import { courseNextSlug, ProjectSection, PathSection, MasteryRow } from "./LearnCourseGoal";
 import { LearnCourseMaterials } from "./LearnCourseMaterials";
 import {
   PracticeQueue,
@@ -208,7 +204,7 @@ function Chapters({
 }) {
   const gt = useGT();
   const { tree, lessonOpen, selected, onOpenLesson, courseWriting } = props;
-  const current = lessonOpen ? selected?.slug : learnContinueSlug(tree);
+  const current = lessonOpen ? selected?.slug : courseNextSlug(tree, props);
   const initial = tree.nodes.find((n) => n.slug === current)?.cluster ?? "";
   const [open, setOpen] = useState<string | null>(initial);
   const [prior, setPrior] = useState(current);
@@ -330,6 +326,7 @@ export function LearnCoursePanel(props: LearnCoursePanelProps & { readonly color
   const [mastery, setMastery] = useState(false);
   const done = tree.nodes.filter(isLearnNodeDone).length;
   const total = tree.nodes.length;
+  const routeSlugs = props.previewingRecommendation ? [] : props.routeSlugs;
   return (
     <div
       data-testid="learn-course-details"
@@ -353,11 +350,7 @@ export function LearnCoursePanel(props: LearnCoursePanelProps & { readonly color
         </div>
         {gt`${{ done }} of ${{ total }} understood`}
       </div>
-      <ProjectSection
-        {...props}
-        routeChosen={props.routeChosen ?? false}
-        routeSlugs={props.previewingRecommendation ? [] : props.routeSlugs}
-      />
+      <ProjectSection {...props} routeChosen={props.routeChosen ?? false} routeSlugs={routeSlugs} />
       {handsOn?.active && (
         <HandsOnButton
           handsOn={handsOn}
@@ -401,7 +394,7 @@ export function LearnCoursePanel(props: LearnCoursePanelProps & { readonly color
           onToggle={() => setPathOpen(!pathOpen)}
         />
       )}
-      <Chapters {...props} groups={groups} nextChapter={nextChapter} />
+      <Chapters {...props} routeSlugs={routeSlugs} groups={groups} nextChapter={nextChapter} />
       <button
         type="button"
         className="learn-panel-line font-semibold"

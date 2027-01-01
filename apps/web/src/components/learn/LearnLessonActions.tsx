@@ -299,7 +299,7 @@ export function ExpandedModuleContent({
             </Badge>
           ) : null}
         </div>
-        {lessonOpen && selected.cognitiveType && selected.hasCheck && visual !== "owned" ? (
+        {!lessonOpen && selected.cognitiveType && selected.hasCheck && visual !== "owned" ? (
           <LearnMasteryRule
             cognitiveType={selected.cognitiveType}
             status={selected.status}

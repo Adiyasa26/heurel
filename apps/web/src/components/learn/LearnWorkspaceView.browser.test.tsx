@@ -3465,15 +3465,12 @@ describe("LearnWorkspaceView", () => {
     await lessonActions();
     const details = page.getByTestId("learn-course-details");
     await expect
-      .element(details.getByTestId("learn-mastery-rule"))
+      .element(page.getByTestId("learn-mastery-rule"))
       .toHaveTextContent("Tutor feedback is provisional. Only verified work earns Mastery.");
     await expect
-      .element(details.getByTestId("learn-mastery-mismatch"))
+      .element(page.getByTestId("learn-mastery-mismatch"))
       .toHaveTextContent("Passed. Mastery still needs independent evidence.");
-    await userEvent.click(page.getByRole("button", { name: "Close course panel" }));
-    await expect
-      .element(page.getByTestId("learn-lesson-reader").getByTestId("learn-mastery-rule"))
-      .toBeVisible();
+    expect(details.getByTestId("learn-mastery-rule").elements()).toHaveLength(0);
   });
 
   it("grades a quiz node in the lesson and records a passing attempt as its check", async () => {
@@ -4603,6 +4600,39 @@ describe("LearnWorkspaceView", () => {
     await expect
       .element(screen.getByRole("button", { name: "New course", exact: true }))
       .toBeVisible();
+  });
+  it("shows a lesson to recall on the map, not as the open lesson", async () => {
+    await reset({ ...makeRouteTree(), dueReviewSlugs: ["basics"] });
+    await using _viewport = await widenViewport();
+    await using _screen = await render(
+      <Workspace projectId={PROJECT} initialView="lesson" followSelection />,
+    );
+    await expect.element(page.getByTestId("learn-lesson-reader")).toBeVisible();
+    await showPanel();
+    const practice = page.getByRole("region", { name: "Practice Queue" });
+    await userEvent.click(practice.getByRole("button", { name: /Practice Queue/ }));
+    await userEvent.click(practice.getByRole("button", { name: /Viewport Basics/ }));
+    await expect.element(practice.getByText(/Explain it in your own words/)).toBeVisible();
+    await expect.element(page.getByTestId("learn-lesson-reader")).not.toBeInTheDocument();
+  });
+  it("leaves Escape to the tutor while the course panel is open", async () => {
+    await reset();
+    tutor.canUseTutor = true;
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} />);
+    await userEvent.click(page.getByRole("button", { name: "Show conversations" }));
+    await expect.element(page.getByTestId("learn-threads-sidebar")).toBeVisible();
+    await showPanel();
+    page
+      .getByTestId("learn-threads-sidebar")
+      .element()
+      .querySelector<HTMLElement>("button:not([disabled])")!
+      .focus();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByTestId("learn-course-details")).toBeVisible();
+    await userEvent.click(page.getByTestId("learn-details-path-toggle"));
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByTestId("learn-course-details")).not.toBeInTheDocument();
   });
   it("opens, maximizes, restores and closes conversations from the course corner", async () => {
     await reset();
@@ -6206,13 +6236,6 @@ describe("LearnWorkspaceView", () => {
     await expect.element(screen.getByTestId("learn-course-details")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Show your courses" }));
     await expect.element(screen.getByTestId("learn-course-details")).toBeVisible();
-
-    // Widen above md and open the inline exercise editor: reader keeps md inset and adds lg:pe-0.
-    await using _wide = await widenViewport(1200, 900);
-    await userEvent.click(screen.getByRole("button", { name: "Open exercise" }));
-    const content = screen.getByTestId("learn-lesson-content").element() as HTMLElement;
-    expect(content.className).toContain("md:pe-(--learn-lesson-inset-right)");
-    expect(content.className).toContain("lg:pe-0");
   });
 });
 
