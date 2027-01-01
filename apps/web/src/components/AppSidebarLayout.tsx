@@ -49,6 +49,8 @@ import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import {
   isAppModalPage,
   isLearnSidebarPage,
+  hasLearnPanel,
+  toggleLearnPanel,
   isLearnStudioSidebarPage,
 } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
@@ -347,12 +349,20 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
 
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- window keydown listener that toggles the sidebar on its shortcut
   useEffect(() => {
-    // A hidden sidebar would still save the toggle, so the shortcut does nothing without one.
-    if (!showSidebar) return;
+    const toggle = () => {
+      const { pathname, search } = router.state.location;
+      if (hasLearnPanel(pathname, search)) toggleLearnPanel();
+      else if (showSidebar) toggleSidebar();
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       // Settings and Usage cover the sidebar, so toggling it behind them would be invisible.
       if (isAppModalPage(router.state.location.pathname)) return;
+      if (
+        !showSidebar &&
+        !hasLearnPanel(router.state.location.pathname, router.state.location.search)
+      )
+        return;
       if (
         event.target instanceof HTMLElement &&
         event.target.closest("[data-keybinding-capture]")
@@ -382,12 +392,12 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
 
       event.preventDefault();
       event.stopPropagation();
-      toggleSidebar();
+      toggle();
     };
 
     window.addEventListener("keydown", onKeyDown, true);
     const unsubscribe = window.desktopBridge?.onMenuAction((action) => {
-      if (action === "sidebar.toggle") toggleSidebar();
+      if (action === "sidebar.toggle") toggle();
     });
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);

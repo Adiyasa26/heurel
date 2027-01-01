@@ -7,6 +7,7 @@ import {
 import type {
   LearnIdeaChange,
   LearnIdeaLesson,
+  LearnIdeaLessonRef,
   LearnIdeaSuggestion,
   LearnKnowledge,
   LearnKnowledgeCourse,
@@ -117,22 +118,23 @@ export function useLearnHomeLists(
     ...new Map(lessons.map(({ title }) => [title.toLocaleLowerCase(), title])).values(),
   ];
 
-  const change = async (
-    call: Promise<LearnCallResult<LearnIdeaChange>>,
-  ): Promise<string | null> => {
+  const change = async (call: Promise<LearnCallResult<LearnIdeaChange>>) => {
     const answer = await call;
     refreshLearnLibrary(environmentId);
     appAtomRegistry.refresh(query);
-    if (!answer.ok) return learnRequestError(gt, answer);
+    if (!answer.ok) return { message: learnRequestError(gt, answer), canForce: false };
     switch (answer.data.outcome) {
       case "saved":
         return null;
       case "changed":
-        return gt`These lessons have changed. Look again, then choose.`;
+        return {
+          message: gt`These lessons have changed. Look again, then choose.`,
+          canForce: false,
+        };
       case "kept-apart":
-        return gt`You said before that two of these are not the same.`;
+        return { message: gt`You said before that two of these are not the same.`, canForce: true };
       case "one-per-course":
-        return gt`An idea can have only one lesson of each course.`;
+        return { message: gt`An idea can have only one lesson of each course.`, canForce: false };
     }
   };
 
@@ -193,7 +195,7 @@ export function useLearnHomeLists(
         search: { env: environmentId, course: courseUid, view: "lesson", node: slug },
       }),
     canChangeIdeas: permissions.canChangeIdeas,
-    join: (lessons: ReadonlyArray<LearnIdeaLesson>, evenIfKeptApart = false) =>
+    join: (lessons: ReadonlyArray<LearnIdeaLessonRef>, evenIfKeptApart = false) =>
       change(
         actions.joinIdeas({
           lessons: lessons.map(toRef),
@@ -214,7 +216,7 @@ export function useLearnHomeLists(
   };
 }
 
-const toRef = ({ courseUid, lessonId, slug }: LearnIdeaLesson) => ({
+const toRef = ({ courseUid, lessonId, slug }: LearnIdeaLessonRef) => ({
   courseUid,
   slug,
   ...(lessonId ? { lessonId } : {}),

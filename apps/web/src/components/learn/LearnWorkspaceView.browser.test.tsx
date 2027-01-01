@@ -1417,8 +1417,10 @@ describe("LearnWorkspaceView", () => {
       );
     }
     await using screen = await render(<Library />, { router: "/learn" });
-    // Copies share a title, so the shelf names the duplicate's book apart.
-    await userEvent.click(screen.getByRole("button", { name: "Music, copy", exact: true }));
+    // A copy has no island of its own; its row in the course panel says what it is.
+    await userEvent.click(screen.getByRole("button", { name: "Show your courses" }));
+    const copyRow = screen.getByRole("button", { name: "Music Copy", exact: true });
+    await userEvent.click(copyRow);
     await expect
       .poll(() => screen.router?.state.location.search)
       .toEqual({
@@ -1427,11 +1429,14 @@ describe("LearnWorkspaceView", () => {
         workspace: copy.workspaceRoot,
         view: "map",
       });
-    await userEvent.click(screen.getByRole("searchbox"));
-    await userEvent.keyboard("music{ArrowDown}{ArrowRight}");
-    await expect.element(screen.getByRole("button", { name: "Music, copy" })).toHaveFocus();
-    await userEvent.clear(screen.getByRole("searchbox"));
-    await userEvent.click(screen.getByRole("button", { name: "Resume Music: Play a song" }));
+    const search = screen.getByRole("combobox");
+    await userEvent.click(search);
+    await userEvent.keyboard("music");
+    await expect.element(screen.getByRole("heading", { name: "Lessons" })).toBeVisible();
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+    await expect.element(copyRow.last()).toHaveFocus();
+    await userEvent.clear(search);
+    await userEvent.click(screen.getByRole("button", { name: "Resume Play a song, Music" }));
     await expect
       .poll(() => screen.router?.state.location.search)
       .toEqual({

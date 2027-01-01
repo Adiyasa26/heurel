@@ -97,7 +97,7 @@ function Studio({
   const home = isLearnLibraryHome(search);
   return (
     <LearnLibraryContext value={studio}>
-      {home ? null : (
+      {home || search.planning ? null : (
         <LearnStudioSidebar
           activeWorkspaceRoot={search.planning || pending ? null : (workspaceRoot ?? null)}
           activeDraftId={search.planning ? (search.draft ?? null) : (pending?.id ?? null)}
@@ -107,7 +107,7 @@ function Studio({
         <HiddenThreadContext value={background ?? false}>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {search.planning ? (
-              <LearnPlanningView search={search} environmentId={environmentId} hasSidebar />
+              <LearnPlanningView search={search} environmentId={environmentId} hasSidebar={false} />
             ) : home ? (
               <LearnLibraryView />
             ) : pending ? (

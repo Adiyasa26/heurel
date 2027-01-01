@@ -1,3 +1,8 @@
+import { LearnShell, useLearnPanel } from "./LearnShell";
+import { LearnPanel } from "./LearnPanel";
+import { LearnCorner } from "./LearnCorner";
+import { useLearnHome } from "./useLearnHome";
+import { useLearnHomeLists } from "./useLearnHomeLists";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { LearnDraft } from "@heurel/contracts/learn";
 import { useNavigate } from "@tanstack/react-router";
@@ -90,42 +95,56 @@ export function LearnPlanningView({
       : saved;
   const title = learnDraftDisplayTitle(listed, gt`New course`);
   return (
-    <div ref={measure} className="flex min-h-0 min-w-0 flex-1 flex-col bg-background surface-grain">
-      <LearnPageHeader
-        data-testid="learn-planning-header"
-        hasSidebar={hasSidebar}
-        breadcrumb={
-          <>
-            <LearnLibraryCrumb />
-            <LearnBreadcrumbSeparator />
-            {isActivityPage ? (
-              <>
-                <WorkspaceBreadcrumbItem className="min-w-0 shrink @max-[30rem]/learn-heading:hidden">
-                  <LearnBreadcrumbButton onClick={closeActivity}>{title}</LearnBreadcrumbButton>
-                </WorkspaceBreadcrumbItem>
-                <LearnBreadcrumbSeparator className="@max-[30rem]/learn-heading:hidden" />
+    <div
+      ref={measure}
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background surface-grain"
+    >
+      {!hasSidebar ? (
+        <PlanningPanel draftId={search.draft} studio={studio} />
+      ) : (
+        <LearnPageHeader
+          data-testid="learn-planning-header"
+          hasSidebar={hasSidebar}
+          breadcrumb={
+            <>
+              <LearnLibraryCrumb />
+              <LearnBreadcrumbSeparator />
+              {isActivityPage ? (
+                <>
+                  <WorkspaceBreadcrumbItem className="min-w-0 shrink @max-[30rem]/learn-heading:hidden">
+                    <LearnBreadcrumbButton onClick={closeActivity}>{title}</LearnBreadcrumbButton>
+                  </WorkspaceBreadcrumbItem>
+                  <LearnBreadcrumbSeparator className="@max-[30rem]/learn-heading:hidden" />
+                  <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
+                    <WorkspaceBreadcrumbText>
+                      <T>Creation activity</T>
+                    </WorkspaceBreadcrumbText>
+                  </WorkspaceBreadcrumbItem>
+                </>
+              ) : (
                 <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
-                  <WorkspaceBreadcrumbText>
-                    <T>Creation activity</T>
-                  </WorkspaceBreadcrumbText>
+                  <WorkspaceBreadcrumbText>{title}</WorkspaceBreadcrumbText>
                 </WorkspaceBreadcrumbItem>
-              </>
-            ) : (
-              <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
-                <WorkspaceBreadcrumbText>{title}</WorkspaceBreadcrumbText>
-              </WorkspaceBreadcrumbItem>
-            )}
-          </>
-        }
-        actions={
-          isActivityPage && (
-            <Button size="sm" variant="ghost-muted" onClick={closeActivity}>
-              <ArrowLeftIcon aria-hidden="true" />
-              <T>Back to course</T>
-            </Button>
-          )
-        }
-      />
+              )}
+            </>
+          }
+          actions={
+            isActivityPage && (
+              <Button size="sm" variant="ghost-muted" onClick={closeActivity}>
+                <ArrowLeftIcon aria-hidden="true" />
+                <T>Back to course</T>
+              </Button>
+            )
+          }
+        />
+      )}
+      {!hasSidebar && isActivityPage && (
+        <div className="absolute right-3 top-(--workspace-topbar-height) z-10">
+          <Button size="sm" onClick={closeActivity}>
+            <T>Back to course</T>
+          </Button>
+        </div>
+      )}
       <LearnActivityContext value={activityHost}>
         {search.draft && !saved ? (
           <div className="m-auto grid justify-items-center gap-4">
@@ -171,6 +190,29 @@ export function LearnPlanningView({
           />
         )}
       </LearnActivityContext>
+    </div>
+  );
+}
+
+function PlanningPanel({
+  studio,
+  draftId,
+}: {
+  readonly studio: NonNullable<React.ContextType<typeof LearnLibraryContext>>;
+  readonly draftId: string | undefined;
+}) {
+  const home = useLearnHome(studio);
+  const panel = useLearnPanel();
+  const lists = useLearnHomeLists(studio, home, !!panel.query.trim());
+  return (
+    <div className="pointer-events-none absolute inset-0 z-20 flex">
+      <LearnShell
+        overlay
+        left={
+          <LearnPanel panel={panel} studio={studio} lists={lists} home={home} draftId={draftId} />
+        }
+        corner={<LearnCorner environmentId={studio.environmentId} />}
+      />
     </div>
   );
 }

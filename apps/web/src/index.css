@@ -5341,7 +5341,8 @@ code {
     }
   }
 
-  [data-slot="learn-home"] {
+  [data-slot="learn-home"],
+  [data-slot="learn-overlay"] {
     --home-paper: url("./assets/learn/ground-light.webp");
     --home-glow: #fdf4db;
     --home-flag: #913715;
@@ -5403,6 +5404,257 @@ code {
     }
   }
 
+  [data-slot="learn-overlay"] {
+    background: transparent;
+    &::before {
+      content: none;
+    }
+  }
+  .learn-shell {
+    --strip: 40px;
+    &[data-desktop] {
+      --strip: var(--workspace-topbar-height);
+    }
+    position: absolute;
+    inset: 0 0 12px;
+    z-index: 20;
+    pointer-events: none;
+    display: grid;
+    grid-template-columns: minmax(0, 288px) minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 10px;
+    padding-left: max(12px, var(--workspace-controls-left));
+    grid-template-rows: minmax(0, 1fr);
+    > [data-home-cover] {
+      pointer-events: auto;
+      -webkit-app-region: no-drag;
+      position: relative;
+      background-color: var(--background);
+      box-shadow: var(--home-frame);
+      border-radius: 0 0 10px 10px;
+      min-width: 0;
+      max-height: 100%;
+      display: flex;
+    }
+    .learn-left {
+      grid-column: 1;
+      grid-row: 1;
+      flex-direction: column;
+      overflow: hidden;
+      &:has(.learn-panel-head [aria-expanded="true"]) {
+        box-shadow:
+          var(--home-frame),
+          0 18px 40px -16px #0009;
+      }
+    }
+    .learn-corner {
+      grid-column: 3;
+      grid-row: 1;
+      height: var(--strip);
+      border-radius: 0 0 0 10px;
+      align-items: center;
+      gap: 2px;
+      padding: 0 max(8px, var(--workspace-native-controls-inset)) 0 6px;
+    }
+    .learn-middle {
+      grid-column: 2;
+      grid-row: 1;
+      justify-self: start;
+      margin-top: calc((var(--strip) - 30px) / 2);
+      min-height: 30px;
+      align-items: center;
+      padding: 3px;
+      max-width: 100%;
+      border-radius: 8px;
+      &:empty {
+        display: none;
+      }
+      button {
+        display: flex;
+        min-width: 0;
+        min-height: 24px;
+        align-items: center;
+        gap: 6px;
+        padding: 0 10px;
+        border-radius: 5px;
+        font-size: 0.8125rem;
+        font-weight: 500;
+        color: var(--muted-foreground);
+        cursor: pointer;
+        &:hover {
+          background: var(--control-hover);
+          color: var(--foreground);
+        }
+        b {
+          color: var(--foreground);
+        }
+        &[aria-pressed="true"] {
+          background: var(--home-flag);
+          color: var(--home-ink);
+          b {
+            color: inherit;
+          }
+        }
+        span {
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        svg {
+          display: none;
+        }
+      }
+    }
+    @media (width < 890px) {
+      .learn-middle {
+        margin-top: calc(var(--strip) + 8px);
+        min-height: 36px;
+        padding: 4px 6px;
+      }
+      &:not(:has(.learn-panel-head [aria-expanded="true"])) .learn-middle {
+        grid-column: 1/3;
+      }
+    }
+    @media (width < 690px) {
+      .learn-middle button {
+        padding: 0 7px;
+        svg {
+          display: block;
+        }
+        span {
+          display: none;
+        }
+      }
+    }
+    @media (width < 590px) {
+      grid-template-columns: minmax(0, 1fr) auto;
+      .learn-corner {
+        grid-column: 2;
+      }
+      .learn-left {
+        grid-column: 1;
+        grid-row: 1;
+      }
+      .learn-middle {
+        grid-column: 1/-1;
+        max-width: calc(100% - 12px);
+        margin-top: calc(var(--strip) + 5px);
+      }
+      &:has(.learn-middle:not(:empty)) .learn-panel-body:not([inert]) {
+        margin-top: max(46px, calc(1.25rem + 16px));
+      }
+    }
+    button:focus-visible {
+      outline: 2px solid var(--ring);
+      outline-offset: -2px;
+    }
+  }
+  .learn-panel-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: var(--strip);
+    padding: 0 6px 0 8px;
+    &:has(input:focus) [data-slot="heurel-logo"] {
+      box-shadow:
+        0 0 0 2px var(--background),
+        0 0 0 4px var(--ring);
+    }
+    @media (width < 480px) {
+      button[aria-label]:nth-child(3) {
+        display: none !important;
+      }
+    }
+  }
+  .learn-panel-body {
+    &[inert] {
+      height: 0;
+      overflow: clip;
+      padding-block: 0;
+      border: 0;
+    }
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    border-top: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent);
+    padding: 2px 6px 8px;
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+  }
+  .learn-panel-label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--muted-foreground);
+    margin: 12px 8px 2px;
+  }
+  .learn-panel-line,
+  .learn-course-row {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    gap: 12px;
+    padding: 4px 8px;
+    min-height: 34px;
+    border-radius: 6px;
+    text-align: start;
+    &:hover {
+      background: var(--control-hover);
+    }
+  }
+  .learn-lesson-line {
+    cursor: pointer;
+    display: block;
+    width: 100%;
+    padding: 6px 8px 6px 49px;
+    text-align: left;
+    position: relative;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-height: 34px;
+    border-radius: 6px;
+    &::before {
+      content: "";
+      position: absolute;
+      left: 17px;
+      top: calc(50% - 6px);
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      border: 1.5px solid var(--muted-foreground);
+    }
+    &:hover {
+      background: var(--control-hover);
+    }
+  }
+  .learn-panel-line {
+    cursor: pointer;
+  }
+  .learn-course-row {
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 5px 3px 5px 8px;
+    min-height: 48px;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 38px;
+    &[data-lifted] {
+      position: relative;
+      z-index: 1;
+      background-color: var(--card);
+      box-shadow: var(--home-frame);
+    }
+    @media (hover: hover) {
+      &:not(:hover, :focus-within, :has([aria-expanded="true"])) .learn-row-options {
+        opacity: 0;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      transition: none !important;
+    }
+  }
+
   .learn-home-panel {
     border-radius: 10px;
     background: var(--background);
@@ -5420,6 +5672,7 @@ code {
 
   .learn-home-world {
     [data-map="name"] {
+      z-index: 1;
       width: 180px;
       font-size: 0.875rem;
       text-shadow:

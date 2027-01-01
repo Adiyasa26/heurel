@@ -75,7 +75,7 @@ export function useLearnVolumeMenu(studio: Studio, onDeleted?: (item: Volume) =>
     setBusy((keys) => keys.filter((k) => k !== key));
     return !!result?.ok;
   };
-  const controls = (item: Volume, title: string, pinned: boolean) => {
+  const controls = (item: Volume, title: string, pinned: boolean, row = false) => {
     const key = shelfKey(item);
     const volumeId = "id" in item ? item.id : item.workspaceRoot;
     const draft = "id" in item ? item : null;
@@ -99,6 +99,22 @@ export function useLearnVolumeMenu(studio: Studio, onDeleted?: (item: Volume) =>
       }
       if (await run(target, () => discardLearnDraft(target, actions))) onDeleted?.(target);
     };
+    const archive = (onlySeparate = false) =>
+      run(item, async () => {
+        if ("id" in item)
+          return actions.setDraftArchived({ draftId: item.id, archived: !archived });
+        let courseUid = item.courseUid;
+        if (duplicate) {
+          const copy = await actions.separateDuplicateCourse({
+            courseUid,
+            workspaceRoot: item.workspaceRoot,
+          });
+          if (!copy.ok || onlySeparate) return copy;
+          refresh();
+          courseUid = copy.data.courseUid;
+        }
+        return actions.setCourseArchived({ courseUid, archived: !archived });
+      });
     const menu = async (position: { x: number; y: number }, source: ContextMenuSource) => {
       if (unsent) {
         const picked = await ensureLocalApi()
@@ -214,57 +230,55 @@ export function useLearnVolumeMenu(studio: Studio, onDeleted?: (item: Volume) =>
           return;
         case "separate":
         case "archive":
-          await run(item, async () => {
-            if ("id" in item)
-              return actions.setDraftArchived({ draftId: item.id, archived: !archived });
-            let courseUid = item.courseUid;
-            if (duplicate) {
-              const copy = await actions.separateDuplicateCourse({
-                courseUid,
-                workspaceRoot: item.workspaceRoot,
-              });
-              if (!copy.ok || action === "separate") return copy;
-              refresh();
-              courseUid = copy.data.courseUid;
-            }
-            return actions.setCourseArchived({ courseUid, archived: !archived });
-          });
+          await archive(action === "separate");
       }
     };
+    const showMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
+      const rect = event.currentTarget.getBoundingClientRect();
+      void menu({ x: rect.left, y: rect.bottom }, event.detail === 0 ? "keyboard" : "mouse");
+    };
+    const trigger = {
+      "aria-label": gt`Options for ${{ title }}`,
+      "aria-haspopup": "menu",
+      "aria-expanded": openMenu === volumeId,
+      "aria-busy": pending,
+      onClick: showMenu,
+    } as const;
     return {
       menu,
-      options: unsent ? (
-        <SharedTooltipTrigger
-          label={gt`Discard draft`}
-          render={
-            <Button
-              variant="ghost-muted"
-              size="icon-micro"
-              aria-label={gt`Discard ${{ title }}`}
-              aria-busy={pending}
-              disabled={pending || !p.canDeleteDraft}
-              onClick={() => void discard(unsent)}
-            >
-              {pending ? <HourglassIcon /> : <XIcon />}
-            </Button>
-          }
-        />
-      ) : (
-        <Button
-          variant="ghost-muted"
-          size="icon-micro"
-          aria-label={gt`Options for ${{ title }}`}
-          aria-haspopup="menu"
-          aria-expanded={openMenu === volumeId}
-          aria-busy={pending}
-          onClick={(event) => {
-            const rect = event.currentTarget.getBoundingClientRect();
-            void menu({ x: rect.left, y: rect.bottom }, event.detail === 0 ? "keyboard" : "mouse");
-          }}
-        >
-          {pending ? <HourglassIcon /> : <EllipsisIcon />}
-        </Button>
-      ),
+      locked,
+      restore: () => archive(),
+      chooseResults: () => setResultsOf(course),
+      options:
+        unsent && !row ? (
+          <SharedTooltipTrigger
+            label={gt`Discard draft`}
+            render={
+              <Button
+                variant="ghost-muted"
+                size="icon-micro"
+                aria-label={gt`Discard ${{ title }}`}
+                aria-busy={pending}
+                disabled={pending || !p.canDeleteDraft}
+                onClick={() => void discard(unsent)}
+              >
+                {pending ? <HourglassIcon /> : <XIcon />}
+              </Button>
+            }
+          />
+        ) : row ? (
+          <button
+            type="button"
+            className="size-6 cursor-pointer rounded font-semibold text-muted-foreground hover:bg-foreground/10"
+            {...trigger}
+          >
+            {pending ? <HourglassIcon className="size-3" /> : "…"}
+          </button>
+        ) : (
+          <Button variant="ghost-muted" size="icon-micro" {...trigger}>
+            {pending ? <HourglassIcon /> : <EllipsisIcon />}
+          </Button>
+        ),
     };
   };
   return {

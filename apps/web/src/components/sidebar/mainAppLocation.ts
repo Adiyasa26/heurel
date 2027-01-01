@@ -211,17 +211,14 @@ export function isLearnSidebarPage(pathname: string) {
   return false;
 }
 
-/** Heurel pages that carry Learn's own left sidebar: courses and course planning, not the library. */
+/** Heurel pages that carry Learn's own left sidebar: the course and lesson screens. */
 export function isLearnStudioSidebarPage(pathname: string, search: unknown) {
   if (!isLearnSidebarPage(pathname)) return false;
   if (isAppModalPage(pathname)) {
     const shown = getAppModalReturnLearnSearch();
-    return shown !== null && !isLearnLibraryHome(shown);
+    return shown !== null && !shown.planning && !isLearnLibraryHome(shown);
   }
-  return (
-    isStudio(pathname) &&
-    (pathname !== LEARN_PATH || !isLearnLibraryHome(parseLearnStudioSearch(search)))
-  );
+  return pathname === LEARN_PATH && !isLearnLibraryHome(parseLearnStudioSearch(search));
 }
 
 /** Returns to Heurel at the last workspace the user had open. */
@@ -280,4 +277,11 @@ export function useCloseAppModal() {
     });
     router.history.go(-(steps + 1));
   };
+}
+
+export function hasLearnPanel(pathname: string, search: unknown) {
+  return isStudio(pathname) && !isLearnStudioSidebarPage(pathname, search);
+}
+export function toggleLearnPanel() {
+  window.dispatchEvent(new Event("heurel:toggle-learn-panel"));
 }

@@ -1,8 +1,13 @@
 import { T, useGT } from "gt-react";
 import { LocateFixedIcon, MaximizeIcon, MinusIcon, PlusIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { LearnHeaderUtilities } from "../sidebar/SidebarChrome";
+import { LearnCorner } from "./LearnCorner";
+import { LearnPanel } from "./LearnPanel";
+import { LearnShell, useLearnPanel } from "./LearnShell";
+import { useLearnHomeLists } from "./useLearnHomeLists";
+import { LearnHomeTabs, LearnMapLabels, type LearnMapList } from "./LearnHomeLists";
+
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -25,6 +30,21 @@ type Studio = ReturnType<typeof useLearnLibrary>;
 
 export function LearnHomeView({ studio }: { readonly studio: Studio }) {
   const home = useLearnHome(studio);
+  return <Home studio={studio} home={home} />;
+}
+
+function Home({ studio, home }: { readonly studio: Studio; readonly home: LearnHome }) {
+  const panel = useLearnPanel();
+  const lists = useLearnHomeLists(studio, home, !!panel.tab || !!panel.query.trim());
+  const tab = useDeferredValue(panel.query.trim() ? null : panel.tab);
+  const selected = useDeferredValue(panel.idea);
+  const list = tab
+    ? {
+        tab,
+        idea: lists.ideas.find((idea) => idea.id === selected),
+        waiting: tab === "ideas" ? undefined : lists.waiting[tab],
+      }
+    : null;
   const [topic, setTopic] = useState("");
   const { library, failed } = studio;
   const first = home.items.at(-1);
@@ -33,13 +53,11 @@ export function LearnHomeView({ studio }: { readonly studio: Studio }) {
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- start the picture worker while the server reads the library
   useEffect(warmLearnIslandPictures, []);
   return (
-    <div data-slot="learn-home" className="relative isolate flex min-h-0 flex-1 overflow-clip">
-      <div className="drag-region absolute inset-x-0 top-0 z-10 flex h-(--workspace-topbar-height) justify-between pr-(--workspace-gutter-end) wco:pr-(--workspace-native-controls-inset)">
-        <div data-home-cover="" className="flex-1" />
-        <div data-home-cover="" className="flex items-center gap-1.5 [-webkit-app-region:no-drag]">
-          <LearnHeaderUtilities />
-        </div>
-      </div>
+    <LearnShell
+      left={<LearnPanel studio={studio} panel={panel} home={home} lists={lists} />}
+      middle={<LearnHomeTabs lists={lists} panel={panel} />}
+      corner={<LearnCorner environmentId={studio.environmentId} />}
+    >
       {!library && failed ? (
         <div className="m-auto grid justify-items-center gap-3">
           <T>Could not load your library.</T>
@@ -61,9 +79,9 @@ export function LearnHomeView({ studio }: { readonly studio: Studio }) {
           />
         </div>
       ) : (
-        <HomeMap studio={studio} home={home} />
+        <HomeMap studio={studio} home={home} list={list} />
       )}
-    </div>
+    </LearnShell>
   );
 }
 
@@ -89,7 +107,15 @@ function FirstIsland({ item }: { readonly item: LearnHomeItem }) {
   );
 }
 
-function HomeMap({ studio, home }: { readonly studio: Studio; readonly home: LearnHome }) {
+function HomeMap({
+  studio,
+  home,
+  list,
+}: {
+  readonly list: LearnMapList | null;
+  readonly studio: Studio;
+  readonly home: LearnHome;
+}) {
   const gt = useGT();
   const { entries, items } = home;
   const { environmentId } = studio;
@@ -103,7 +129,9 @@ function HomeMap({ studio, home }: { readonly studio: Studio; readonly home: Lea
   const percent = useRef<HTMLSpanElement>(null);
   const map = useRef<LearnHomeMap | null>(null);
   const [missing, setMissing] = useState<string | null>(null);
-  const open = (entry: LearnHomeEntry) => {
+  const pending = useRef<string | null>(null);
+  const open = useStableCallback((entry: LearnHomeEntry) => {
+    pending.current = null;
     if (entry.kind === "free") void studio.plan();
     else if (entry.kind === "draft") void studio.plan(entry.island.draft);
     else if (entry.island.course) {
@@ -111,8 +139,15 @@ function HomeMap({ studio, home }: { readonly studio: Studio; readonly home: Lea
         setMissing(entry.island.course.workspaceRoot);
         studio.refresh();
       } else void studio.openCourse(entry.island.course);
-    }
-  };
+    } else pending.current = entry.island.key;
+  });
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- finish a click on saved land once the server supplies the course
+  useEffect(() => {
+    if (!studio.library || !pending.current) return;
+    const entry = entries.find((e) => e.island.key === pending.current);
+    pending.current = null;
+    if (entry?.kind === "course" && !entry.island.isUnreadable) open(entry);
+  }, [entries, studio.library, open]);
   const pick = useStableCallback((key: string) => {
     const entry = entries.find((e) => e.island.key === key);
     if (!entry) return;
@@ -159,6 +194,7 @@ function HomeMap({ studio, home }: { readonly studio: Studio; readonly home: Lea
         target instanceof HTMLElement &&
         target !== document.body &&
         (!page.contains(target) ||
+          target.closest(".learn-shell") ||
           target.isContentEditable ||
           target.closest("input,textarea,select,[role=textbox]"))
       )
@@ -179,6 +215,15 @@ function HomeMap({ studio, home }: { readonly studio: Studio; readonly home: Lea
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- measure the committed flags and place the islands before paint
   useLayoutEffect(() => map.current?.setItems(home.items, home.start), [home]);
 
+  const mode = list?.tab;
+  // As one text, so the same islands in a refreshed list do not move the map again.
+  const lit = JSON.stringify(
+    list?.waiting ? [...list.waiting.keys()] : (list?.idea?.spots.map(({ key }) => key) ?? []),
+  );
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- save and restore the imperative camera around a temporary list
+  useLayoutEffect(() => {
+    map.current?.highlight(mode ? (JSON.parse(lit) as string[]) : null, mode === "ideas");
+  }, [mode, lit]);
   return (
     <>
       <h1 data-slot="learn-welcome-title" className="sr-only">
@@ -198,6 +243,9 @@ function HomeMap({ studio, home }: { readonly studio: Studio; readonly home: Lea
               open={() => open(entry)}
             />
           ))}
+          <div data-map="labels" className="pointer-events-none absolute top-0 left-0 size-px">
+            {list && <LearnMapLabels items={items} list={list} />}
+          </div>
         </div>
         <div ref={flags} className="pointer-events-none absolute inset-0">
           {entries.map((entry) => (

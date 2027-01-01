@@ -54,6 +54,7 @@ interface Placed {
   readonly picture: HTMLImageElement | null;
   readonly name: HTMLElement | null;
   pictureKey: string;
+  requested?: LearnIslandJob;
   isNameHidden: boolean;
 }
 
@@ -127,6 +128,7 @@ export function createLearnHomeMap(
   let rest: ReturnType<typeof setTimeout> | undefined;
   let percentAt = 0;
   let mini = { width: 0, height: 0, scale: 1, x: 0, y: 0 };
+  let beforeList: typeof camera | undefined;
   let focused: string | undefined;
 
   const isSparse = () => isSparseLearnHome(placed.length);
@@ -156,6 +158,8 @@ export function createLearnHomeMap(
 
   const loadPicture = (one: Placed) => {
     const { picture } = one.item;
+    if (one.requested === picture) return;
+    one.requested = picture;
     const key = learnIslandPictureKey(picture);
     if (one.pictureKey === key || !one.picture) return;
     one.pictureKey = key;
@@ -178,6 +182,12 @@ export function createLearnHomeMap(
     if (element.textContent !== text) element.textContent = text;
   };
 
+  const scaleLabels = () => {
+    if (!beforeList) return;
+    for (const label of world.querySelectorAll<HTMLElement>('[data-map="labels"] > span')) {
+      label.style.scale = String(clamp(0.85 / camera.zoom, 0.6, 2.5));
+    }
+  };
   const scaleNames = () => {
     const { zoom } = camera;
     const sparse = isSparse();
@@ -199,6 +209,7 @@ export function createLearnHomeMap(
       }
     }
     const scale = clamp(1 / zoom, 0.66, sparse ? 1.74 : 1.65);
+    scaleLabels();
     if (scale === nameScale) return;
     nameScale = scale;
     // A variable on the map would restyle every element in it.
@@ -247,8 +258,9 @@ export function createLearnHomeMap(
       search: for (let away = 0; away < height; away += 7) {
         for (const tryTop of [wanted.top - away, wanted.top + away]) {
           if (tryTop < 8 || tryTop > height - 39) continue;
-          for (const tryLeft of [wanted.left, inner]) {
-            if (tryLeft < 8 || !isFree(tryLeft, tryTop, wide, 5)) continue;
+          for (const tryLeft of [wanted.left, inner, (covers[0]?.[2] ?? 0) + 6]) {
+            if (tryLeft < 8 || tryLeft + wide > width - 8 || !isFree(tryLeft, tryTop, wide, 5))
+              continue;
             left = tryLeft;
             top = tryTop;
             break search;
@@ -345,9 +357,9 @@ export function createLearnHomeMap(
         height,
       ]);
     }
-    for (const flag of flags) placeFlag(flag, taken);
+    if (!beforeList) for (const flag of flags) placeFlag(flag, taken);
     placeNames(isResting, taken);
-    leftAt.set(environmentId, { ...camera });
+    if (!beforeList) leftAt.set(environmentId, { ...camera });
     if (isResting) return;
     clearTimeout(rest);
     rest = setTimeout(() => paint(true), REST_MS);
@@ -680,7 +692,12 @@ export function createLearnHomeMap(
     },
     { signal },
   );
-  const stopResize = observeResize([map, ...elements.covers()], resize);
+  const stopResize = observeResize(map, resize);
+  const measureCovers = () => {
+    measure();
+    paint(true);
+  };
+  const stopCovers = observeResize([...elements.covers()], measureCovers);
 
   return {
     /** After React drew `items`. `start` is the island that the map opens on. */
@@ -742,9 +759,38 @@ export function createLearnHomeMap(
       }
     },
     /** What lies over the map has another size or place now. */
-    measureCovers() {
-      measure();
-      paint(true);
+    measureCovers,
+    highlight(keys: readonly string[] | null, idea: boolean) {
+      if (!keys && !beforeList) return;
+      flagLayer.hidden = !!keys;
+      const lit = new Set(keys);
+      for (const { island, item } of placed) {
+        const opacity = lit.size && !lit.has(item.key) ? "0.28" : "";
+        if (island.style.opacity !== opacity) island.style.opacity = opacity;
+      }
+      if (!keys) {
+        const saved = beforeList;
+        beforeList = undefined;
+        if (saved) show(saved);
+        return;
+      }
+      beforeList ??= { ...camera };
+      if (idea && keys.length) this.showTogether(keys);
+      else if (keys.length) {
+        const inset = width > 580 ? (covers[0]?.[2] ?? 0) : 0;
+        const candidates = placed.filter(({ item }) => lit.has(item.key));
+        const distance = ({ item }: Placed) =>
+          Math.hypot(
+            item.x * camera.zoom + camera.x - (width + inset) / 2,
+            item.y * camera.zoom + camera.y - height / 2,
+          );
+        const nearest = candidates.toSorted((a, b) => distance(a) - distance(b))[0];
+        if (nearest && distance(nearest) > Math.min(width - inset, height) * 0.36) {
+          const view = centered(nearest.item, camera.zoom);
+          show({ ...view, x: view.x + inset / 2 });
+        }
+      }
+      scaleLabels();
     },
     zoomBy,
     showAll() {
@@ -765,12 +811,16 @@ export function createLearnHomeMap(
       const ys = shown.map(({ item }) => item.y);
       const [left, right] = [Math.min(...xs), Math.max(...xs)];
       const [top, bottom] = [Math.min(...ys), Math.max(...ys)];
-      show(
-        centered(
-          { x: (left + right) / 2, y: (top + bottom) / 2 + 30 },
-          Math.min(1.25, (width - 40) / (right - left + 320), (height - 80) / (bottom - top + 360)),
+      const inset = width > 580 ? (covers[0]?.[2] ?? 0) : 0;
+      const view = centered(
+        { x: (left + right) / 2, y: (top + bottom) / 2 + 30 },
+        Math.min(
+          1.25,
+          (width - inset - 40) / (right - left + 320),
+          (height - 80) / (bottom - top + 360),
         ),
       );
+      show({ ...view, x: view.x + inset / 2 });
     },
     /** True when the key moved the map. */
     press(key: string): boolean {
@@ -794,6 +844,7 @@ export function createLearnHomeMap(
     destroy() {
       controller.abort();
       stopResize();
+      stopCovers();
       cancelAnimationFrame(frame);
       clearTimeout(rest);
     },

@@ -106,10 +106,12 @@ export function SortableVolume({
   item,
   width,
   compact = false,
+  row = false,
 }: {
   item: ShelfItem;
   width?: number | undefined;
   compact?: boolean;
+  row?: boolean;
 }) {
   const {
     setNodeRef,
@@ -143,7 +145,7 @@ export function SortableVolume({
     <div
       ref={setNodeRef}
       data-compact={compact || undefined}
-      className="learn-shelf-volume max-w-full"
+      className={row ? "learn-course-row" : "learn-shelf-volume max-w-full"}
       data-lifted={isDragging || undefined}
       data-shifted={(!isDragging && isSorting && !!(transform?.x || transform?.y)) || undefined}
       onKeyDown={keyboardMenu}
@@ -151,9 +153,11 @@ export function SortableVolume({
       style={{
         width,
         transform: transform ? `translate3d(${transform.x}px,${transform.y}px,0)` : undefined,
-        transition: transition
-          ? transition + ", rotate 210ms ease-out, translate 260ms cubic-bezier(.27,1.6,.4,1)"
-          : undefined,
+        transition: row
+          ? transition
+          : transition
+            ? transition + ", rotate 210ms ease-out, translate 260ms cubic-bezier(.27,1.6,.4,1)"
+            : undefined,
       }}
     >
       <DragButton
@@ -161,8 +165,13 @@ export function SortableVolume({
       >
         {item.book}
       </DragButton>
-      {item.pinned && <PinIcon className="learn-volume-pin" aria-hidden="true" />}
-      <div className="learn-volume-options">{item.options}</div>
+      {item.pinned && (
+        <PinIcon
+          className={row ? "size-3 shrink-0 text-muted-foreground" : "learn-volume-pin"}
+          aria-hidden="true"
+        />
+      )}
+      <div className={row ? "learn-row-options" : "learn-volume-options"}>{item.options}</div>
     </div>
   );
 }

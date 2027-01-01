@@ -1,0 +1,162 @@
+import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
+import { SidebarThreadUndoNotice } from "../sidebar/SidebarThreadUndoNotice";
+import { isElectron } from "~/env";
+import { useStableCallback } from "~/hooks/useStableCallback";
+import { isAppModalPage } from "../sidebar/mainAppLocation";
+import { useRouter } from "@tanstack/react-router";
+import type { LearnHomeTab } from "./useLearnHomeLists";
+
+export function LearnShell({
+  left,
+  middle,
+  corner,
+  children,
+  overlay = false,
+}: {
+  readonly left: ReactNode;
+  readonly middle?: ReactNode;
+  readonly corner: ReactNode;
+  readonly children?: ReactNode;
+  readonly overlay?: boolean;
+}) {
+  return (
+    <div
+      data-slot={overlay ? "learn-overlay" : "learn-home"}
+      className="relative isolate flex min-h-0 flex-1 overflow-clip"
+    >
+      <div className="learn-shell" data-desktop={isElectron || undefined}>
+        {isElectron && (
+          <div className="drag-region pointer-events-auto absolute inset-x-0 top-0 h-(--workspace-topbar-height)" />
+        )}
+        <div data-home-cover="" className="learn-left">
+          {left}
+        </div>
+        <div data-home-cover="" className="learn-middle">
+          {middle}
+        </div>
+        <div data-home-cover="" className="learn-corner">
+          {corner}
+        </div>
+      </div>
+      <div className="learn-home-panel pointer-events-auto absolute bottom-3 left-1/2 z-30 -translate-x-1/2 px-2 py-1 empty:hidden [-webkit-app-region:no-drag]">
+        <SidebarThreadUndoNotice placement="topbar" />
+      </div>
+      {children}
+    </div>
+  );
+}
+
+const sessionKey = "heurel:learn:panel";
+function readPanel() {
+  try {
+    return sessionStorage.getItem(sessionKey) === "open";
+  } catch {
+    return false;
+  }
+}
+
+export function useLearnPanel() {
+  const router = useRouter();
+  const [open, setOpen] = useState(readPanel);
+  const [text, setQuery] = useState("");
+  const query = useDeferredValue(text);
+  const [tab, setTab] = useState<LearnHomeTab | null>(null);
+  const [idea, setIdea] = useState<string | null>(null);
+  const origin = useRef<HTMLElement | null>(null);
+  const trigger = useRef<HTMLElement | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const show = () => {
+    if (open) return;
+    origin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setOpen(true);
+    try {
+      sessionStorage.setItem(sessionKey, "open");
+    } catch {
+      /* Storage can be disabled. */
+    }
+  };
+  const choose = (next: LearnHomeTab | null) => {
+    if (next) {
+      trigger.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      show();
+      setQuery("");
+    } else trigger.current?.focus();
+    setTab(next);
+    setIdea(null);
+  };
+  const toggle = useStableCallback(() => {
+    if (!open) {
+      show();
+      if (document.activeElement === document.body) input.current?.focus();
+      return;
+    }
+    setQuery("");
+    setTab(null);
+    setIdea(null);
+    setOpen(false);
+    try {
+      sessionStorage.removeItem(sessionKey);
+    } catch {
+      /* Storage can be disabled. */
+    }
+    const previous = origin.current;
+    (previous?.isConnected && previous !== document.body ? previous : input.current)?.focus({
+      preventScroll: true,
+    });
+  });
+  const escape = useStableCallback((event: KeyboardEvent) => {
+    if (
+      !open ||
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      isAppModalPage(router.state.location.pathname)
+    )
+      return;
+    if (
+      event.target instanceof Element &&
+      event.target !== document.body &&
+      !event.target.closest('[data-slot="learn-home"],.learn-shell')
+    )
+      return;
+    if (
+      document.querySelector(
+        '[role="dialog"]:not(#learn-panel-body),[role="alertdialog"],[role="menu"],[data-lifted=true]',
+      )
+    )
+      return;
+    event.preventDefault();
+    if (text) {
+      setQuery("");
+      input.current?.focus();
+    } else if (tab) choose(null);
+    else toggle();
+  });
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- the shortcut, native menu and palette toggle the mounted panel
+  useEffect(() => {
+    window.addEventListener("heurel:toggle-learn-panel", toggle);
+    window.addEventListener("keydown", escape, true);
+    return () => {
+      window.removeEventListener("heurel:toggle-learn-panel", toggle);
+      window.removeEventListener("keydown", escape, true);
+    };
+  }, [toggle, escape]);
+  return {
+    open,
+    text,
+    query: text ? query : "",
+    tab,
+    idea,
+    setIdea,
+    choose,
+    toggle,
+    show,
+    input,
+    search: (text: string) => {
+      show();
+      setQuery(text);
+    },
+  };
+}
+export type LearnPanelState = ReturnType<typeof useLearnPanel>;

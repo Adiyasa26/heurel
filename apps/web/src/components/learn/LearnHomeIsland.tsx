@@ -14,14 +14,14 @@ import type { LearnHomeEntry } from "./useLearnHome";
 
 type GT = ReturnType<typeof useGT>;
 
-function titleOf(entry: LearnHomeEntry, gt: GT) {
+export function titleOf(entry: LearnHomeEntry, gt: GT) {
   if (entry.kind === "free") return gt`New course`;
   return entry.kind === "draft"
     ? learnDraftDisplayTitle(entry.island.draft, gt`Course draft`)
     : entry.island.title;
 }
 
-function statusOf(entry: LearnHomeEntry, gt: GT) {
+export function statusOf(entry: LearnHomeEntry, gt: GT) {
   if (entry.kind === "free") return gt`room for your next idea`;
   if (entry.kind === "draft") {
     const sketch = entry.island.land?.island;
@@ -76,7 +76,7 @@ export function LearnHomeIsland({
     entry.kind === "course" && (entry.island.isMissing || entry.island.isUnreadable);
   const disabled =
     entry.kind === "course"
-      ? !entry.island.course || entry.island.isUnreadable
+      ? entry.island.course !== undefined && entry.island.isUnreadable
       : entry.kind === "free" && !canCreate;
   return (
     <div
