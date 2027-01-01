@@ -40,13 +40,13 @@ export interface LearnHomeFreeSpot extends LearnHomePlace {
 }
 export type LearnHomeIsland = LearnHomeCourse | LearnHomeDraft | LearnHomeFreeSpot;
 
-export const LEARN_FREE_SPOT = "free-spot";
+const LEARN_FREE_SPOT = "free-spot";
 
 /**
  * Finished lessons as the course's own map counts them. The library's list can be older, because
  * it is read from a note in the course's folder.
  */
-export function learnCourseCount(
+function learnCourseCount(
   course: Pick<LearnLibraryCourse, "progress"> | undefined,
   land: LearnLandCourse | undefined,
 ): { readonly done: number; readonly total: number } {

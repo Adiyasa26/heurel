@@ -250,7 +250,7 @@ export function LearnMakingScene({
   draft,
   status = "draft",
   compact = false,
-  courses = draft?.linkedCourses ?? [],
+  courses: shownCourses,
   onPlan,
 }: {
   draft: LearnDraft | null;
@@ -260,6 +260,7 @@ export function LearnMakingScene({
   onPlan?: () => void;
 }) {
   const gt = useGT();
+  const courses = shownCourses ?? draft?.linkedCourses ?? [];
   const context = use(LearnMakingContext);
   const land = context?.land;
   const saved = land?.drafts.find((d) => d.draftId === draft?.id);

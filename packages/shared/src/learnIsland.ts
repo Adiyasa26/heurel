@@ -215,7 +215,7 @@ export function learnIslandOf(nodes: ReadonlyArray<LearnIslandNode>): {
 }
 
 /** One island's room on the map of all courses, in map pixels at 100% zoom. */
-export const LEARN_LAND_SLOT = { width: 350, height: 384 } as const;
+const LEARN_LAND_SLOT = { width: 350, height: 384 } as const;
 export const LEARN_LAND_COLORS = 4;
 /** The sea is wider than it is high, as most windows are. */
 const LAND_WIDE = 1.45;

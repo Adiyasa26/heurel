@@ -59,7 +59,7 @@ export interface LearnPlaceOwner {
  * Gives every owner one place. A place that someone has never changes; it only goes over from a
  * draft to its course. `inUse` frees all others, and is left out when the list may be incomplete.
  */
-export function settleLearnPlaces(
+function settleLearnPlaces(
   places: ReadonlyArray<LearnPlace>,
   /** The oldest first. */
   owners: ReadonlyArray<LearnPlaceOwner>,
