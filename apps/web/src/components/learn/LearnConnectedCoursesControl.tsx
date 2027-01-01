@@ -81,7 +81,7 @@ export function LearnConnectedCoursesControl({
   const triggerLabel = count > 0 ? gt`Connected courses (${{ count }})` : gt`Connected courses`;
 
   return (
-    <div data-skill-tree-control className="pointer-events-auto absolute top-3 left-3 z-10">
+    <div data-skill-tree-control className="px-2 py-2">
       <Popover
         open={open}
         onOpenChange={(nextOpen) => {

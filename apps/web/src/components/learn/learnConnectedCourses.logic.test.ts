@@ -92,7 +92,6 @@ describe("learnConnectedCourses.logic", () => {
       }),
     ],
     null,
-    { mode: "graph" },
   );
 
   it("gives every connected course its own island, and showing or hiding one never moves another", () => {

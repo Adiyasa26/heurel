@@ -19,6 +19,7 @@ import type {
 } from "@heurel/contracts/learn";
 import {
   learnAutoWritePlan,
+  learnChapters,
   learnStagedLearnerEvidence,
   learnStagedProgress,
   learnStagedStageKey,
@@ -134,6 +135,7 @@ export interface LearnCourseWriting {
   readonly detailsIndicator: "none" | "planned" | "writing" | "attention";
   /** Appended to "Show course details, <summary>" while writing or needing the learner. */
   readonly detailsButtonSummary: string | null;
+  readonly chapterHint?: string | undefined;
   /** The written lesson to open while later chapters are written; null when none is open yet. */
   readonly start: { readonly slug: string; readonly title: string } | null;
 }
@@ -1163,6 +1165,7 @@ export function useLearnCourseWriting({
               ? autoPlan.latestCluster?.title?.trim() || autoPlan.latestCluster?.id.trim() || null
               : null;
           let line: string;
+          let chapterHint: string | undefined;
           if (autoPlan.kind === "needs-both") {
             line =
               clusterName && latestName
@@ -1173,6 +1176,13 @@ export function useLearnCourseWriting({
                     ? gt`Next chapter starts when you finish half of ${{ latest: latestName }}, including a quiz or exercise.`
                     : gt`Next chapter starts when you finish half of this chapter, including a quiz or exercise.`;
           } else if (autoPlan.kind === "needs-half") {
+            const latest = learnChapters(tree.nodes, tree.clusters ?? []).find(
+              (chapter) => chapter.cluster?.id === autoPlan.latestCluster?.id,
+            );
+            if (latest) {
+              const count = Math.ceil(latest.nodes.length / 2) - latest.done;
+              chapterHint = gt`${plural({ count }, { "=1": "After 1 more lesson", other: part`After ${{ count }} more lessons` })}`;
+            }
             line =
               clusterName && latestName
                 ? gt`${{ next: clusterName }} starts when you're halfway through ${{ latest: latestName }}.`
@@ -1192,6 +1202,7 @@ export function useLearnCourseWriting({
             progress,
             record: null,
             clusterName,
+            chapterHint,
             state: "planned",
             working: false,
             busy,
@@ -1362,9 +1373,11 @@ function WritingLineIcon({ writing }: { readonly writing: LearnCourseWriting }) 
  */
 export function LearnCourseWritingStatus({
   writing,
+  compact = false,
   announce = true,
 }: {
   readonly writing: LearnCourseWriting;
+  readonly compact?: boolean;
   /** Set false when the enclosing view owns the single course-level live region. */
   readonly announce?: boolean | undefined;
 }) {
@@ -1379,79 +1392,113 @@ export function LearnCourseWritingStatus({
       data-testid="learn-course-writing"
       data-state={writing.state}
       data-working={writing.working || undefined}
-      className="flex flex-col gap-1.5 px-2.5 py-1.5"
+      className={cn(
+        "flex flex-col gap-1.5",
+        compact ? "ps-2 pe-1" : "px-2.5 py-1.5",
+        compact && writing.state === "planned" && "ps-8",
+      )}
     >
       {announce ? (
         <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {writing.announcement}
         </span>
       ) : null}
-      <div className="flex min-w-0 items-start gap-1.5 text-xs">
-        <span className="mt-0.5 flex shrink-0 items-center">
-          <WritingLineIcon writing={writing} />
-        </span>
-        <p className="min-w-0 flex-1 font-medium wrap-anywhere text-foreground">{writing.line}</p>
-      </div>
-      {progress !== null || primary !== null || quiet !== null ? (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-          {progress !== null ? (
-            <div className="flex min-w-32 flex-1 items-center gap-2">
-              <span
-                aria-hidden="true"
-                className="flex h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-muted-foreground/20"
-              >
-                <span
-                  className={cn(
-                    "h-full",
-                    writing.detailsIndicator === "attention" ? "bg-warning" : "bg-primary",
-                  )}
-                  style={{
-                    width: `${Math.round((progress.ready / Math.max(1, progress.total)) * 100)}%`,
-                  }}
-                />
-              </span>
-              <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
-                {gt`${{ written: progress.ready }} of ${{ total: progress.total }} lessons`}
-              </span>
-            </div>
-          ) : null}
-          {primary !== null ? (
+      {compact ? (
+        <div className="flex items-center gap-1 text-xs text-muted-foreground">
+          <span className="min-w-0 flex-1">
+            {writing.state === "repair"
+              ? (writing.detailsButtonSummary ?? writing.line)
+              : (writing.chapterHint ?? writing.line)}
+          </span>
+          {progress && (
+            <span className="sr-only">{gt`${{ written: progress.ready }} of ${{ total: progress.total }} lessons`}</span>
+          )}
+          {primary && (
             <Button
               ref={primaryRef}
-              size="xs"
-              variant={
-                writing.state === "approval" ||
-                writing.state === "question" ||
-                writing.state === "paused" ||
-                writing.state === "paused-manual" ||
-                writing.state === "repair"
-                  ? "default"
-                  : "outline"
-              }
+              size="compact"
+              variant="link"
               data-testid="learn-course-writing-action"
               aria-label={primary.ariaLabel}
               disabled={primary.disabled}
               onClick={wrapClick(primary)}
             >
-              {primary.spinning ? <Spinner size="xs" /> : null}
-              <span>{primary.label}</span>
+              <span className="text-xs">{primary.label}</span>
             </Button>
-          ) : null}
-          {quiet !== null ? (
-            <Button
-              ref={quietRef}
-              size="xs"
-              variant="ghost"
-              data-testid="learn-course-writing-quiet"
-              aria-label={quiet.ariaLabel}
-              disabled={quiet.disabled}
-              onClick={wrapClick(quiet)}
-            >
-              {quiet.label}
-            </Button>
-          ) : null}
+          )}
         </div>
-      ) : null}
+      ) : (
+        <>
+          <div className="flex min-w-0 items-start gap-1.5 text-xs">
+            <span className="mt-0.5 flex shrink-0 items-center">
+              <WritingLineIcon writing={writing} />
+            </span>
+            <p className="min-w-0 flex-1 font-medium wrap-anywhere text-foreground">
+              {writing.line}
+            </p>
+          </div>
+          {progress !== null || primary !== null || quiet !== null ? (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+              {progress !== null ? (
+                <div className="flex min-w-32 flex-1 items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="flex h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-muted-foreground/20"
+                  >
+                    <span
+                      className={cn(
+                        "h-full",
+                        writing.detailsIndicator === "attention" ? "bg-warning" : "bg-primary",
+                      )}
+                      style={{
+                        width: `${Math.round((progress.ready / Math.max(1, progress.total)) * 100)}%`,
+                      }}
+                    />
+                  </span>
+                  <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
+                    {gt`${{ written: progress.ready }} of ${{ total: progress.total }} lessons`}
+                  </span>
+                </div>
+              ) : null}
+              {primary !== null ? (
+                <Button
+                  ref={primaryRef}
+                  size="xs"
+                  variant={
+                    writing.state === "approval" ||
+                    writing.state === "question" ||
+                    writing.state === "paused" ||
+                    writing.state === "paused-manual" ||
+                    writing.state === "repair"
+                      ? "default"
+                      : "outline"
+                  }
+                  data-testid="learn-course-writing-action"
+                  aria-label={primary.ariaLabel}
+                  disabled={primary.disabled}
+                  onClick={wrapClick(primary)}
+                >
+                  {primary.spinning ? <Spinner size="xs" /> : null}
+                  <span>{primary.label}</span>
+                </Button>
+              ) : null}
+              {quiet !== null ? (
+                <Button
+                  ref={quietRef}
+                  size="xs"
+                  variant="ghost"
+                  data-testid="learn-course-writing-quiet"
+                  aria-label={quiet.ariaLabel}
+                  disabled={quiet.disabled}
+                  onClick={wrapClick(quiet)}
+                >
+                  {quiet.label}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </>
+      )}
       {writing.blocked === "no-tutor" ||
       (writing.blocked === "tutor-busy" && writing.state !== "tutor-busy") ? (
         <p className="text-xs wrap-anywhere text-muted-foreground">
@@ -1464,41 +1511,6 @@ export function LearnCourseWritingStatus({
         </p>
       ) : null}
     </div>
-  );
-}
-
-/** A collapsed section's hint that the course is still being written or needs attention. */
-export function LearnCourseWritingIndicator({ writing }: { readonly writing: LearnCourseWriting }) {
-  const gt = useGT();
-  const progress = writing.progress;
-  const isAttention = writing.detailsIndicator === "attention";
-  return (
-    <span
-      data-testid="learn-course-writing-indicator"
-      data-state={writing.state}
-      className={cn(
-        "flex shrink-0 items-center gap-1 text-xs font-normal tabular-nums",
-        isAttention ? "text-warning-foreground" : "text-muted-foreground",
-      )}
-    >
-      {writing.state === "writing" ? (
-        <Spinner size="sm" className="size-3" />
-      ) : writing.state === "ready" ? (
-        <CheckCircle2Icon aria-hidden="true" className="size-3 text-success" />
-      ) : isAttention ? (
-        <TriangleAlertIcon aria-hidden="true" className="size-3" />
-      ) : (
-        <PenLineIcon aria-hidden="true" className="size-3" />
-      )}
-      {progress !== null ? (
-        <>
-          <span aria-hidden="true">{`${progress.ready}/${progress.total}`}</span>
-          <span className="sr-only">
-            {gt`${{ written: progress.ready }} of ${{ total: progress.total }} lessons written`}
-          </span>
-        </>
-      ) : null}
-    </span>
   );
 }
 

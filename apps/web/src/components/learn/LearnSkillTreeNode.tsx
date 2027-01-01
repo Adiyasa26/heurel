@@ -1,15 +1,12 @@
 import type { LearnCluster, LearnTreeNodeSummary } from "@heurel/contracts/learn";
 import { resolveLearnNodeKind } from "@heurel/shared/learnTree";
 import { part, plural, T, useGT, useMessages } from "gt-react";
-import { BookOpenIcon, ChevronsRightIcon, TriangleAlertIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { EllipsisIcon, BookOpenIcon, TriangleAlertIcon } from "lucide-react";
 
 import { Badge } from "~/components/ui/badge";
-import { Button } from "~/components/ui/button";
-import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+
 import { cn } from "~/lib/utils";
 
-import { LearnNodeStatus } from "./LearnNodeStatus";
 import {
   LEARN_LESSON_MIN_RADIUS,
   learnLessonAlerts,
@@ -17,14 +14,11 @@ import {
   learnLessonState,
 } from "./learnMapLessonPaint";
 import { LEARN_NODE_ICONS, learnNodeKindMeta } from "./learnNodeMeta";
+import { LearnNodeStatus } from "./LearnNodeStatus";
 import {
-  LEARN_SKILL_LABEL_GAP,
-  isLearnStepUnavailable,
   learnMapResultMark,
   learnNodeVisual,
-  learnStepNeedsRepair,
   learnRetrievabilityPercent,
-  learnSkillTreeLod,
   type LearnMapResultMark,
   type LearnNodeVisual,
   type LearnSkillTreeLayoutNode,
@@ -46,6 +40,7 @@ export function learnReadinessLabel(node: LearnTreeNodeSummary, gt: ReturnType<t
 export interface SkillTokenNodeData extends Record<string, unknown> {
   /** Unique map node key (own slug, or `connected:<sourceId>:<slug>`). */
   readonly id: string;
+  readonly courseColor?: number;
   /** Set when this lesson belongs to a connected course rather than the own course. */
   readonly courseSourceId?: string | null | undefined;
   /** Connected course title, used in accessible labels for connected lessons. */
@@ -54,7 +49,7 @@ export interface SkillTokenNodeData extends Record<string, unknown> {
   readonly resultMark?: LearnMapResultMark | undefined;
   /** Optional roving tabIndex for keyboard navigation between courses. */
   readonly tabIndex?: number | undefined;
-  readonly graph: boolean;
+
   readonly neighbor: boolean;
   readonly spotlight: boolean;
   readonly onHover: (id: string | null) => void;
@@ -64,36 +59,20 @@ export interface SkillTokenNodeData extends Record<string, unknown> {
   readonly entry: LearnSkillTreeLayoutNode;
   readonly selected: boolean;
   readonly upNext: boolean;
-  /** Up next in a course with nothing done yet. */
-  readonly startHere: boolean;
   /** "Up next" under the lesson's name on the graph, in the learner's language. */
   readonly tag?: string | undefined;
   readonly due: boolean;
   /** Left out by an early final project: open, and never to be taken for mastered. */
   readonly skipped: boolean;
-  /** The final project that was passed before its prerequisites. */
-  readonly passedEarly: boolean;
   readonly cluster: LearnCluster | undefined;
   readonly dimmed: boolean;
-  /** Off the active route: hidden, its place kept. */
-  readonly offRoute: boolean;
-  readonly routeActive: boolean;
   /** The chosen analogy lens's bridge for this step, if it has one. */
   readonly analogy: string | undefined;
-  /** Outlines the selected token's actions while another surface owns the primary ones. */
-  readonly quietActions: boolean;
   readonly unmetTitles: ReadonlyArray<string>;
-  /** A pass just opened it: it eases out of the locked look once. */
-  readonly unlocked: boolean;
-  readonly onSelect: () => void;
+  readonly unlocked?: boolean;
+  readonly onExtras?: (() => void) | undefined;
   readonly onOpen: () => void;
 }
-
-const tokenForeground =
-  "opacity-(--token-opacity) transition-opacity duration-160 motion-reduce:transition-none";
-
-/** From a step's edge to its button: room for a mark and the selection ring. */
-const ACTION_CLEARANCE = 16;
 
 /** What pointing at a lesson tells: its name, kind and every mark in words. */
 export function LearnLessonTooltip({ data }: { readonly data: SkillTokenNodeData }) {
@@ -140,52 +119,23 @@ export function LearnLessonTooltip({ data }: { readonly data: SkillTokenNodeData
  * The button and words of a lesson. The map's canvas paints its face, ring and marks right below,
  * at the same place.
  */
-export function SkillTokenNode({
-  data,
-  zoom: tooltipScale,
-}: {
-  data: SkillTokenNodeData;
-  zoom: number;
-}) {
+export function SkillTokenNode({ data }: { data: SkillTokenNodeData }) {
   const gt = useGT();
-  const overview = learnSkillTreeLod(tooltipScale) === "overview";
-  const {
-    entry,
-    selected,
-    upNext,
-    startHere,
-    due,
-    skipped,
-    passedEarly,
-    cluster,
-    dimmed,
-    offRoute,
-    routeActive,
-    quietActions,
-    unmetTitles,
-    unlocked,
-    onSelect,
-    onOpen,
-  } = data;
-
-  const { node, role, size, labelWidth, routeStep, done } = entry;
+  const { entry, selected, due, skipped, cluster, dimmed, unmetTitles, onOpen } = data;
+  const { node, role, done } = entry;
   const isConnected = Boolean(data.courseSourceId);
   const readiness = learnReadinessLabel(node, gt);
-  const unavailable = isLearnStepUnavailable(node);
+
   const visual = learnNodeVisual(node.status);
   const resultMark = learnMapResultMark(node, done, data.resultMark);
   const kind = resolveLearnNodeKind(node);
-  const kindMeta = learnNodeKindMeta(node);
+
   const landmark = node.landmark === true;
   const capstone = role === "capstone";
   const retrievability = learnRetrievabilityPercent(node);
   const isDimmed = dimmed && !selected;
-  const Icon = LEARN_NODE_ICONS[node.icon ?? kindMeta.icon];
-  const state = learnLessonState(data);
-  // 16px base text scaled by 0.75 / zoom keeps landmark titles >= 12px on screen even at 12% zoom.
-  const labelScale = overview && (landmark || capstone) ? Math.max(1, 0.75 / tooltipScale) : 1;
-  const keepLabel = landmark || capstone || selected || upNext || (routeActive && entry.inRoute);
 
+  const state = learnLessonState(data);
   let status: string | null = null;
   if (isConnected) {
     switch (data.resultMark) {
@@ -260,14 +210,11 @@ export function SkillTokenNode({
         ? gt`${{ title: node.title }}, capstone, ${{ status: status ?? "" }}`
         : gt`${{ title: node.title }}, ${{ status: status ?? "" }}`;
 
-  const graphStyle = data.graph
-    ? ({
-        width: `calc((max(${LEARN_LESSON_MIN_RADIUS}px, var(--lesson-scale) * ${learnLessonFullRadius(data)}px) * 2 + 8px) / var(--map-zoom))`,
-        aspectRatio: 1,
-        translate: "-50% -50%",
-      } as const)
-    : { width: size, height: size };
-
+  const graphStyle = {
+    width: `calc((max(${LEARN_LESSON_MIN_RADIUS}px, var(--lesson-scale) * ${learnLessonFullRadius(data)}px) * 2 + 8px) / var(--map-zoom))`,
+    aspectRatio: 1,
+    translate: "-50% -50%",
+  } as const;
   const button = (
     <button
       type="button"
@@ -287,57 +234,32 @@ export function SkillTokenNode({
       data-cluster={cluster?.id}
       aria-pressed={selected}
       aria-label={label}
-      tabIndex={offRoute ? -1 : data.tabIndex}
+      tabIndex={data.tabIndex}
       onPointerEnter={(event) => {
-        if (data.graph && event.pointerType !== "touch") data.onHover(data.id);
+        if (event.pointerType !== "touch") data.onHover(data.id);
       }}
       onPointerLeave={() => data.onHover(null)}
       onFocus={(event) => {
-        if (data.graph && event.currentTarget.matches(":focus-visible")) data.onFocusNode(data.id);
+        if (event.currentTarget.matches(":focus-visible")) data.onFocusNode(data.id);
       }}
       onBlur={() => data.onFocusNode(null)}
-      onClick={onSelect}
-      onDoubleClick={onOpen}
+      onClick={onOpen}
       onKeyDown={(event) => {
         if (event.key !== "Enter") return;
         event.preventDefault();
         onOpen();
       }}
       className={cn(
-        "relative flex size-full cursor-pointer items-center justify-center outline-none",
-        // The canvas rings a focused lesson on the graph; steps on the path need their own.
-        data.graph
-          ? "rounded-full"
-          : "rounded-lg focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset",
-        unlocked && "learn-token-unlocked",
+        "relative flex size-full cursor-pointer items-center justify-center rounded-full outline-none",
+        data.unlocked && "learn-token-unlocked",
       )}
-    >
-      {!data.graph &&
-      (state === "alone" || state === "helped" || state === "none" || state === "planned") ? (
-        <Icon
-          aria-hidden="true"
-          className={cn(
-            "relative",
-            tokenForeground,
-            landmark || capstone ? "size-6" : "size-5",
-            state === "alone" || (upNext && state === "none")
-              ? "text-(--map-on-tone)"
-              : "text-foreground",
-          )}
-        />
-      ) : null}
-    </button>
+    ></button>
   );
 
   return (
     <div
-      className={cn(
-        "group/token relative transition-[opacity,visibility] duration-160 motion-reduce:transition-none",
-        isDimmed ? "[--token-opacity:0.35]" : "[--token-opacity:1]",
-        offRoute ? "pointer-events-none invisible opacity-0" : "pointer-events-auto",
-      )}
+      className="group/token pointer-events-auto relative"
       data-testid="learn-skill-node"
-      data-in-route={entry.inRoute}
       data-neighbor={data.neighbor || undefined}
       data-spotlight={data.spotlight || undefined}
       data-role={role}
@@ -346,150 +268,22 @@ export function SkillTokenNode({
       data-landmark={landmark || undefined}
       style={graphStyle}
     >
-      {data.graph ? (
-        button
-      ) : (
-        <SharedTooltipTrigger
-          label={<LearnLessonTooltip data={data} />}
-          side="right"
-          sideOffset={Math.max(8, Math.ceil(ACTION_CLEARANCE * tooltipScale))}
-          render={button}
-        />
-      )}
-      {data.graph ? null : (
-        <>
-          {routeStep !== undefined && !offRoute ? (
-            <span
-              data-testid="learn-route-step"
-              aria-hidden="true"
-              className="pointer-events-none absolute -top-1.5 -left-1.5 rounded-full bg-(--map-land) ring-2 ring-(--map-land) group-data-[lod=overview]/canvas:hidden"
-            >
-              <span
-                className={cn(
-                  "flex size-5 items-center justify-center rounded-full text-2xs leading-none font-medium tabular-nums",
-                  tokenForeground,
-                  done ? "bg-primary/15 text-primary" : "bg-primary text-primary-foreground",
-                )}
-              >
-                {routeStep}
-              </span>
-            </span>
-          ) : null}
-          {(unavailable || learnStepNeedsRepair(node)) && !offRoute ? (
-            <StepTag>
-              <Badge size="micro" variant={unavailable ? "secondary" : "warning"}>
-                {readiness}
-              </Badge>
-            </StepTag>
-          ) : (skipped || passedEarly) && !offRoute ? (
-            <StepTag>
-              {skipped ? (
-                <Badge size="micro" variant="outline" data-testid="learn-node-skipped">
-                  <ChevronsRightIcon />
-                  <T context="status of a module the learner went past">Skipped</T>
-                </Badge>
-              ) : (
-                <Badge size="micro" variant="warning" data-testid="learn-node-passed-early">
-                  <T>Passed alone</T>
-                </Badge>
-              )}
-            </StepTag>
-          ) : upNext && !offRoute ? (
-            <StepTag testId="learn-up-next">
-              <Badge size="micro">{startHere ? <T>Start here</T> : <T>Up next</T>}</Badge>
-            </StepTag>
-          ) : null}
-          <span
-            data-testid="learn-node-label"
-            className={cn(
-              "pointer-events-none absolute left-1/2 flex -translate-x-1/2 flex-col items-center text-center leading-4",
-              !keepLabel && "group-data-[lod=overview]/canvas:invisible",
-            )}
-            style={{
-              top: size + LEARN_SKILL_LABEL_GAP,
-              width: labelScale > 1 ? Math.max(112, labelWidth) : labelWidth,
-              transformOrigin: "top center",
-              scale: labelScale,
-            }}
-          >
-            <span
-              className={cn(
-                "line-clamp-2 rounded-sm bg-(--map-land) px-1 text-xs text-foreground",
-                landmark || capstone || selected ? "font-semibold" : "font-medium",
-                (landmark || capstone) && "group-data-[lod=overview]/canvas:text-base",
-              )}
-            >
-              <span className={tokenForeground}>{node.title}</span>
-            </span>
-          </span>
-        </>
-      )}
-      {selected && !offRoute && !unavailable && !isConnected && !(data.graph && quietActions) ? (
-        <SkillTokenActionsToolbar
-          title={node.title}
-          graph={data.graph}
-          quietActions={quietActions}
-          onOpen={onOpen}
-        />
-      ) : null}
-    </div>
-  );
-}
+      {button}
+      {data.onExtras && (
+        <button
+          type="button"
+          aria-label={gt`Lesson actions for ${{ title: node.title }}`}
+          tabIndex={-1}
+          className={cn(
+            "absolute top-0 left-full z-10 hidden size-6 cursor-pointer items-center justify-center rounded-full bg-popover text-foreground shadow group-hover/token:flex group-focus-within/token:flex focus-visible:outline-2 focus-visible:outline-ring",
 
-/** A step's tag above its face, on the land's own color so the path's line stays behind it. */
-function StepTag({ testId, children }: { readonly testId?: string; readonly children: ReactNode }) {
-  return (
-    <span
-      data-testid={testId}
-      className="pointer-events-none absolute bottom-full left-1/2 mb-1.5 inline-flex -translate-x-1/2 rounded-sm bg-(--map-land) whitespace-nowrap"
-    >
-      <span className={cn("inline-flex", tokenForeground)}>{children}</span>
-    </span>
-  );
-}
-
-function SkillTokenActionsToolbar({
-  title,
-  graph,
-  quietActions,
-  onOpen,
-}: {
-  readonly title: string;
-  readonly graph: boolean;
-  readonly quietActions: boolean;
-  readonly onOpen: () => void;
-}) {
-  const gt = useGT();
-  return (
-    // Button's will-change gives each one a layer Chrome rasters once, so it stays blurry when the map zooms.
-    <div
-      className={cn(
-        "absolute top-1/2 left-full z-20 flex -translate-y-1/2 items-center [&_button]:will-change-auto!",
-        !graph && "group-data-[lod=overview]/canvas:hidden",
-      )}
-      // The graph's lessons shrink with the zoom; the button beside one keeps its size.
-      style={
-        graph
-          ? {
-              scale: "calc(1 / var(--map-zoom))",
-              transformOrigin: "left center",
-              marginInlineStart: `calc(${ACTION_CLEARANCE}px / var(--map-zoom))`,
-            }
-          : { marginInlineStart: ACTION_CLEARANCE }
-      }
-    >
-      <span className="inline-flex rounded-sm bg-background">
-        <Button
-          data-skill-tree-control
-          size="micro"
-          variant={quietActions ? "outline" : "default"}
-          aria-label={gt`Open ${{ title }}`}
-          onClick={onOpen}
+            "origin-left -translate-x-1/2 -translate-y-full scale-[calc(1/var(--map-zoom))]",
+          )}
+          onClick={data.onExtras}
         >
-          <BookOpenIcon />
-          {gt({ context: "verb, opens a skill tree module's lesson" })`Open`}
-        </Button>
-      </span>
+          <EllipsisIcon className="size-4" />
+        </button>
+      )}
     </div>
   );
 }

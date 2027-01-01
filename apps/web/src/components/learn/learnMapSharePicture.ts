@@ -7,10 +7,8 @@ import { layoutLearnConnectedCourses } from "./learnConnectedCourses.logic";
 import { LEARN_MAP_UNIT, type LearnIslandArrangement } from "./learnMapIslands.logic";
 import {
   learnIslandColors,
-  learnLandColor,
   learnLessonDot,
   learnLessonState,
-  learnLessonTone,
   paintLearnLesson,
   placeLearnIslandNames,
   shortenLearnText,
@@ -28,6 +26,7 @@ export const LEARN_SHARE_SHAPES = {
 export type LearnShareShape = keyof typeof LEARN_SHARE_SHAPES;
 
 export interface LearnShareMap {
+  readonly tints: ReadonlyMap<string, number>;
   readonly title: string;
   readonly geometry: LearnSkillTreeGeometry;
   readonly courses: ReadonlyArray<LearnConnectedCourse>;
@@ -68,7 +67,7 @@ const LAND_MARGIN = 1.3;
 
 /**
  * Paints the map as a picture to share. Without `progress` nothing in it depends on a result:
- * the land is flat and every lesson looks the same.
+ * all land has the course's color and every lesson looks the same.
  */
 export async function paintLearnSharePicture(
   map: LearnShareMap,
@@ -93,11 +92,16 @@ export async function paintLearnSharePicture(
       ...layer,
       nodes: layer.nodes.map((node) => ({
         ...node,
-        result: passed(learnMapNodeKey(layer.sourceId, node.slug)),
+        result: progress ? passed(learnMapNodeKey(layer.sourceId, node.slug)) : "alone",
       })),
     })),
   };
-  const land = buildLearnMapLand(map.geometry, arrangement, (slug) => passed(slug) !== "none");
+  const land = buildLearnMapLand(
+    map.geometry,
+    arrangement,
+    (slug) => !progress || passed(slug) !== "none",
+    map.tints,
+  );
 
   // Lengths in the picture follow its size, so all three shapes look alike.
   const u = Math.sqrt(width * height) / 100;
@@ -163,26 +167,17 @@ export async function paintLearnSharePicture(
   const paintLesson = (key: string, corner: { x: number; y: number; size: number }) => {
     const data = lessons.get(key);
     if (!data) return;
-    const { land: color, kind } = learnLessonDot(
-      data,
-      palette,
-      learnLandColor(palette, land.tints.get(data.courseSourceId ?? LEARN_OWN_ISLAND) ?? 0),
-      0,
-      0,
-      0,
-    );
+    const { land: color, kind, tone } = learnLessonDot(data, palette, palette.lesson.land, 0, 0, 0);
     paintLearnLesson(
       ctx,
       {
         x: ((corner.x + corner.size / 2) / LEARN_MAP_UNIT) * unit - x,
         y: ((corner.y + corner.size / 2) / LEARN_MAP_UNIT) * unit - y,
         radius: pixel * LESSON_GROWTH * (kind === "capstone" ? 5.5 : 4.5),
-        // An early final project has a color of its own on the map, which would give it away.
-        tone: learnLessonTone({ ...data, passedEarly: false }, palette),
+        tone,
         land: color,
         kind,
         state: passed(key),
-        picture: true,
       },
       palette,
       pixel,

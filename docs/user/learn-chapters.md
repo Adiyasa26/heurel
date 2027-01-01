@@ -4,7 +4,7 @@ Long Learn courses can be written one chapter at a time. You can start studying 
 
 ## Write the next chapter
 
-When a course has planned chapters left, Heurel shows the next chapter in course details (and at the top of the Learn pane) with a **Write now** button.
+When a course has planned chapters left, Heurel shows the next chapter on **Path** and in the left panel, with a **Write now** button.
 
 - **Stay in your lesson**: writing happens in the background on the computer that runs Heurel. When the new chapter is ready, its lessons appear without losing your place or your answer.
 - **View activity or Stop**: open **View activity** to see what your tutor is doing, or answer a question or permission request from your tutor right inside Learn. Choose **Stop** to cancel writing; any lessons already finished stay in your course.

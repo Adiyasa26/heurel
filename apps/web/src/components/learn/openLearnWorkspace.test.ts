@@ -30,6 +30,26 @@ function syncWorkspace(environmentId: EnvironmentId | null, workspaceRoot: strin
 }
 
 describe("prepareLearnWorkspaceSwitch", () => {
+  it("restores course tabs across resets and gives a requested conversation priority", () => {
+    const studio = useLearnStudioStore.getState();
+    syncWorkspace(ENV, "/work/course");
+    studio.setThreadsView("cards");
+    studio.reset();
+    syncWorkspace(ENV, "/work/other");
+    studio.setThreadsView("material");
+    studio.reset();
+    studio.setThreadsView("chat");
+    studio.setTutorOpen(true);
+    syncWorkspace(ENV, "/work/course");
+    expect(useLearnStudioStore.getState()).toMatchObject({
+      surfaces: ["cards"],
+      threadsView: "chat",
+      tutorOpen: true,
+    });
+    syncWorkspace(ENV, "/work/other");
+    expect(useLearnStudioStore.getState().threadsView).toBe("material");
+  });
+
   it("resets for another workspace without an environment, so a lesson opened there stays open", () => {
     useLearnStudioStore.getState().reset();
     syncWorkspace(ENV, "/work/a");

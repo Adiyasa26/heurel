@@ -591,7 +591,7 @@ function OpenCommandPaletteDialog(props: {
   const activeCopyThreadOrDraft =
     activeThread ?? (paletteRouteTarget?.kind === "draft" ? activeDraftThread : null);
   const learnPanel = useLocation({
-    select: (location) => hasLearnPanel(location.pathname, location.search),
+    select: (location) => hasLearnPanel(location.pathname),
   });
   const learnEnv = useLocation({ select: (location) => location.search.env });
   const libraryEnv =

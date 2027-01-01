@@ -8,7 +8,7 @@ import { EMPTY_SERVER_PROVIDERS } from "~/state/server";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
 
-/** Names a course's agent for `LearnPaperStack`: its provider's icon and the model's short name. */
+/** Names a course's agent: its provider's icon and the model's short name. */
 export function useLearnAgent(environmentId: EnvironmentId) {
   const settings = useEnvironmentSettings(environmentId);
   const providers =

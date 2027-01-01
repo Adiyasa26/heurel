@@ -18,8 +18,6 @@ export interface LearnMapLand {
   readonly lines: ReadonlyArray<LearnTerrainLine>;
   /** The same lines with the lessons they join, to bring out the ones at a lesson. */
   readonly links: ReadonlyArray<LearnGraphLink>;
-  /** Island color per course, by source id. */
-  readonly tints: ReadonlyMap<string, number>;
 }
 
 interface LandLesson extends LearnSkillTreePoint {
@@ -94,8 +92,8 @@ export function buildLearnMapLand(
   own: Pick<LearnSkillTreeGeometry, "nodes" | "edges">,
   connected: Pick<LearnConnectedMapArrangement, "boxes" | "layers" | "crossEdges"> | null,
   raisedOwn: (slug: string) => boolean,
+  tints: ReadonlyMap<string, number>,
 ): LearnMapLand {
-  const tints = new Map([[LEARN_OWN_ISLAND, 0]]);
   const islands: LearnTerrainIsland[] = [];
   const links: LearnGraphLink[] = [];
   const add = (built: ReturnType<typeof buildIsland>) => {
@@ -106,7 +104,7 @@ export function buildLearnMapLand(
     add(
       buildIsland(
         LEARN_OWN_ISLAND,
-        0,
+        tints.get(LEARN_OWN_ISLAND) ?? 0,
         own.nodes.map(({ node, x, y, size }) => ({
           key: node.slug,
           x,
@@ -127,14 +125,14 @@ export function buildLearnMapLand(
   const layers = new Map(connected?.layers.map((layer) => [layer.sourceId, layer]));
   connected?.boxes.forEach((box, index) => {
     const { sourceId } = box;
-    tints.set(sourceId, index + 1);
+    const tint = tints.get(sourceId) ?? index + 1;
     const layer = layers.get(sourceId);
     if (!layer) {
       const [x, y] = inUnits({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
       islands.push({
         id: sourceId,
         closed: true,
-        tint: index + 1,
+        tint,
         lessons: [[x, y, false]],
         links: [],
       });
@@ -143,7 +141,7 @@ export function buildLearnMapLand(
     add(
       buildIsland(
         sourceId,
-        index + 1,
+        tint,
         layer.nodes.map(({ slug, x, y, size, cluster, result }) => ({
           key: learnMapNodeKey(sourceId, slug),
           x,
@@ -180,5 +178,5 @@ export function buildLearnMapLand(
     });
   }
   const lines = links.map((link) => link.line);
-  return { key: JSON.stringify([islands, lines]), islands, lines, links, tints };
+  return { key: JSON.stringify([islands, lines]), islands, lines, links };
 }

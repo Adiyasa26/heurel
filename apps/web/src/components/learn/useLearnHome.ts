@@ -52,7 +52,7 @@ const readLiveAt = new Map<EnvironmentId, number>();
 const NO_LAND = Atom.make(AsyncResult.initial<LearnLand, never>());
 
 /** The map as saved, at once, and read again from every course in the background. */
-function useLearnLand(environmentId: EnvironmentId, isWriting: boolean, hasLibrary: boolean) {
+function useLearnLand(environmentId: EnvironmentId, isWriting: boolean, canReadLive: boolean) {
   const isSupported =
     useServerConfigs().get(environmentId)?.environment.capabilities.learnLand === true;
   const saved = learnLandQuery({ environmentId, input: { live: false } });
@@ -60,7 +60,7 @@ function useLearnLand(environmentId: EnvironmentId, isWriting: boolean, hasLibra
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- asks the server to read the courses again while the map is on screen
   useEffect(() => {
     // Both read every course, and together the library would take twice as long to show.
-    if (!isSupported || !hasLibrary) return;
+    if (!isSupported || !canReadLive) return;
     if (Date.now() - (readLiveAt.get(environmentId) ?? 0) < LIVE_EVERY_MS) return;
     return appAtomRegistry.subscribe(
       learnLandQuery({ environmentId, input: { live: true } }),
@@ -72,7 +72,7 @@ function useLearnLand(environmentId: EnvironmentId, isWriting: boolean, hasLibra
       },
       { immediate: true },
     );
-  }, [environmentId, hasLibrary, isSupported, saved]);
+  }, [environmentId, canReadLive, isSupported, saved]);
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- a course's folder grows while a tutor writes it, and no event tells
   useEffect(() => {
     if (!isSupported || !isWriting) return;
@@ -103,7 +103,7 @@ const workersAtom = Atom.family((key: string) => {
             shell,
             get(environmentThreadShells.childThreadInputsAtom(ref)),
           );
-          return [id, { shell, needs: attention?.kind ?? null }] as const;
+          return [id, { shell, attention, needs: attention?.kind ?? null }] as const;
         }),
       ),
   );
@@ -127,6 +127,7 @@ export type LearnHomeEntry =
       readonly kind: "course";
       readonly island: LearnHomeCourse;
       readonly state: LearnHomeCourseState;
+      readonly activity: import("./LearnCourseGeneration").LearnActivityTarget | null;
       /** Set on the course to go on with. */
       readonly current: CurrentLearnCourse | undefined;
     }
@@ -151,17 +152,17 @@ function sketchOf({ island }: LearnHomeEntry): LearnIslandSketch {
 }
 
 /** Everything on the map of all courses, ready to be drawn and moved. */
-export function useLearnHome(studio: Studio, refreshWriting = true) {
+export function useLearnHome(studio: Studio, isMapShown: boolean) {
   const { drafts, environmentId, library, writing } = studio;
   const current = useCurrentLearnCourse(studio) ?? undefined;
   const { isSettled, land } = useLearnLand(
     environmentId,
-    refreshWriting &&
+    isMapShown &&
       (drafts.some((draft) => draft.phase === "generating") ||
         !!library?.courses.some((course) =>
           isLearnChapterWritingOpen(courseWriting(writing, course) || undefined),
         )),
-    library !== null,
+    isMapShown && library !== null,
   );
   const inks = useLearnIslandInks();
   const islands = isSettled ? learnHomeIslands({ library, drafts, land }) : [];
@@ -202,9 +203,15 @@ export function useLearnHome(studio: Studio, refreshWriting = true) {
       const worker = workers.get(workerOf(island)!);
       return { kind: "draft", island, state: learnPaperStatus(island.draft, worker?.needs) };
     }
+    const threadId = workerOf(island);
+    const attention = threadId && workers.get(threadId)?.attention;
     return {
       kind: "course",
       island,
+      activity:
+        threadId && attention
+          ? { threadId, initialThreadRef: attention.thread, focusRequest: attention.kind }
+          : null,
       state: stateOf(island),
       current: current && island.course === current.course ? current : undefined,
     };

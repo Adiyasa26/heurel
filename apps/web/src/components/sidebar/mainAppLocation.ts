@@ -4,11 +4,7 @@ import { GUEST_PAGE_PATH } from "../../guestPage";
 import { useLearnStudioStore } from "../../learnStudioStore";
 import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigation";
 import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../../threadRoutes";
-import {
-  isLearnLibraryHome,
-  parseLearnStudioSearch,
-  type LearnStudioSearch,
-} from "../learn/learnRouteSearch";
+import { parseLearnStudioSearch, type LearnStudioSearch } from "../learn/learnRouteSearch";
 
 /** Settings and Usage open as modals over the last main-app view. */
 export function isAppModalPage(pathname: string) {
@@ -211,16 +207,6 @@ export function isLearnSidebarPage(pathname: string) {
   return false;
 }
 
-/** Heurel pages that carry Learn's own left sidebar: the course and lesson screens. */
-export function isLearnStudioSidebarPage(pathname: string, search: unknown) {
-  if (!isLearnSidebarPage(pathname)) return false;
-  if (isAppModalPage(pathname)) {
-    const shown = getAppModalReturnLearnSearch();
-    return shown !== null && !shown.planning && !isLearnLibraryHome(shown);
-  }
-  return pathname === LEARN_PATH && !isLearnLibraryHome(parseLearnStudioSearch(search));
-}
-
 /** Returns to Heurel at the last workspace the user had open. */
 export function useNavigateToMainApp() {
   const navigate = useNavigate();
@@ -279,9 +265,7 @@ export function useCloseAppModal() {
   };
 }
 
-export function hasLearnPanel(pathname: string, search: unknown) {
-  return isStudio(pathname) && !isLearnStudioSidebarPage(pathname, search);
-}
+export const hasLearnPanel = (pathname: string) => isStudio(pathname);
 export function toggleLearnPanel() {
   window.dispatchEvent(new Event("heurel:toggle-learn-panel"));
 }

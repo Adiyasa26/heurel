@@ -43,7 +43,7 @@ import { LearnMasteryRule } from "./LearnMasteryRule";
 import { LearnMaterialCanvas } from "./LearnMaterialCanvas";
 import { LearnNodeStatus } from "./LearnNodeStatus";
 import { LearnPatchProposalCard } from "./LearnPatchProposalCard";
-import { LEARN_CLUSTER_TONES, learnNodeKindMeta, learnReadingMinutes } from "./learnNodeMeta";
+import { learnNodeKindMeta, learnReadingMinutes } from "./learnNodeMeta";
 import {
   LearnQuizCanvas,
   type LearnQuizOpenRequest,
@@ -119,12 +119,6 @@ export interface LearnLessonReaderProps extends LearnEvidenceActions {
   readonly needsRepair?: boolean;
   /** Set when sources disagree about what this lesson teaches. */
   readonly disagreement?: { readonly count: number; readonly review: () => void } | undefined;
-  /** Room kept clear on the right for the floating details card. */
-  readonly insetRight?: number;
-  /** Drops the right inset at `lg+` when a side-by-side editor already clears the details card. */
-  readonly clearInsetAtLg?: boolean;
-  /** Shows the node's cognitiveType mastery rule; off while the details card already shows it. */
-  readonly showMasteryRule?: boolean;
   /** Records a graded quiz as the node's check; without it the quiz is practice only. */
   readonly onSubmitQuizResult?: ((result: LearnQuizResult) => void) | undefined;
   readonly submittingQuiz?: boolean;
@@ -194,9 +188,6 @@ export function LearnLessonReader({
   unlockCheck,
   needsRepair = false,
   disagreement,
-  insetRight = 0,
-  clearInsetAtLg = false,
-  showMasteryRule = true,
   onSubmitQuizResult,
   submittingQuiz = false,
   quizOpenRequest,
@@ -313,7 +304,7 @@ export function LearnLessonReader({
       data-slot="learn-reader"
       data-testid="learn-lesson-reader"
       data-kind={kind ?? undefined}
-      className="relative flex min-h-0 flex-1 flex-col bg-background lg:min-w-80"
+      className="relative flex min-h-0 flex-1 flex-col lg:min-w-80"
     >
       <div
         ref={progressRef}
@@ -325,18 +316,7 @@ export function LearnLessonReader({
       />
       <LearnWidgetResultContext value={onConfirmWidgetResult ?? null}>
         <ScrollArea scrollFade className="min-h-0 flex-1">
-          {/* The inset sits inside the scroller so its scrollbar stays on the stage's right edge;
-            narrow windows let the details card float over the lesson instead. */}
-          <div
-            ref={contentRef}
-            data-testid="learn-lesson-content"
-            className={cn("md:pe-(--learn-lesson-inset-right)", clearInsetAtLg && "lg:pe-0")}
-            style={
-              insetRight > 0
-                ? ({ "--learn-lesson-inset-right": `${insetRight}px` } as CSSProperties)
-                : undefined
-            }
-          >
+          <div ref={contentRef} data-testid="learn-lesson-content">
             <div ref={pageRef} className="flex w-full justify-center">
               <div
                 data-slot="learn-page"
@@ -374,15 +354,6 @@ export function LearnLessonReader({
                             data-testid="learn-article-eyebrow"
                             className="flex items-center gap-2 text-2xs font-semibold tracking-wider text-muted-foreground uppercase"
                           >
-                            {cluster ? (
-                              <span
-                                aria-hidden="true"
-                                className={cn(
-                                  "size-1.5 shrink-0 rounded-full",
-                                  LEARN_CLUSTER_TONES[cluster.color].accent,
-                                )}
-                              />
-                            ) : null}
                             {eyebrow.join(" · ")}
                           </p>
                         ) : null}
@@ -576,10 +547,7 @@ export function LearnLessonReader({
                           {gt`Keep this · ${{ cue }}`}
                         </p>
                       ) : null}
-                      {showMasteryRule &&
-                      node.hasCheck &&
-                      node.cognitiveType &&
-                      kind !== "hands-on" ? (
+                      {node.hasCheck && node.cognitiveType && kind !== "hands-on" ? (
                         <LearnMasteryRule
                           cognitiveType={node.cognitiveType}
                           status={node.status}
@@ -613,8 +581,7 @@ export function LearnLessonReader({
                         <LearnUnlockedChips nodes={unlocked} onOpenNode={onSelectNode} />
                       ) : null}
                       {/* A practice node earns its rule once there is a pass to measure against. */}
-                      {showMasteryRule &&
-                      node.hasCheck &&
+                      {node.hasCheck &&
                       node.cognitiveType &&
                       kind === "hands-on" &&
                       (done || node.lastCheck?.passed === true) ? (

@@ -545,6 +545,7 @@ export interface LearnOpenFile {
         readonly owner: LearnMaterialOwner;
         readonly sourceId: LearnMaterial["sourceId"];
       }
+    | { readonly kind: "workspace"; readonly cwd: string; readonly path: string }
     | { readonly kind: "attachment"; readonly attachmentId: string };
   /** Set for a web page. Its `html` text is shown as it is and never drawn. */
   readonly page?: LearnMaterialPage | undefined;
@@ -594,7 +595,7 @@ export function liveLearnFiles(
 ): ReadonlyArray<LearnOpenFile> {
   const isLive = ({ source, ...file }: LearnOpenFile) =>
     file.environmentId === environmentId &&
-    (source.kind === "attachment" ||
+    (source.kind !== "material" ||
       (source.owner._tag === "Course" &&
         source.owner.courseUid === courseUid &&
         (!list || list.materials.some((item) => item.sourceId === source.sourceId))));

@@ -1,7 +1,8 @@
-import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { SidebarThreadUndoNotice } from "../sidebar/SidebarThreadUndoNotice";
 import { isElectron } from "~/env";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { isEditableFocused } from "~/lib/editableFocus";
 import { isAppModalPage } from "../sidebar/mainAppLocation";
 import { useRouter } from "@tanstack/react-router";
 import type { LearnHomeTab } from "./useLearnHomeLists";
@@ -9,11 +10,13 @@ import type { LearnHomeTab } from "./useLearnHomeLists";
 export function LearnShell({
   left,
   middle,
+  middleRef,
   corner,
   children,
 }: {
   readonly left: ReactNode;
   readonly middle?: ReactNode;
+  readonly middleRef?: Ref<HTMLDivElement>;
   readonly corner: ReactNode;
   readonly children?: ReactNode;
 }) {
@@ -26,7 +29,7 @@ export function LearnShell({
         <div data-home-cover="" className="learn-left">
           {left}
         </div>
-        <div data-home-cover="" className="learn-middle">
+        <div ref={middleRef} data-home-cover="" className="learn-middle">
           {middle}
         </div>
         <div data-home-cover="" className="learn-corner">
@@ -50,7 +53,8 @@ function readPanel() {
   }
 }
 
-export function useLearnPanel() {
+/** `page` says what is on screen: another course or draft ends a search and closes an open list. */
+export function useLearnPanel(page: string | null) {
   const router = useRouter();
   const [open, setOpen] = useState(readPanel);
   const [text, setQuery] = useState("");
@@ -58,6 +62,8 @@ export function useLearnPanel() {
   const [tab, setTab] = useState<LearnHomeTab | null>(null);
   const [idea, setIdea] = useState<string | null>(null);
   const [isLinking, setLinking] = useState(false);
+  const [isSearching, setSearching] = useState(false);
+  const [shown, setShown] = useState(page);
   const origin = useRef<HTMLElement | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -86,15 +92,24 @@ export function useLearnPanel() {
     choose("ideas");
     setLinking(true);
   };
+  const clear = () => {
+    setQuery("");
+    setTab(null);
+    setIdea(null);
+    setLinking(false);
+    setSearching(false);
+  };
+  if (shown !== page) {
+    setShown(page);
+    clear();
+  }
   const toggle = useStableCallback(() => {
     if (!open) {
       show();
       if (document.activeElement === document.body) input.current?.focus();
       return;
     }
-    setQuery("");
-    setTab(null);
-    setIdea(null);
+    clear();
     setOpen(false);
     try {
       sessionStorage.removeItem(sessionKey);
@@ -102,14 +117,22 @@ export function useLearnPanel() {
       /* Storage can be disabled. */
     }
     const previous = origin.current;
-    (previous?.isConnected && previous !== document.body ? previous : input.current)?.focus({
-      preventScroll: true,
-    });
+    // A course's title takes the search field's place again, so the field cannot keep the focus.
+    const field = page === null ? input.current : null;
+    const back =
+      previous?.isConnected &&
+      previous !== document.body &&
+      (previous !== input.current || previous === field)
+        ? previous
+        : (field ??
+          document.querySelector<HTMLElement>('button[aria-controls="learn-panel-body"]'));
+    back?.focus({ preventScroll: true });
   });
   const escape = useStableCallback((event: KeyboardEvent) => {
     if (
       !open ||
       event.key !== "Escape" ||
+      document.querySelector('[data-testid="learn-threads-sidebar"]') ||
       event.defaultPrevented ||
       event.isComposing ||
       isAppModalPage(router.state.location.pathname)
@@ -119,6 +142,14 @@ export function useLearnPanel() {
       event.target instanceof Element &&
       event.target !== document.body &&
       !event.target.closest('[data-slot="learn-home"],.learn-shell')
+    )
+      return;
+    // What the learner types into, the terminal and the tutor keep their own Escape.
+    if (
+      event.target instanceof Element &&
+      !event.target.closest(".learn-left") &&
+      (isEditableFocused(event.target) ||
+        event.target.closest('[data-testid="learn-threads-sidebar"]'))
     )
       return;
     if (
@@ -153,6 +184,8 @@ export function useLearnPanel() {
     choose,
     isLinking,
     linkLessons,
+    isSearching,
+    setSearching,
     toggle,
     show,
     input,

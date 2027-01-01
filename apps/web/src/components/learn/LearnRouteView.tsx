@@ -8,9 +8,9 @@ import { isAppModalPage } from "../sidebar/mainAppLocation";
 import { Button } from "../ui/button";
 import { SidebarInset } from "../ui/sidebar";
 import { Spinner } from "../ui/spinner";
-import { LearnLibraryView } from "./LearnLibraryView";
 import { LearnPlanningView } from "./LearnPlanningView";
-import { LearnStudioSidebar } from "./LearnStudioNavigation";
+import { LearnCorner } from "./LearnCorner";
+import { LearnShellSpot, LearnStudioFrame } from "./LearnStudioFrame";
 import { LearnWorkspaceView } from "./LearnWorkspaceView";
 import { isSameLearnWorkspaceRoot } from "./learnPane.logic";
 import { isLearnLibraryHome, type LearnStudioSearch } from "./learnRouteSearch";
@@ -97,17 +97,12 @@ function Studio({
   const home = isLearnLibraryHome(search);
   return (
     <LearnLibraryContext value={studio}>
-      {home || search.planning || pending ? null : (
-        <LearnStudioSidebar activeWorkspaceRoot={workspaceRoot ?? null} />
-      )}
       <SidebarInset className="flex h-dvh min-h-0 flex-col overflow-hidden" inert={background}>
         <HiddenThreadContext value={background ?? false}>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {search.planning ? (
               <LearnPlanningView search={search} environmentId={environmentId} />
-            ) : home ? (
-              <LearnLibraryView />
-            ) : pending ? (
+            ) : !home && pending ? (
               // The course has no page before it is written.
               background ? null : (
                 <Navigate
@@ -116,32 +111,39 @@ function Studio({
                   replace
                 />
               )
-            ) : workspaceRoot && (studio.library || studio.failed) ? (
-              <LearnWorkspaceView
-                key={project?.workspaceRoot ?? workspaceRoot}
-                environmentId={environmentId}
-                workspaceRoot={project?.workspaceRoot ?? workspaceRoot}
-                projectId={project?.id ?? course?.projectId ?? ready?.projectId ?? null}
-                background={background ?? false}
-                courseId={course?.courseId ?? ready?.courseId}
-                nodeSlug={search.node}
-                view={currentView}
-                onNodeChange={(node, view) => updateSearch({ node, view: view ?? currentView })}
-                onViewChange={(view) => updateSearch({ view })}
-              />
             ) : (
-              <div className="m-auto grid gap-4">
-                {!studio.library && !studio.failed ? (
-                  <Spinner />
+              <LearnStudioFrame course={home ? null : (workspaceRoot ?? "")}>
+                {home ? null : workspaceRoot && (studio.library || studio.failed) ? (
+                  <LearnWorkspaceView
+                    key={project?.workspaceRoot ?? workspaceRoot}
+                    environmentId={environmentId}
+                    workspaceRoot={project?.workspaceRoot ?? workspaceRoot}
+                    projectId={project?.id ?? course?.projectId ?? ready?.projectId ?? null}
+                    background={background ?? false}
+                    courseId={course?.courseId ?? ready?.courseId}
+                    nodeSlug={search.node}
+                    view={currentView}
+                    onNodeChange={(node, view) => updateSearch({ node, view: view ?? currentView })}
+                    onViewChange={(view) => updateSearch({ view })}
+                  />
                 ) : (
-                  <>
-                    <T>This course is unavailable in this library.</T>
-                    <Button onClick={studio.home}>
-                      <T>Back to all courses</T>
-                    </Button>
-                  </>
+                  <div className="m-auto grid gap-4">
+                    <LearnShellSpot name="corner">
+                      <LearnCorner environmentId={environmentId} />
+                    </LearnShellSpot>
+                    {!studio.library && !studio.failed ? (
+                      <Spinner />
+                    ) : (
+                      <>
+                        <T>This course is unavailable in this library.</T>
+                        <Button onClick={studio.home}>
+                          <T>Back to all courses</T>
+                        </Button>
+                      </>
+                    )}
+                  </div>
                 )}
-              </div>
+              </LearnStudioFrame>
             )}
           </div>
         </HiddenThreadContext>

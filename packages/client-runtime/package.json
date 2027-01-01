@@ -163,6 +163,7 @@
     "./state/learn": "./src/state/learn.ts",
     "./state/learn-answer-queue": "./src/state/learnAnswerQueue.ts",
     "./state/learn-home": "./src/state/learnHome.ts",
+    "./state/learn-path": "./src/state/learnPath.ts",
     "./state/models": "./src/state/models.ts",
     "./state/new-thread-project": "./src/state/newThreadProject.ts",
     "./state/orchestration": "./src/state/orchestration.ts",

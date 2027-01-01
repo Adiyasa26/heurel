@@ -13,14 +13,7 @@ import type { LearnContextRecord } from "@heurel/contracts/composerContext";
 import type { ScopedThreadRef } from "@heurel/contracts/environment";
 import type { LearnChapterWriting, LearnSessionHandoff } from "@heurel/contracts/learn";
 import { T, useGT } from "gt-react";
-import {
-  AlertCircleIcon,
-  ChevronRightIcon,
-  MessagesSquare,
-  Plus,
-  SquarePenIcon,
-  XIcon,
-} from "lucide-react";
+import { AlertCircleIcon, GraduationCapIcon, XIcon } from "lucide-react";
 import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
@@ -51,7 +44,13 @@ import { textDirection } from "~/textDirection";
 import { useChildThreadInputs, useQuietThreadShell } from "~/state/entities";
 import type { ThreadRouteTarget } from "~/threadRoutes";
 
-import { FILE_SURFACE_SUBHEADER_CLASS } from "../files/fileSurfaceChrome";
+import { readLocalApi } from "~/localApi";
+import { contextMenuSourceOf, openContextMenuFromKeyboard } from "~/contextMenuSource";
+import { lazyPanel } from "~/lib/lazyPanel";
+import { LearnSurfacePicker, useLearnSurfaces, type LearnAction } from "./LearnSurfacePicker";
+import type { LearnSurface } from "~/learnStudioStore";
+
+const FileBrowserPanel = lazyPanel(() => import("../files/FileBrowserPanel"));
 import { RightPanelTabScrollButtons, useRightPanelTabScroll } from "../RightPanelTabScroll";
 import Sidebar from "../Sidebar";
 import {
@@ -59,7 +58,7 @@ import {
   useDraftTerminalLabels,
   useSidebarDraftPreview,
 } from "../sidebar/SidebarDraftBlock";
-import { draftPenClassName } from "../sidebar/SidebarThreadRow";
+
 import type { SidebarRouteReveal } from "../sidebar/routeReveal";
 import {
   closeLearnThreadTab,
@@ -88,7 +87,13 @@ export interface LearnThreadsSidebarProps {
   readonly activityTarget?: LearnActivityTarget | null | undefined;
   readonly onActivityTargetChange?: ((target: LearnActivityTarget | null) => void) | undefined;
   readonly environmentId: EnvironmentId;
-  readonly projectId: ProjectId;
+  readonly projectId: ProjectId | null;
+  readonly material?: ReactNode;
+  readonly cards?: ReactNode;
+  readonly cwd?: string | undefined;
+  readonly browser?: ReactNode;
+  readonly canBrowse?: boolean;
+  readonly toggleTerminal?: (() => void) | undefined;
   /** Files open as tabs after the conversations, and the one shown in place of them. */
   readonly files: ReadonlyArray<LearnOpenFile>;
   readonly file: LearnOpenFile | null;
@@ -104,7 +109,6 @@ export interface LearnThreadsSidebarProps {
   readonly mode: "inline" | "sheet";
   readonly maximized: boolean;
   /** The panel toggle, shown in the tab bar when the panel is a sheet. */
-  readonly layoutControls: ReactNode;
 }
 
 /** The chat on screen: a thread, or the unsent draft of one. */
@@ -154,13 +158,7 @@ function LearnThreadTabButton({
       tabKey={learnThreadTabKey(tab)}
       title={title}
       dir={textDirection(title) ?? "auto"}
-      icon={
-        tab.kind === "draft" ? (
-          <SquarePenIcon aria-hidden className={draftPenClassName} />
-        ) : (
-          <MessagesSquare className="size-3 shrink-0" />
-        )
-      }
+      icon={<GraduationCapIcon className="size-3 shrink-0" />}
       onActivate={() => onActivate(tab)}
       onClose={() => onClose(tab)}
     />
@@ -186,6 +184,49 @@ function SidebarTab(props: {
       onClick={(event) => {
         if (event.target === event.currentTarget) onActivate();
       }}
+      onContextMenu={async (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const action = await readLocalApi()?.contextMenu.show(
+          [{ id: "close", label: gt`Close tab` }],
+          { x: event.clientX, y: event.clientY },
+          contextMenuSourceOf(event),
+        );
+        if (action === "close" && event.target instanceof Element && event.target.isConnected)
+          onClose();
+      }}
+      onKeyDown={(event) => {
+        openContextMenuFromKeyboard(event);
+        if (event.key === "Delete" || event.key === "Backspace") {
+          event.preventDefault();
+          const bar = event.currentTarget.closest("[data-right-panel-tabbar]");
+          onClose();
+          requestAnimationFrame(() => {
+            bar
+              ?.querySelector<HTMLButtonElement>(
+                "[data-active-tab=true] button[aria-pressed], [data-learn-add-surface]",
+              )
+              ?.focus();
+          });
+          return;
+        }
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        const buttons = Array.from(
+          event.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>(
+            "button[aria-pressed]",
+          ),
+        );
+        const i = buttons.findIndex((button) => event.currentTarget.contains(button));
+        const next =
+          event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? buttons.length - 1
+              : (i + (event.key === "ArrowLeft" ? -1 : 1) + buttons.length) % buttons.length;
+        buttons[next]?.focus();
+        buttons[next]?.click();
+      }}
       onMouseDown={preventMiddleButtonDefault}
       onMouseUp={preventMiddleButtonDefault}
       onAuxClick={(event) => {
@@ -197,7 +238,7 @@ function SidebarTab(props: {
         "cursor-pointer group/tab flex h-6 max-w-36 shrink-0 items-center gap-0.5 rounded-md pr-2 pl-1.5 text-xs",
         props.ownsDesktopTitleBar && "[-webkit-app-region:no-drag]",
         props.active
-          ? "bg-accent text-foreground forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
+          ? "bg-foreground/12 text-foreground forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
           : "text-muted-foreground hover:bg-control-hover hover:text-foreground",
       )}
     >
@@ -208,7 +249,7 @@ function SidebarTab(props: {
         render={
           <button
             type="button"
-            className="cursor-pointer flex min-w-0 items-center"
+            className="cursor-pointer flex h-full min-w-0 items-center rounded-sm focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             aria-pressed={props.active}
             onClick={onActivate}
           />
@@ -341,11 +382,29 @@ export function LearnThreadsSidebar({
   readSessionHandoff,
   mode,
   maximized,
-  layoutControls,
+  material,
+  cards,
+  cwd,
+  browser,
+  canBrowse,
+  toggleTerminal,
 }: LearnThreadsSidebarProps) {
   const gt = useGT();
   const handleNewThread = useNewThreadHandler();
-  const [planningHistoryOpen, setPlanningHistoryOpen] = useState(false);
+  const surfaces = useLearnSurfaces();
+  const opened = useLearnStudioStore((state) => state.surfaces);
+  const [ready, setReady] = useState(false);
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- let the tab strip paint before mounting the chat editor
+  useEffect(() => {
+    let timer: number | undefined;
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(() => setReady(true), 0);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, []);
   const [localActivity, setLocalActivity] = useState<LearnActivityTarget | null>(null);
   const activeActivity =
     controlledActivityTarget !== undefined ? controlledActivityTarget : localActivity;
@@ -402,13 +461,6 @@ export function LearnThreadsSidebar({
     chat.draftId !== null &&
     draftSession?.promotedTo == null &&
     !chatDraftHasUserContent;
-  const chatShell = useQuietThreadShell(
-    chat !== null && chat.draftId === null ? chat.threadRef : null,
-  );
-  const chatDraftTitle = useLearnDraftTitle(chat?.draftId ?? null);
-  const chatTitle =
-    chat?.draftId != null ? chatDraftTitle : (chatShell?.title ?? gt`New conversation`);
-
   const draftTabIds = [
     ...new Set([
       ...storedTabs.flatMap((tab) => (tab.kind === "draft" ? [tab.draftId] : [])),
@@ -494,7 +546,7 @@ export function LearnThreadsSidebar({
 
   const ownsDesktopTitleBar = isElectron && mode === "inline";
   const { attachTabList, tabScrollState, scrollTabs } = useRightPanelTabScroll(
-    file ? file.key : chat ? learnThreadTabKey(chat.tab) : null,
+    file ? file.key : chat ? learnThreadTabKey(chat.tab) : view,
   );
   const openFile = useLearnStudioStore((state) => state.openFile);
   const showFile = useLearnStudioStore((state) => state.showFile);
@@ -517,15 +569,15 @@ export function LearnThreadsSidebar({
     showFile(null);
     if (threadId === planningThreadId) {
       setActivity(null);
-      setPlanningHistoryOpen(true);
+      onViewChange("planning");
       return;
     }
     if (listedAuthoringIds.includes(threadId)) {
-      setPlanningHistoryOpen(false);
+      onViewChange("activity");
       setActivity({ threadId });
       return;
     }
-    setPlanningHistoryOpen(false);
+
     setActivity(null);
     keepTabsWith({ kind: "thread", threadId });
     useLearnStudioStore.getState().setActiveDraftId(null);
@@ -535,7 +587,7 @@ export function LearnThreadsSidebar({
 
   const openDraft = (draftId: DraftId) => {
     showFile(null);
-    setPlanningHistoryOpen(false);
+
     setActivity(null);
     keepTabsWith({ kind: "draft", draftId });
     useLearnStudioStore.getState().setActiveDraftId(draftId);
@@ -555,7 +607,9 @@ export function LearnThreadsSidebar({
     const studio = useLearnStudioStore.getState();
     if (closed.neighbor === null) {
       studio.setActiveDraftId(null);
-      onViewChange("list");
+      onViewChange(opened.at(-1) ?? "home");
+      if (file) showFile(file.key);
+      else if (!opened.length && files.length) showFile(files[0]!.key);
       return;
     }
     if (closed.neighbor.kind === "draft") {
@@ -566,14 +620,14 @@ export function LearnThreadsSidebar({
     tutor.selectTutorThread(closed.neighbor.threadId);
   };
 
-  const showList = () => {
-    setPlanningHistoryOpen(false);
+  const showSurface = (surface: LearnSurface) => {
     setActivity(null);
     keepTabs(keptTabs);
-    onViewChange("list");
+    onViewChange(surface);
   };
 
   const startThread = () => {
+    if (projectId === null) return;
     const currentTarget: ThreadRouteTarget | null =
       chat === null
         ? null
@@ -586,6 +640,62 @@ export function LearnThreadsSidebar({
     });
   };
 
+  const actions = (Object.keys(surfaces) as LearnAction[])
+    .filter(
+      (id) =>
+        (id !== "planning" || planningThreadId) && (id !== "activity" || listedAuthoringIds.length),
+    )
+    .map((id) => ({
+      ...surfaces[id],
+      id,
+      disabled:
+        id === "tutor"
+          ? !projectId || !tutor.canUseTutor || tutor.busy || onEmptyNewThread
+          : id === "list"
+            ? !projectId
+            : id === "files"
+              ? !cwd
+              : id === "browser"
+                ? !canBrowse
+                : id === "terminal"
+                  ? !toggleTerminal
+                  : false,
+    }));
+  const choose = (id: LearnAction) => {
+    if (id === "tutor") startThread();
+    else if (id === "terminal") toggleTerminal?.();
+    else showSurface(id);
+  };
+  const closeSurface = (surface: LearnSurface) => {
+    const studio = useLearnStudioStore.getState();
+    studio.closeSurface(surface);
+    if (surface === "browser") studio.setAddress("");
+    if (view !== surface) return;
+    const index = opened.indexOf(surface);
+    const neighbor = opened[index + 1] ?? opened[index - 1];
+    const last = tabs.at(-1);
+    if (neighbor) showSurface(neighbor);
+    else if (last) activateTab(last);
+    else {
+      setActivity(null);
+      onViewChange("home");
+      if (files.length) showFile(files[0]!.key);
+    }
+    if (file) showFile(file.key);
+  };
+  const showList = () => showSurface("list");
+  const openWorkspaceFile = (path: string) => {
+    if (!cwd) return;
+    openFile({
+      key: JSON.stringify([environmentId, cwd, path]),
+      environmentId,
+      name: path.split("/").at(-1) ?? path,
+      mimeType: "application/octet-stream",
+      sizeBytes: 0,
+      source: { kind: "workspace", path, cwd },
+      reveal: { page: null },
+    });
+  };
   const openDraftFromChat = useStableCallback(openDraft);
   const openThreadFromChat = useStableCallback(openThread);
   // Heurel keeps its chats here: diffs and shell runs, which need the full thread view, are not
@@ -603,17 +713,17 @@ export function LearnThreadsSidebar({
 
   return (
     <aside
-      aria-label={gt`Conversations`}
+      aria-label={gt`Right sidebar`}
       data-side-chat-pane={chat?.threadRef.threadId ?? "learn-threads"}
       data-testid="learn-threads-sidebar"
-      className="flex h-full min-h-0 flex-col bg-background"
+      className="@container/learn-side flex h-full min-h-0 flex-col bg-background"
     >
       <div
         className={cn(
-          "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1 pl-2",
-          mode === "inline" && !layoutControls ? "pr-20" : "pr-3",
+          "flex h-10 min-h-10 wco:h-(--workspace-topbar-height) shrink-0 items-center gap-1 pl-2",
+          "pr-36 @max-[21rem]/learn-side:mt-10 @max-[21rem]/learn-side:pr-2",
           ownsDesktopTitleBar && "drag-region",
-          ownsDesktopTitleBar && "wco:pr-(--workspace-native-controls-inset)",
+          ownsDesktopTitleBar && "wco:pr-(--learn-corner-inset)",
           mode === "inline" && maximized && "pl-(--workspace-controls-left)",
         )}
         data-right-panel-tabbar
@@ -624,7 +734,7 @@ export function LearnThreadsSidebar({
           hideScrollbars
           scrollFade
           className={cn(
-            "min-w-0 flex-1",
+            "w-auto min-w-0 flex-initial",
             ownsDesktopTitleBar && tabScrollState.hasOverflow && "[-webkit-app-region:no-drag]",
           )}
           data-right-panel-tab-list
@@ -645,6 +755,22 @@ export function LearnThreadsSidebar({
                 onClose={closeTab}
               />
             ))}
+            {opened.map((id) => {
+              const { title, icon: Icon } = surfaces[id];
+              return (
+                <SidebarTab
+                  key={id}
+                  tabKey={id}
+                  title={title}
+                  dir="auto"
+                  icon={<Icon className="size-3" />}
+                  active={!file && view === id}
+                  ownsDesktopTitleBar={ownsDesktopTitleBar}
+                  onActivate={() => showSurface(id)}
+                  onClose={() => closeSurface(id)}
+                />
+              );
+            })}
             {files.map((open) => (
               <SidebarTab
                 key={open.key}
@@ -658,30 +784,12 @@ export function LearnThreadsSidebar({
                 onClose={() => closeFile(open.key)}
               />
             ))}
-            <SharedTooltipTrigger
-              label={gt`New conversation`}
-              side="bottom"
-              render={
-                <Button
-                  aria-label={gt`New conversation`}
-                  className={cn("shrink-0", ownsDesktopTitleBar && "[-webkit-app-region:no-drag]")}
-                  disabled={!tutor.canUseTutor || tutor.busy || onEmptyNewThread}
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  onClick={startThread}
-                />
-              }
-            >
-              <Plus className="size-3.5" />
-            </SharedTooltipTrigger>
           </div>
         </ScrollArea>
+        <LearnSurfacePicker menu actions={actions} choose={choose} />
         <RightPanelTabScrollButtons state={tabScrollState} onScroll={scrollTabs} />
+        <div className="flex-1" />
         {tutor.busy ? <Spinner size="xs" /> : null}
-        {layoutControls}
-        {ownsDesktopTitleBar && !layoutControls ? (
-          <span aria-hidden className="hidden w-16 shrink-0 wco:block" />
-        ) : null}
         {ownsDesktopTitleBar ? (
           <span
             aria-hidden
@@ -690,9 +798,25 @@ export function LearnThreadsSidebar({
         ) : null}
       </div>
 
-      {file !== null ? (
+      {!ready ? null : file !== null ? (
         <LearnFileView key={file.key} file={file} />
-      ) : activeActivity !== null ? (
+      ) : view === "material" ? (
+        material
+      ) : view === "cards" ? (
+        cards
+      ) : view === "files" && cwd ? (
+        <FileBrowserPanel
+          environmentId={environmentId}
+          cwd={cwd}
+          projectName={cwd.split(/[\\/]/).at(-1) ?? cwd}
+          selectedPath={null}
+          selectedPathRevealId={0}
+          workspaceMutationId={null}
+          onOpenFile={openWorkspaceFile}
+        />
+      ) : view === "browser" && canBrowse ? (
+        browser
+      ) : view === "activity" && activeActivity !== null ? (
         <LearnCreationActivity
           key={
             activeActivity.initialThreadRef
@@ -705,11 +829,11 @@ export function LearnThreadsSidebar({
           focusRequest={activeActivity.focusRequest}
           onClose={() => setActivity(null)}
         />
-      ) : view === "list" && planningHistoryOpen && planningThreadId ? (
+      ) : view === "planning" && planningThreadId ? (
         <>
           <div className="flex items-center justify-between border-b px-3 py-2 text-sm">
             <T>Course planning</T>
-            <Button variant="ghost" size="xs" onClick={() => setPlanningHistoryOpen(false)}>
+            <Button variant="ghost" size="xs" onClick={showList}>
               <T>Back to tutor</T>
             </Button>
           </div>
@@ -723,46 +847,13 @@ export function LearnThreadsSidebar({
               readOnly
               threadRef={scopeThreadRef(environmentId, planningThreadId)}
               embeddedHost={{ hostRef: null }}
-              onOpenWorkspaceFile={undefined}
-              onPickAnother={() => setPlanningHistoryOpen(false)}
+              onOpenWorkspaceFile={openWorkspaceFile}
+              onPickAnother={showList}
             />
           </BoundLearnPlanningChat>
         </>
       ) : (
         <>
-          {chat !== null ? (
-            <div className={FILE_SURFACE_SUBHEADER_CLASS} data-surface-subheader>
-              <nav
-                aria-label={gt`Conversation breadcrumb`}
-                className="flex h-full min-w-0 flex-1 items-center text-xs"
-              >
-                <ol className="flex min-w-0 items-center">
-                  <li className="flex shrink-0 items-center">
-                    <button
-                      type="button"
-                      onClick={showList}
-                      className="relative block cursor-pointer rounded-sm px-0.5 text-left text-muted-foreground outline-none pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-3 hover:bg-control-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                    >
-                      <T>Conversations</T>
-                    </button>
-                    <ChevronRightIcon
-                      aria-hidden
-                      className="mx-1 size-3.5 shrink-0 text-muted-foreground/60"
-                    />
-                  </li>
-                  <li className="flex min-w-0 items-center">
-                    <span
-                      aria-current="page"
-                      className="block truncate rounded-sm px-0.5 font-medium text-foreground"
-                    >
-                      {chatTitle}
-                    </span>
-                  </li>
-                </ol>
-              </nav>
-            </div>
-          ) : null}
-
           {tutor.error ? (
             <div className="shrink-0 px-3 pt-2">
               <Alert variant="error">
@@ -789,7 +880,7 @@ export function LearnThreadsSidebar({
                 threadRef={chat.threadRef}
                 draftId={chat.draftId}
                 embeddedHost={embeddedHost}
-                onOpenWorkspaceFile={undefined}
+                onOpenWorkspaceFile={openWorkspaceFile}
                 onPickAnother={showList}
                 readLearnContext={readLearnContext}
                 freshTutorChat={{
@@ -802,7 +893,7 @@ export function LearnThreadsSidebar({
                 }}
               />
             </LearnLookBeaconActions>
-          ) : (
+          ) : view === "activity" || (view === "list" && projectId) ? (
             // The list is the app sidebar's own, so it sits on the sidebar's surface.
             <div
               data-app-sidebar=""
@@ -816,14 +907,17 @@ export function LearnThreadsSidebar({
                       size="sm"
                       onClick={() => {
                         setActivity(null);
-                        setPlanningHistoryOpen(true);
+                        onViewChange("planning");
                       }}
                     >
                       <T>Course planning</T>
                     </Button>
                   )}
                   {listedAuthoringIds.length > 0 ? (
-                    <details className="px-2 py-1 text-xs text-muted-foreground">
+                    <details
+                      open={view === "activity"}
+                      className="px-2 py-1 text-xs text-muted-foreground"
+                    >
                       <summary className="cursor-pointer">
                         <T>Creation activity</T>
                       </summary>
@@ -836,7 +930,7 @@ export function LearnThreadsSidebar({
                             index={index}
                             writing={writing}
                             onOpen={(threadId) => {
-                              setPlanningHistoryOpen(false);
+                              onViewChange("activity");
                               setActivity({ threadId });
                             }}
                           />
@@ -846,22 +940,26 @@ export function LearnThreadsSidebar({
                   ) : null}
                 </div>
               ) : null}
-              <Sidebar
-                routeReveal={listReveal}
-                embedded={{
-                  projectRef: scopeProjectRef(environmentId, projectId),
-                  excludedThreadIds: planningThreadId
-                    ? [...listedAuthoringIds, planningThreadId]
-                    : listedAuthoringIds,
-                  activeThreadRef: activeDraftId === null ? threadRef : null,
-                  activeDraftId,
-                  onSelectThread: (selected) => openThread(selected.threadId),
-                  onSelectDraft: openDraft,
-                  onNewThread: startThread,
-                  newThreadDisabled: !tutor.canUseTutor || tutor.busy,
-                }}
-              />
+              {view === "list" && projectId && (
+                <Sidebar
+                  routeReveal={listReveal}
+                  embedded={{
+                    projectRef: scopeProjectRef(environmentId, projectId),
+                    excludedThreadIds: planningThreadId
+                      ? [...listedAuthoringIds, planningThreadId]
+                      : listedAuthoringIds,
+                    activeThreadRef: activeDraftId === null ? threadRef : null,
+                    activeDraftId,
+                    onSelectThread: (selected) => openThread(selected.threadId),
+                    onSelectDraft: openDraft,
+                    onNewThread: startThread,
+                    newThreadDisabled: !tutor.canUseTutor || tutor.busy,
+                  }}
+                />
+              )}
             </div>
+          ) : (
+            <LearnSurfacePicker actions={actions} choose={choose} />
           )}
         </>
       )}

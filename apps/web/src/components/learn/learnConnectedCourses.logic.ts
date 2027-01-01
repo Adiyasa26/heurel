@@ -244,8 +244,7 @@ function layoutConnectedPictureUncached(
   }));
   const lessonBySlug = new Map(picture.lessons.map((lesson) => [lesson.slug, lesson]));
 
-  const geometry = layoutLearnSkillTreeGeometry(summaries, picture.clusters, {
-    mode: "graph",
+  const geometry = layoutLearnSkillTreeGeometry(summaries, {
     relationships: picture.relationships,
     previousPositions,
   });
@@ -539,7 +538,7 @@ export function fitLearnMapWithConnected(
   inset: LearnConnectedMapInset = {},
 ): LearnSkillTreeView {
   const right = inset.right ?? 0;
-  const top = (inset.top ?? 0) + MAP_FIT_TOP_PX;
+  const top = (inset.top ?? 0) + (boxes.length ? MAP_FIT_TOP_PX : 32);
   const availableWidth = Math.max(1, viewport.width - right);
   const availableHeight = Math.max(1, viewport.height - top);
   let minX = Infinity;

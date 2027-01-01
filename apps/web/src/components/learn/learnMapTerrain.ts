@@ -9,7 +9,7 @@ export interface LearnTerrainIsland {
   readonly id: string;
   /** Lessons hidden: a small flat island around its single point. */
   readonly closed: boolean;
-  /** 0 is the learner's own course; the others take the remaining colors in turn. */
+  /** The same course color as on the home map. */
   readonly tint: number;
   /** A raised lesson lifts the land around it. */
   readonly lessons: ReadonlyArray<readonly [x: number, y: number, raised: boolean]>;
@@ -32,8 +32,6 @@ export interface LearnTerrainColors {
   readonly ink: string;
   readonly link: string;
   readonly contour: string;
-  readonly lands: ReadonlyArray<string>;
-  readonly hills: ReadonlyArray<string>;
 }
 
 export interface LearnTerrainScene {
@@ -214,7 +212,48 @@ function landPoints(island: LearnTerrainIsland): (readonly [number, number])[] {
 }
 
 export const COAST_LEVELS = [1.27, 1.02, 0.8] as const;
-const HILL_LEVELS = [0.55, 0.95, 1.35, 1.75] as const;
+const HILL_LEVELS = [0.09, 0.19, 0.36, 0.6, 0.84, 1.06, 1.4] as const;
+const LANDS = {
+  dark: ["#ca8737", "#5889b1", "#b87599", "#68986a"],
+  light: ["#dea049", "#6da2c7", "#bf83a0", "#81b778"],
+} as const;
+const MARKS = {
+  dark: ["#f4c261", "#8cbde7", "#d4a2c1", "#a0ce92"],
+  light: ["#a4620e", "#396d99", "#98537a", "#447740"],
+} as const;
+
+/** The course's color where it stands alone, such as a dot on the overview. */
+export const learnIslandMark = (color: number, dark: boolean): string =>
+  MARKS[dark ? "dark" : "light"][color % 4]!;
+
+export function learnLessonInks(dark: boolean, ink: string) {
+  return {
+    land: dark ? "#403933" : "#ece1cc",
+    pale: dark ? "#493c32" : "#fff4db",
+    rim: mixColor(dark ? "#c8b79f" : "#806243", ink, 0.44),
+  };
+}
+
+const softMin = (a: number, b: number, reach: number) =>
+  Math.min(a, b) - Math.max(0, reach - Math.abs(a - b)) ** 2 / (4 * reach);
+
+export function learnIslandPaper(paper: string, dark: boolean, color: number, whole: boolean) {
+  const hue = LANDS[dark ? "dark" : "light"][color % 4]!;
+  const base = mixColor(paper, dark ? "#816c55" : "#f3e0bf", 0.5);
+  const sand = mixColor(paper, dark ? "#534437" : "#cbb089", 0.5);
+  const shore = whole ? hue : base;
+  return {
+    hue,
+    sand,
+    coast: [
+      mixColor(sand, shore, 0.28),
+      mixColor(sand, shore, 0.5),
+      whole ? mixColor(base, hue, 0.59) : base,
+    ],
+    hill: (index: number) =>
+      mixColor(base, hue, whole ? 0.49 + 0.044 * index : 0.23 + 0.075 * index),
+  };
+}
 
 type AddHeights = (
   values: Float32Array,
@@ -265,17 +304,26 @@ export function surveyIsland(island: LearnTerrainIsland): {
   return { coast: { values: coast, columns, rows, x, y, step }, add };
 }
 
-function islandGrids(island: LearnTerrainIsland) {
-  const { add, coast } = surveyIsland(island);
-  const values = new Float32Array(coast.values.length);
-  for (const [lx, ly, raised] of island.lessons)
-    if (raised) add(values, [lx, ly], 2.1, (d) => Math.exp(-d / 0.56));
-  for (let index = 0; index < values.length; index += 1) {
-    const distance = coast.values[index]!;
-    // A hill never reaches the shore, so a finished course keeps a beach.
-    values[index] = -Math.min(values[index]!, 0.55 + (0.7 - distance) * (distance > 0.7 ? 3 : 7));
+/** Land around `raised` lessons, with a margin of bare paper around all others. */
+export function traceHills(
+  { add, coast }: ReturnType<typeof surveyIsland>,
+  points: ReadonlyArray<readonly [number, number, boolean?]>,
+  raised: ReadonlySet<number>,
+) {
+  const hills = new Float32Array(coast.values.length);
+  const bare = new Float32Array(hills.length);
+  points.forEach(([x, y], index) => {
+    const point = [x, y] as const;
+    if (raised.has(index)) add(hills, point, 2.4, (d) => Math.exp(-d / 0.61));
+    else add(bare, point, 2, (d) => Math.exp(-d / 0.3));
+  });
+  for (let index = 0; index < hills.length; index += 1) {
+    const peak = softMin(hills[index]! - bare[index]! * 0.79, (0.44 - bare[index]!) * 4, 0.64);
+    hills[index] = -softMin(peak, (0.92 - coast.values[index]!) * 2.15, 0.52);
   }
-  return { coast, hill: { ...coast, values } };
+  return HILL_LEVELS.map((level) =>
+    smoothPath(traceLevel({ ...coast, values: hills }, -level, 0.7), 2),
+  );
 }
 
 export interface LearnIslandCoast {
@@ -353,7 +401,9 @@ export interface PreparedTerrain {
 /** Everything about a scene that stays the same at every zoom. Ground squares are made on demand. */
 export function prepareLearnTerrain(scene: LearnTerrainScene): PreparedTerrain {
   const islands = scene.islands.map((island): PreparedIsland => {
-    const { coast, hill } = islandGrids(island);
+    const survey = surveyIsland(island);
+    const { coast } = survey;
+    const raised = new Set(island.lessons.flatMap(([, , done], index) => (done ? [index] : [])));
     const levels = COAST_LEVELS.map((level) => traceLevel(coast, level, 2));
     const rim = levels[0]!.flat();
     return {
@@ -361,7 +411,7 @@ export function prepareLearnTerrain(scene: LearnTerrainScene): PreparedTerrain {
       rim,
       box: boxOf(rim),
       coast: levels.map((loops) => smoothPath(loops, 2)),
-      hills: HILL_LEVELS.map((level) => smoothPath(traceLevel(hill, -level, 0.7), 2)),
+      hills: raised.size ? traceHills(survey, island.lessons, raised) : [],
     };
   });
 
@@ -590,22 +640,21 @@ export function paintLearnTerrain(
     boxesTouch([box[0] * unit, box[1] * unit, box[2] * unit, box[3] * unit], view),
   );
   for (const { island, coast, hills } of shownIslands) {
-    const tint = island.tint === 0 ? 0 : 1 + ((island.tint - 1) % (colors.lands.length - 1));
-    const land = colors.lands[tint]!;
-    coast.forEach((path, index) => {
-      sheet(
-        path,
-        mixColor(colors.ground, land, [0.5, 0.76, 1][index]!),
-        index === 1 && !fine ? 0 : index === 0 ? 1.25 : 0.7,
-      );
-    });
-    let color = land;
+    const layers = learnIslandPaper(
+      colors.paper,
+      dark,
+      island.tint,
+      island.lessons.every(([, , done]) => done),
+    );
+    coast.forEach((path, index) => sheet(path, layers.coast[index]!, index === 0 ? 1.25 : 0.7));
     hills.forEach((path, index) => {
-      color = mixColor(color, colors.hills[tint]!, dark ? 0.075 : 0.08);
       const detailed = fine || index % 2 === 0;
-      sheet(path, color, detailed ? 0.8 : 0);
+      sheet(path, layers.hill(index), detailed ? 0.8 : 0);
       if (!detailed) return;
-      ctx.strokeStyle = withAlpha(colors.contour, dark ? 0.1 : 0.12);
+      ctx.strokeStyle = withAlpha(
+        index < 2 ? layers.hue : colors.contour,
+        index === 0 ? 0.12 : 0.21,
+      );
       ctx.lineWidth = (0.7 * weight) / unit;
       ctx.stroke(path);
     });

@@ -5,6 +5,7 @@ import type {
   LearnMaterialList,
 } from "@heurel/contracts/learn";
 import { resolveLearnNodeRole } from "@heurel/shared/learnTree";
+import { normalizeProjectPathForComparison } from "@heurel/shared/path";
 import { create } from "zustand";
 
 import {
@@ -56,8 +57,26 @@ export interface LearnBeatLessonActions {
 
 export type LearnSkillTreeFilter = "all" | "core" | "due" | "mistakes";
 
-/** What the right sidebar shows: the project's threads, or one of them as a chat. */
-export type LearnThreadsView = "list" | "chat";
+export type LearnSurface =
+  | "list"
+  | "cards"
+  | "material"
+  | "files"
+  | "browser"
+  | "planning"
+  | "activity";
+export type LearnThreadsView = "home" | "chat" | LearnSurface;
+type SidebarState = Pick<
+  LearnStudioState,
+  | "threadTabs"
+  | "activeDraftId"
+  | "files"
+  | "shownFile"
+  | "threadsView"
+  | "surfaces"
+  | "address"
+  | "browserDraft"
+>;
 
 export type LearnStudioMode = "plan" | "do" | "reflect";
 interface LearnStudioState extends LearnTreeViewState {
@@ -67,10 +86,12 @@ interface LearnStudioState extends LearnTreeViewState {
   readonly projectId: ProjectId | null;
   readonly hoistSlug: string | null;
   readonly activeRouteGoalSlug: string | null;
-  readonly sheet: "details" | null;
-  setSheet: (sheet: LearnStudioState["sheet"]) => void;
   /** Whether the page shows its threads sidebar; the command palette toggles it too. */
   readonly tutorOpen: boolean;
+  readonly savedSidebars: ReadonlyMap<string, SidebarState>;
+  readonly surfaces: readonly LearnSurface[];
+  readonly browserDraft: string | undefined;
+  readonly address: string;
   readonly threadsView: LearnThreadsView;
   /** The threads and drafts open as tabs in the sidebar, in tab order. */
   readonly threadTabs: ReadonlyArray<LearnThreadTab>;
@@ -82,7 +103,6 @@ interface LearnStudioState extends LearnTreeViewState {
   /** The depth of the loaded course. */
   readonly depth: LearnCourseDepth | null;
   readonly selectedFilter: LearnSkillTreeFilter;
-  readonly detailsOpen: boolean;
   /** The center stage reads the selected node's lesson instead of showing the skill tree. */
   readonly lessonOpen: boolean;
   readonly studioMode: LearnStudioMode;
@@ -99,6 +119,9 @@ interface LearnStudioState extends LearnTreeViewState {
   setHoistSlug: (slug: string | null) => void;
   setActiveRouteGoalSlug: (slug: string | null) => void;
   setTutorOpen: (open: boolean) => void;
+  setAddress: (address: string) => void;
+  setBrowserDraft: (browserDraft: string) => void;
+  closeSurface: (surface: LearnSurface) => void;
   setThreadsView: (view: LearnThreadsView) => void;
   setThreadTabs: (tabs: ReadonlyArray<LearnThreadTab>) => void;
   setActiveDraftId: (draftId: DraftId | null) => void;
@@ -108,7 +131,6 @@ interface LearnStudioState extends LearnTreeViewState {
   /** Closes the files that left the course's list. */
   keepListedFiles: (courseUid: string, list: LearnMaterialList) => void;
   setSelectedFilter: (filter: LearnSkillTreeFilter) => void;
-  setDetailsOpen: (open: boolean) => void;
   setLessonOpen: (open: boolean) => void;
   setHandsOnPreviewOpen: (open: boolean) => void;
   setWorkspaceActions: (actions: LearnWorkspaceActions | null) => void;
@@ -128,9 +150,12 @@ const INITIAL_STATE = {
   activeSlug: null,
   hoistSlug: null,
   activeRouteGoalSlug: null,
-  sheet: null,
   tutorOpen: false,
-  threadsView: "list",
+  threadsView: "home",
+  savedSidebars: new Map<string, SidebarState>(),
+  surfaces: [] as readonly LearnSurface[],
+  address: "",
+  browserDraft: undefined,
   threadTabs: NO_THREAD_TABS,
   activeDraftId: null,
   files: NO_FILES,
@@ -139,7 +164,6 @@ const INITIAL_STATE = {
   courseMissing: false,
   depth: null,
   selectedFilter: "all",
-  detailsOpen: true,
   lessonOpen: false,
   studioMode: "plan",
   handsOnPreviewOpen: false,
@@ -156,6 +180,33 @@ const withFiles = (
   shownFile: files.some(({ key }) => key === shownFile) ? shownFile : null,
 });
 
+const sidebarKey = (environment: EnvironmentId | null, root: string) =>
+  JSON.stringify([environment, normalizeProjectPathForComparison(root)]);
+
+function saveSidebar(state: LearnStudioState) {
+  if (state.workspaceRoot === null) return state.savedSidebars;
+  const {
+    threadTabs,
+    activeDraftId,
+    files,
+    shownFile,
+    threadsView,
+    surfaces,
+    address,
+    browserDraft,
+  } = state;
+  return new Map(state.savedSidebars).set(sidebarKey(state.environmentId, state.workspaceRoot), {
+    threadTabs,
+    activeDraftId,
+    files,
+    shownFile,
+    threadsView,
+    surfaces,
+    address,
+    browserDraft,
+  });
+}
+
 export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
   ...INITIAL_STATE,
   syncCourseSnapshot: (snapshot) =>
@@ -165,8 +216,14 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
         isSameLearnWorkspaceRoot(state.workspaceRoot, snapshot.workspaceRoot);
       const nextCourseId = snapshot.tree?.courseId ?? snapshot.courseId;
       const sameCourse = sameWorkspace && state.courseId === nextCourseId;
-      // A fresh store keeps the view the page was opened with; leaving a workspace drops it.
       const switchedWorkspace = state.workspaceRoot !== null && !sameWorkspace;
+      const savedSidebars = switchedWorkspace ? saveSidebar(state) : state.savedSidebars;
+      const saved =
+        !sameWorkspace && snapshot.workspaceRoot !== null
+          ? savedSidebars.get(sidebarKey(snapshot.environmentId, snapshot.workspaceRoot))
+          : undefined;
+      const sidebar = saved ?? (switchedWorkspace ? INITIAL_STATE : state);
+      const requestedChat = state.workspaceRoot === null && state.threadsView === "chat";
       const candidateActiveSlug =
         sameCourse && state.activeSlug !== null ? state.activeSlug : snapshot.activeSlug;
       const activeSlug =
@@ -206,20 +263,24 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
           ? { lessonOpen: false, studioMode: "plan" as const, handsOnPreviewOpen: false }
           : {}),
         depth: snapshot.tree?.depth ?? (sameWorkspace ? state.depth : null),
-        activeDraftId: sameWorkspace ? state.activeDraftId : null,
-        threadTabs: sameWorkspace ? state.threadTabs : NO_THREAD_TABS,
+        savedSidebars,
+        tutorOpen: !switchedWorkspace && state.tutorOpen,
+        threadsView: requestedChat ? "chat" : sidebar.threadsView,
+        surfaces: sidebar.surfaces,
+        address: sidebar.address,
+        browserDraft: sidebar.browserDraft,
+        activeDraftId: requestedChat ? state.activeDraftId : sidebar.activeDraftId,
+        threadTabs: sidebar.threadTabs,
         ...withFiles(
-          state.shownFile,
-          !sameWorkspace
-            ? NO_FILES
-            : snapshot.tree
-              ? liveLearnFiles(
-                  state.files,
-                  snapshot.environmentId,
-                  snapshot.tree.courseUid,
-                  undefined,
-                )
-              : state.files,
+          requestedChat ? null : sidebar.shownFile,
+          snapshot.tree
+            ? liveLearnFiles(
+                sidebar.files,
+                snapshot.environmentId,
+                snapshot.tree.courseUid,
+                undefined,
+              )
+            : sidebar.files,
         ),
       };
     }),
@@ -231,13 +292,21 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
     set((state) =>
       state.activeRouteGoalSlug === activeRouteGoalSlug ? state : { activeRouteGoalSlug },
     ),
-  setSheet: (sheet) => set({ sheet, ...(sheet ? { tutorOpen: false } : {}) }),
   setTutorOpen: (tutorOpen) =>
-    set((state) =>
-      state.tutorOpen === tutorOpen ? state : { tutorOpen, ...(tutorOpen ? { sheet: null } : {}) },
-    ),
+    set((state) => (state.tutorOpen === tutorOpen ? state : { tutorOpen })),
+  setAddress: (address) => set({ address, browserDraft: undefined }),
+  setBrowserDraft: (browserDraft) => set({ browserDraft }),
+  closeSurface: (surface) =>
+    set((state) => ({ surfaces: state.surfaces.filter((item) => item !== surface) })),
   setThreadsView: (threadsView) =>
-    set((state) => (state.threadsView === threadsView ? state : { threadsView })),
+    set((state) => ({
+      threadsView,
+      shownFile: null,
+      surfaces:
+        threadsView === "chat" || threadsView === "home" || state.surfaces.includes(threadsView)
+          ? state.surfaces
+          : [...state.surfaces, threadsView],
+    })),
   setThreadTabs: (threadTabs) =>
     set((state) =>
       state.threadTabs.length === threadTabs.length &&
@@ -257,7 +326,6 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
         : [...state.files, file],
       shownFile: file.key,
       tutorOpen: true,
-      sheet: null,
     })),
   showFile: (shownFile) => set((state) => (state.shownFile === shownFile ? state : { shownFile })),
   closeFile: (key) =>
@@ -277,8 +345,7 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
     }),
   setSelectedFilter: (selectedFilter) =>
     set((state) => (state.selectedFilter === selectedFilter ? state : { selectedFilter })),
-  setDetailsOpen: (detailsOpen) =>
-    set((state) => (state.detailsOpen === detailsOpen ? state : { detailsOpen })),
+
   setStudioMode: (studioMode) => set({ studioMode, lessonOpen: studioMode !== "plan" }),
   setLessonOpen: (lessonOpen) => set({ lessonOpen, studioMode: lessonOpen ? "do" : "plan" }),
   setHandsOnPreviewOpen: (handsOnPreviewOpen) =>
@@ -292,6 +359,7 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
   reset: () =>
     set((state) => ({
       ...INITIAL_STATE,
+      savedSidebars: saveSidebar(state),
       workspaceActions: state.workspaceActions,
       beatLesson: state.beatLesson,
       resultsRevision: state.resultsRevision,

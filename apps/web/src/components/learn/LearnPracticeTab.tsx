@@ -185,8 +185,12 @@ export interface LearnPracticeTabProps {
   readonly environmentId: EnvironmentId;
   readonly courseId: string;
   readonly url: string;
+  readonly embedded?: boolean;
+  readonly onAddressChange?: (address: string) => void;
+  readonly savedAddress?: string | undefined;
+  readonly onEditAddress?: (address: string) => void;
   readonly visible: boolean;
-  readonly onClose: () => void;
+  readonly onClose?: () => void;
   /** Active lesson slug; switching lessons clears ephemeral practice hints and previews. */
   readonly lessonSlug?: string | undefined;
   /** Stable lesson/results key; changing it invalidates in-flight captures and reviews. */
@@ -227,6 +231,10 @@ export function LearnPracticeTab({
   canCheckWithPicture = false,
   onReviewSnapshot,
   captureSnapshot,
+  embedded,
+  onAddressChange,
+  savedAddress,
+  onEditAddress,
 }: LearnPracticeTabProps) {
   const gt = useGT();
   const m = useMessages();
@@ -298,7 +306,7 @@ export function LearnPracticeTab({
   const loading = desktopOverlay?.loading ?? navStatus._tag === "Loading";
   const loadFailed = navStatus._tag === "LoadFailed" ? navStatus : null;
 
-  const [draftAddress, setDraftAddress] = useState(url);
+  const [draftAddress, setDraftAddress] = useState(savedAddress ?? url);
   const [syncedUrl, setSyncedUrl] = useState(url);
   if (currentUrl !== syncedUrl) {
     setSyncedUrl(currentUrl);
@@ -371,33 +379,38 @@ export function LearnPracticeTab({
     },
   );
 
+  const openSession = useEffectEvent((requestedUrl: string) => {
+    const generation = sessionGenerationRef.current;
+    void startPracticeSession(requestedUrl, generation).then((outcome) => {
+      if (!outcome || sessionGenerationRef.current !== generation) return;
+      if (!outcome.ok) {
+        setOpenError(outcome.error);
+        return;
+      }
+      activeTabIdRef.current = outcome.tabId;
+      const latestUrl = lastRequestedUrlRef.current;
+      if (latestUrl && latestUrl !== requestedUrl) {
+        const parsedLatest = parseLearnPracticeUrl(latestUrl);
+        if (parsedLatest !== undefined) pendingNavUrlRef.current = parsedLatest.href;
+      }
+      setOpenError(null);
+      setOwnedTabId(outcome.tabId);
+    });
+  });
+
   const readInitialUrl = useEffectEvent(() => lastRequestedUrlRef.current ?? url);
   const readInitialExistingTabId = useEffectEvent(() => learnerSessions[0]?.tabId ?? null);
 
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- owns the learner-only preview session lifecycle for the mounted practice tab and closes all learner sessions on unmount
   useEffect(() => {
-    const generation = ++sessionGenerationRef.current;
+    sessionGenerationRef.current += 1;
     const initialUrl = readInitialUrl();
     lastRequestedUrlRef.current = initialUrl;
     const existingTabId = readInitialExistingTabId();
     if (existingTabId !== null) {
       activeTabIdRef.current = existingTabId;
-    } else {
-      void startPracticeSession(initialUrl, generation).then((outcome) => {
-        if (!outcome || sessionGenerationRef.current !== generation) return;
-        if (!outcome.ok) {
-          setOpenError(outcome.error);
-          return;
-        }
-        activeTabIdRef.current = outcome.tabId;
-        const latestUrl = lastRequestedUrlRef.current;
-        if (latestUrl && latestUrl !== initialUrl) {
-          const parsedLatest = parseLearnPracticeUrl(latestUrl);
-          if (parsedLatest !== undefined) pendingNavUrlRef.current = parsedLatest.href;
-        }
-        setOpenError(null);
-        setOwnedTabId(outcome.tabId);
-      });
+    } else if (initialUrl) {
+      openSession(initialUrl);
     }
     return () => {
       sessionGenerationRef.current += 1;
@@ -422,25 +435,7 @@ export function LearnPracticeTab({
       }
       return;
     }
-    if (!openingRef.current) {
-      const generation = sessionGenerationRef.current;
-      const requestedUrl = url;
-      void startPracticeSession(requestedUrl, generation).then((outcome) => {
-        if (!outcome || sessionGenerationRef.current !== generation) return;
-        if (!outcome.ok) {
-          setOpenError(outcome.error);
-          return;
-        }
-        activeTabIdRef.current = outcome.tabId;
-        const latestUrl = lastRequestedUrlRef.current;
-        if (latestUrl && latestUrl !== requestedUrl) {
-          const parsedLatest = parseLearnPracticeUrl(latestUrl);
-          if (parsedLatest !== undefined) pendingNavUrlRef.current = parsedLatest.href;
-        }
-        setOpenError(null);
-        setOwnedTabId(outcome.tabId);
-      });
-    }
+    if (!openingRef.current) openSession(url);
   }, [url, isServerTab, isServerReady]);
 
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- flushes a lesson URL change that arrived while the initial practice tab session or server stream was still connecting
@@ -463,7 +458,7 @@ export function LearnPracticeTab({
     const closing = activeTabIdRef.current ?? tabId;
     activeTabIdRef.current = null;
     closeAllLearnerSessions(closing);
-    onClose();
+    onClose?.();
   };
 
   const handleCaptureSnapshot = () => {
@@ -589,7 +584,13 @@ export function LearnPracticeTab({
       return;
     }
     setAddressError(null);
-    navigateExistingTab(parsed.href);
+    onAddressChange?.(parsed.href);
+    if (onAddressChange && parsed.href !== url) return;
+    if (activeTabIdRef.current) navigateExistingTab(parsed.href);
+    else if (!openingRef.current) {
+      setOpenError(null);
+      openSession(parsed.href);
+    }
   };
 
   const dismissPrivacyBanner = () => {
@@ -605,7 +606,7 @@ export function LearnPracticeTab({
 
   return (
     <PreviewPanelShell
-      mode="inline"
+      mode={embedded ? "embedded" : "inline"}
       widthStorageKey={PRACTICE_TAB_WIDTH_STORAGE_KEY}
       defaultWidth={PRACTICE_TAB_DEFAULT_WIDTH}
       workspaceLabel={gt`Practice tab`}
@@ -667,6 +668,7 @@ export function LearnPracticeTab({
               value={draftAddress}
               onChange={(event) => {
                 setDraftAddress(event.currentTarget.value);
+                onEditAddress?.(event.currentTarget.value);
                 if (addressError !== null) setAddressError(null);
               }}
             />
@@ -709,20 +711,22 @@ export function LearnPracticeTab({
             <ExternalLinkIcon />
           </SharedTooltipTrigger>
 
-          <SharedTooltipTrigger
-            label={gt`Close practice tab`}
-            render={
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                data-testid="learn-practice-tab-close"
-                aria-label={gt`Close practice tab`}
-                onClick={handleClose}
-              />
-            }
-          >
-            <XIcon />
-          </SharedTooltipTrigger>
+          {onClose && (
+            <SharedTooltipTrigger
+              label={gt`Close practice tab`}
+              render={
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  data-testid="learn-practice-tab-close"
+                  aria-label={gt`Close practice tab`}
+                  onClick={handleClose}
+                />
+              }
+            >
+              <XIcon />
+            </SharedTooltipTrigger>
+          )}
         </header>
 
         {!privacyDismissed ? (
@@ -837,11 +841,17 @@ export function LearnPracticeTab({
                     <T>Open in browser</T>
                   </Button>
                 ) : null}
-                <Button size="xs" variant="ghost-muted" onClick={handleClose}>
-                  <T>Close practice tab</T>
-                </Button>
+                {onClose ? (
+                  <Button size="xs" variant="ghost-muted" onClick={handleClose}>
+                    <T>Close practice tab</T>
+                  </Button>
+                ) : null}
               </div>
             </div>
+          ) : !tabId && !url ? (
+            <p className="m-auto text-sm text-muted-foreground">
+              <T>Type an address to open a page.</T>
+            </p>
           ) : !tabId || !runtimeTabId ? (
             <div className="flex flex-1 items-center justify-center">
               <Spinner size="sm" />

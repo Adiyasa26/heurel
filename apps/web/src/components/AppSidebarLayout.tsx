@@ -51,14 +51,12 @@ import {
   isLearnSidebarPage,
   hasLearnPanel,
   toggleLearnPanel,
-  isLearnStudioSidebarPage,
 } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
 import {
   clampThreadSidebarWidth,
   resolveInitialThreadSidebarWidth,
-  resolveLearnSidebarMaximumWidth,
   resolveThreadSidebarMaximumWidth,
   resolveThreadSidebarMinimumWidth,
   THREAD_MAIN_CONTENT_MIN_WIDTH,
@@ -350,19 +348,14 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- window keydown listener that toggles the sidebar on its shortcut
   useEffect(() => {
     const toggle = () => {
-      const { pathname, search } = router.state.location;
-      if (hasLearnPanel(pathname, search)) toggleLearnPanel();
+      if (hasLearnPanel(router.state.location.pathname)) toggleLearnPanel();
       else if (showSidebar) toggleSidebar();
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       // Settings and Usage cover the sidebar, so toggling it behind them would be invisible.
       if (isAppModalPage(router.state.location.pathname)) return;
-      if (
-        !showSidebar &&
-        !hasLearnPanel(router.state.location.pathname, router.state.location.search)
-      )
-        return;
+      if (!showSidebar && !hasLearnPanel(router.state.location.pathname)) return;
       if (
         event.target instanceof HTMLElement &&
         event.target.closest("[data-keybinding-capture]")
@@ -456,17 +449,8 @@ export function AppSidebarLayout({
   // The rendered route, not the location: a navigation moves the location before its route
   // renders, and the outgoing page keeps its sidebar while the next one still loads.
   const renderedPathname = useMatches({ select: (matches) => matches.at(-1)?.pathname ?? "" });
-  const rendersLearnSidebar = useMatches({
-    select: (matches) => {
-      const shown = matches.at(-1);
-      return shown !== undefined && isLearnStudioSidebarPage(shown.pathname, shown.search);
-    },
-  });
-  // Heurel draws its own left sidebar beside its page, so the thread sidebar stays out of it
-  // and the modals over it. The library has no sidebar, so it has no toggle either.
+  // Learn has its own panel, so the thread sidebar stays out of it and the modals over it.
   const effectiveShowSidebar = showSidebar && !isLearnSidebarPage(renderedPathname);
-  const showsLearnSidebar = showSidebar && rendersLearnSidebar;
-  const showSidebarControl = effectiveShowSidebar || showsLearnSidebar;
   const sidebarLabel = gt`Threads`;
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
@@ -486,9 +470,7 @@ export function AppSidebarLayout({
   const [brandWidth, setBrandWidth] = useState(0);
   const interfaceFontSize = useClientSettings((settings) => settings.fontSizeInterface);
   const sidebarMinimumWidth = resolveThreadSidebarMinimumWidth(brandWidth, interfaceFontSize);
-  const sidebarMaximumWidth = showsLearnSidebar
-    ? resolveLearnSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth)
-    : resolveThreadSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth);
+  const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth);
   const resetSidebarWidth = () => {
     try {
       removeLocalStorageItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY);
@@ -521,7 +503,7 @@ export function AppSidebarLayout({
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >
-        {showSidebarControl ? (
+        {effectiveShowSidebar ? (
           <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
         ) : null}
         <AppSidebarWidthContext
@@ -548,7 +530,7 @@ export function AppSidebarLayout({
         </AppSidebarWidthContext>
         <BackgroundThreadAnnouncer />
         <RecentThreadSwitcher />
-        <SidebarControl showSidebar={showSidebarControl} />
+        <SidebarControl showSidebar={effectiveShowSidebar} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>

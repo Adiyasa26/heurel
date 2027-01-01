@@ -6,7 +6,7 @@ You can ask a short question or keep a note right next to the words it is about,
 
 Select text in a lesson and choose **Ask or note**. Type a question and press **Enter**, or choose **Save note** to keep your own words instead. The card stands in the margin beside the text, and the text stays underlined. In a narrow window and in step-by-step lessons, the cards open from the button below the lesson.
 
-The answer comes from the AI your tutor uses, and it uses your AI plan. It is a quick explanation: it does not change the lesson or your results. For a longer talk, choose **Continue in tutor chat** on the card.
+The answer comes from the AI your tutor uses, and it uses your AI plan. It is a quick explanation: it does not change the lesson or your results. For a longer talk, choose **Continue in tutor chat** on the card. **Your cards** in the right sidebar lists all cards of the lesson or the course.
 
 ## Private cards
 
@@ -29,6 +29,6 @@ The search stays in this course. It leaves out private cards, files you have not
 
 ## Extra lessons from your tutor
 
-When you get stuck, or when you ask for more practice, your tutor can suggest an extra lesson. The suggestion waits above the course map. **Preview** shows the whole lesson before you decide.
+When you get stuck, or when you ask for more practice, your tutor can suggest an extra lesson. The suggestion waits on **Path**, at the place where the lesson would go. **Preview** shows the whole lesson before you decide.
 
-Your course changes only when you choose **Add lesson**. You can finish the course without an extra lesson, and **Remove this lesson** at the end of it takes it out again.
+Your course changes only when you choose **Add**. You can finish the course without an extra lesson, and **Remove this lesson** at the end of it takes it out again.

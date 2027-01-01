@@ -444,63 +444,77 @@ export function LearnMarginNotes({
     );
   const count = notes.notes.length + firstQuestions.length;
 
-  if (rail !== null) {
+  const cardList = (
+    <>
+      {firstQuestions.map((question) => (
+        <LearnQuestionCard key={question.id} question={question} notes={notes} />
+      ))}
+      {inPlace.map((note) => (
+        <LearnNoteCard
+          key={note.id}
+          ref={note.id === activeId ? scrollCardIntoView : undefined}
+          note={note}
+          notes={notes}
+          cwd={cwd}
+          environmentId={environmentId}
+          onShowPassage={canShow(note) ? () => showPassage(note) : undefined}
+        />
+      ))}
+      {orphanGroup}
+    </>
+  );
+  if (notes.cardsOpen && notes.cardsHost)
     return createPortal(
-      <>
-        {orphanGroup === null ? null : <div ref={orphansRef}>{orphanGroup}</div>}
-        {inPlace.map((note) => (
-          <div key={note.id} ref={keepCard(note.id)} className="absolute inset-x-0">
-            <LearnNoteCard note={note} notes={notes} cwd={cwd} environmentId={environmentId} />
-          </div>
-        ))}
-        {firstQuestions.map((question) => (
-          <div key={question.id} ref={keepCard(question.id)} className="absolute inset-x-0">
-            <LearnQuestionCard question={question} notes={notes} />
-          </div>
-        ))}
-      </>,
-      rail,
+      notes.loadError ? <LearnNotesLoadError notes={notes} /> : cardList,
+      notes.cardsHost,
     );
-  }
-
   return (
     <>
-      {notes.loadError !== null ? (
-        <LearnNotesLoadError notes={notes} />
-      ) : count > 0 ? (
-        <div className="mx-auto mt-6 w-full max-w-(--learn-measure)">
-          <Button type="button" size="sm" variant="outline" onClick={() => setSheetOpen(true)}>
-            <MessageSquareTextIcon aria-hidden="true" />
-            {gt`${plural({ count }, { one: part`${{ count }} card in this lesson`, other: part`${{ count }} cards in this lesson` })}`}
-          </Button>
-        </div>
-      ) : null}
-      <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-        <SheetPopup side="bottom">
-          <SheetHeader>
-            <SheetTitle>
-              <T>Your cards</T>
-            </SheetTitle>
-          </SheetHeader>
-          <div className="mx-auto flex max-h-[70dvh] min-h-0 w-full max-w-2xl flex-col gap-2.5 overflow-y-auto px-4 pb-6">
-            {firstQuestions.map((question) => (
-              <LearnQuestionCard key={question.id} question={question} notes={notes} />
-            ))}
+      {notes.cardsOpen ? null : rail !== null ? (
+        createPortal(
+          <>
+            {orphanGroup === null ? null : <div ref={orphansRef}>{orphanGroup}</div>}
             {inPlace.map((note) => (
-              <LearnNoteCard
-                key={note.id}
-                ref={note.id === activeId ? scrollCardIntoView : undefined}
-                note={note}
-                notes={notes}
-                cwd={cwd}
-                environmentId={environmentId}
-                onShowPassage={canShow(note) ? () => showPassage(note) : undefined}
-              />
+              <div key={note.id} ref={keepCard(note.id)} className="absolute inset-x-0">
+                <LearnNoteCard note={note} notes={notes} cwd={cwd} environmentId={environmentId} />
+              </div>
             ))}
-            {orphanGroup}
-          </div>
-        </SheetPopup>
-      </Sheet>
+            {firstQuestions.map((question) => (
+              <div key={question.id} ref={keepCard(question.id)} className="absolute inset-x-0">
+                <LearnQuestionCard question={question} notes={notes} />
+              </div>
+            ))}
+          </>,
+          rail,
+        )
+      ) : (
+        <>
+          {notes.loadError !== null ? (
+            <LearnNotesLoadError notes={notes} />
+          ) : count > 0 ? (
+            <div className="mx-auto mt-6 w-full max-w-(--learn-measure)">
+              <Button type="button" size="sm" variant="outline" onClick={() => setSheetOpen(true)}>
+                <MessageSquareTextIcon aria-hidden="true" />
+                {gt`${plural({ count }, { one: part`${{ count }} card in this lesson`, other: part`${{ count }} cards in this lesson` })}`}
+              </Button>
+            </div>
+          ) : null}
+          {notes.cardsHost === undefined && (
+            <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
+              <SheetPopup side="bottom">
+                <SheetHeader>
+                  <SheetTitle>
+                    <T>Your cards</T>
+                  </SheetTitle>
+                </SheetHeader>
+                <div className="mx-auto flex max-h-[70dvh] min-h-0 w-full max-w-2xl flex-col gap-2.5 overflow-y-auto px-4 pb-6">
+                  {cardList}
+                </div>
+              </SheetPopup>
+            </Sheet>
+          )}
+        </>
+      )}{" "}
     </>
   );
 }

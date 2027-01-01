@@ -1,12 +1,45 @@
 import { filePreviewKind } from "@heurel/shared/filePreview";
 import { T, useGT } from "gt-react";
-import { use, useRef, useState } from "react";
+import { lazy, Suspense, use, useRef, useState } from "react";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { InlineButton } from "../ui/button";
+import { useProjectFileQuery } from "../files/projectFilesQueryState";
 import { AttachmentFilePreview } from "../files/AttachmentFilePreview";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import type { LearnOpenFile } from "./learnPane.logic";
 import { LearnSources } from "./LearnSourceLink";
+
+const SourcePreview = lazy(() => import("../files/ReadOnlySourcePreview"));
+
+function WorkspaceSource({
+  file,
+  source,
+}: {
+  file: LearnOpenFile;
+  source: Extract<LearnOpenFile["source"], { kind: "workspace" }>;
+}) {
+  const { data, error, refresh } = useProjectFileQuery(file.environmentId, source.cwd, source.path);
+  if (error)
+    return (
+      <div role="alert" className="p-4 text-sm">
+        {error}{" "}
+        <InlineButton onClick={refresh}>
+          <T>Try again</T>
+        </InlineButton>
+      </div>
+    );
+  if (!data) return null;
+  return (
+    <Suspense>
+      {data.truncated && (
+        <p className="p-2 text-xs text-muted-foreground">
+          <T>Showing the start of this file.</T>
+        </p>
+      )}
+      <SourcePreview name={file.name} text={data.contents} />
+    </Suspense>
+  );
+}
 
 /** A course's own file or one sent in the tutor chat. A web page shows as source and never runs. */
 export function LearnFileView({ file, onClose }: { file: LearnOpenFile; onClose?: () => void }) {
@@ -15,6 +48,11 @@ export function LearnFileView({ file, onClose }: { file: LearnOpenFile; onClose?
   const { environmentId, source, page } = file;
   const locale = useFormattingLocale();
   const [actions, setActions] = useState<HTMLDivElement | null>(null);
+  if (
+    source.kind === "workspace" &&
+    ["text", "markdown", "html", "mermaid"].includes(filePreviewKind(file))
+  )
+    return <WorkspaceSource file={file} source={source} />;
   return (
     <>
       {page && (
@@ -71,7 +109,12 @@ export function LearnFileView({ file, onClose }: { file: LearnOpenFile; onClose?
                         sourceId: source.sourceId,
                       },
               }
-            : { environmentId, attachmentId: source.attachmentId }
+            : source.kind === "workspace"
+              ? {
+                  environmentId,
+                  resource: { _tag: "draft-workspace-file", cwd: source.cwd, path: source.path },
+                }
+              : { environmentId, attachmentId: source.attachmentId }
         }
         {...(source.kind === "material"
           ? {

@@ -1,56 +1,10 @@
-import * as Schema from "effect/Schema";
-
-import { LearnCitationOpenContext, type OpenLearnCitation } from "./LearnCitationLink";
-import {
-  findLearnCitedNote,
-  isLearnNoteInLesson,
-  openLearnSourceCitation,
-} from "./learnCitation.logic";
-import { useIsLearnPlaceLeft } from "./useIsLearnPlaceLeft";
-import { LearnSources } from "./LearnSourceLink";
-import {
-  type CourseMaterials,
-  type CourseSourceReviewBridge,
-  useLearnCourseMaterials,
-} from "./useLearnCourseMaterials";
-import { LearnMaterialDialogs } from "./LearnCourseMaterials";
-import { LearnFreshnessBanner, LearnFreshnessDialog } from "./LearnFreshness";
-import { useLearnFreshness } from "./useLearnFreshness";
-import { LearnSourceConflictsDialog } from "./LearnSourceConflictsDialog";
-import { buildConflictTutorPrompt, isConflictInLesson } from "./learnSourceConflict.logic";
-import { useLearnSourceConflicts } from "./useLearnSourceConflicts";
-import {
-  LearnConnectCourseButton,
-  LearnConnectedCoursesControl,
-} from "./LearnConnectedCoursesControl";
-import { type LearnLessonRef, learnLessonRef } from "@heurel/client-runtime/state/learn";
-import {
-  activeLearnSavedRoute,
-  learnFollowedRouteSlugs,
-  learnRouteGoalOf,
-} from "./LearnSavedRoutes";
-import { LearnPreflightBanner, LearnReflection, learnEvidenceActions } from "./LearnReflection";
-import { LearnPretestDialog, LearnUnlockCheck } from "./LearnPretestDialog";
-import type { LearnActivityTarget } from "./LearnCourseGeneration";
-import { useLearnCourseWriting } from "./LearnStagedBuildBar";
-
-import {
-  AlertDialog,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-} from "~/components/ui/alert-dialog";
-import { Dialog, DialogPopup, DialogTitle } from "~/components/ui/dialog";
-import type { LearnView } from "./learnRouteSearch";
-import { refreshLearnLibrary } from "./useLearnLibrary";
-import { useLearnUnsavedAnswers } from "./useLearnUnsavedAnswers";
-import { LearnResultsNotices } from "./LearnResultsNotices";
-import { useLearnResultsReload } from "./useLearnResultsReload";
-import { useLearnLibraryPermissions, useLearnLibraryRpcClient } from "~/rpc/learn";
 import { useAtomValue } from "@effect/atom-react";
-import { scopedThreadKey, scopeThreadRef } from "@heurel/client-runtime/environment";
+import {
+  scopeProjectRef,
+  scopedThreadKey,
+  scopeThreadRef,
+} from "@heurel/client-runtime/environment";
+import { type LearnLessonRef, learnLessonRef } from "@heurel/client-runtime/state/learn";
 import { AuthPreviewOperateScope } from "@heurel/contracts/auth";
 import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
 import type {
@@ -68,6 +22,7 @@ import type {
   LearnRouteChange,
   LearnTreeSnapshot,
 } from "@heurel/contracts/learn";
+import { buildLearnContextRecord } from "@heurel/shared/learnContext";
 import {
   buildLearnRouteSlugs,
   isLearnNodeDone,
@@ -78,11 +33,11 @@ import {
   unmetLearnPrerequisites,
   skippedLearnSlugs,
 } from "@heurel/shared/learnTree";
-import { buildLearnContextRecord } from "@heurel/shared/learnContext";
 import { useNavigate } from "@tanstack/react-router";
+import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import {
-  ArrowLeftIcon,
+  ChevronLeftIcon,
   GraduationCapIcon,
   LibraryIcon,
   LightbulbIcon,
@@ -93,27 +48,35 @@ import {
   PlusIcon,
   RefreshCwIcon,
   RouteIcon,
-  SquareMenuIcon,
 } from "lucide-react";
 import {
-  type CSSProperties,
   lazy,
   type ReactNode,
   Suspense,
+  use,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useReducer,
   useRef,
   useState,
 } from "react";
 
+import { MenuItem } from "../ui/menu";
 import { ChatTerminalDrawers } from "~/components/chat/ChatTerminalDrawers";
-import { WorkspaceTitlebarControls } from "~/components/chat/PanelLayoutControls";
+import { RightPanelMaximizeControl } from "~/components/chat/PanelLayoutControls";
 import { PreviewPanelShell } from "~/components/preview/PreviewPanelShell";
-import { RightPanelSheet } from "~/components/RightPanelSheet";
-import { WorkspaceBreadcrumbItem, WorkspaceBreadcrumbText } from "~/components/WorkspaceBreadcrumb";
-import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
+import { lazyPanel } from "~/lib/lazyPanel";
+import {
+  AlertDialog,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
+import { Dialog, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import {
   Empty,
   EmptyContent,
@@ -125,19 +88,23 @@ import {
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
 import { Toggle } from "~/components/ui/toggle";
-import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
-import { isElectron } from "~/env";
-import { useLocalStorage } from "~/hooks/useLocalStorage";
-import { useMediaQuery } from "~/hooks/useMediaQuery";
-
-import { usePreviewPanelInlineSize } from "~/hooks/usePreviewPanelInlineSize";
-import { useStableCallback } from "~/hooks/useStableCallback";
 import {
   composerDraftHasUserContent,
   type DraftId,
   useComposerDraftStore,
 } from "~/composerDraftStore";
-import { isTerminalToggleShortcut, shortcutLabelForCommand } from "~/keybindings";
+import { isElectron } from "~/env";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
+import { usePreviewPanelInlineSize } from "~/hooks/usePreviewPanelInlineSize";
+import { createPortal } from "react-dom";
+import { useStableCallback } from "~/hooks/useStableCallback";
+import {
+  isTerminalToggleShortcut,
+  resolveShortcutCommand,
+  shortcutLabelForCommand,
+} from "~/keybindings";
 import { useLearnStudioStore } from "~/learnStudioStore";
 import { canSnapWindow } from "~/lib/browserCapabilities";
 import {
@@ -146,11 +113,16 @@ import {
   useDesktopLearnOverlayState,
 } from "~/lib/desktopLearnOverlay";
 import { isEditableFocused } from "~/lib/editableFocus";
-import { observeResize } from "~/lib/observeResize";
 import { getTerminalFocusOwner } from "~/lib/terminalFocus";
 import { cn } from "~/lib/utils";
-import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
-import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "~/rightPanelLayout";
+
+import {
+  useLearnLibraryPermissions,
+  useLearnLibraryRpcClient,
+  type LearnCallResult,
+  useLearnPermissions,
+  useLearnRpcClient,
+} from "~/rpc/learn";
 import { useQuietThreadShell, useServerConfigs } from "~/state/entities";
 import {
   useEnvironmentProvidersIgnoringCheckedAt,
@@ -158,9 +130,13 @@ import {
 } from "~/state/environments";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
-import { type LearnCallResult, useLearnPermissions, useLearnRpcClient } from "~/rpc/learn";
 
-import { CourseDetailsCard, type SelectedConnectedLessonDetails } from "./CourseDetailsCard";
+import {
+  findLearnCitedNote,
+  isLearnNoteInLesson,
+  openLearnSourceCitation,
+} from "./learnCitation.logic";
+import { LearnCitationOpenContext, type OpenLearnCitation } from "./LearnCitationLink";
 import {
   clearLearnConnectedRestore,
   peekLearnConnectedRestore,
@@ -171,9 +147,25 @@ import {
   triggerLearnConnectedReturn,
   type LearnConnectedBuildsOnLink,
 } from "./learnConnectedCourses.logic";
-import { useLearnConnectedCourses } from "./useLearnConnectedCourses";
+import {
+  LearnConnectCourseButton,
+  LearnConnectedCoursesControl,
+} from "./LearnConnectedCoursesControl";
+import { LearnCorner } from "./LearnCorner";
+import type { LearnActivityTarget } from "./LearnCourseGeneration";
+import { LearnCourseMaterials, LearnMaterialDialogs } from "./LearnCourseMaterials";
+import { LearnCourseMessages } from "./LearnCourseMessages";
+import {
+  LearnCoursePanel,
+  LessonActions,
+  type LearnCoursePanelProps,
+  type SelectedConnectedLessonDetails,
+} from "./LearnCoursePanel";
 import { resolveLearnDepthPresentation } from "./learnDepth.logic";
-import { useSyncHandsOnTutorThread } from "./useSyncHandsOnTutorThread";
+import { LearnEnrichCourse, useLearnEnrichRun } from "./LearnEnrichCourse";
+import { LearnFailureHelp, learnFailureOffer } from "./LearnFailureHelp";
+import { LearnFinalProjectBanner } from "./LearnFinalProjectBanner";
+import { LearnFreshnessBanner, LearnFreshnessDialog } from "./LearnFreshness";
 import {
   canCheckLearnNode,
   hasLearnServerCheck,
@@ -185,34 +177,13 @@ import {
   isLearnTwinRepReady,
   resolveHandsOnTargetLockInput,
 } from "./learnHandsOn.logic";
-import { findLearnCluster, findLearnPracticeNode } from "./learnNodeMeta";
-import { tryLearnObservationVerify } from "./learnObservationCheck";
-import { LearnLessonTools } from "./LearnLessonTools";
+import { keepLearnTree, readKeptLearnTree } from "./learnKeptTrees";
+import { LessonStepNav } from "./LearnLessonActions";
 import { LearnLessonReader } from "./LearnLessonReader";
-import { celebrateLearnCheck } from "./learnRewards";
-import { LearnLibraryCrumb } from "./LearnLibraryCrumb";
-import { LearnBreadcrumbButton, LearnBreadcrumbSeparator, LearnHeading } from "./LearnPageHeader";
-import type { LearnQuizResult } from "./LearnQuizCanvas";
-import {
-  clearLearnQuickHelp,
-  clearQuickHelpOnNodeChange,
-  LearnQuickHelpContext,
-  useLearnQuickHelp,
-} from "./learnQuickHelpStore";
-import { matchLearnShortcut, useLearnShortcutOverrides } from "./learnShortcuts";
-import { LearnEnrichCourse, useLearnEnrichRun } from "./LearnEnrichCourse";
-import { LearnFailureHelp, learnFailureOffer } from "./LearnFailureHelp";
-import { LearnFinalProjectBanner } from "./LearnFinalProjectBanner";
-import { LearnSuggestionsBanner } from "./LearnSuggestionsBanner";
-import { LearnSkillTreeCanvas } from "./LearnSkillTreeCanvas";
-import {
-  diffLearnUnlocks,
-  isLearnStepUnavailable,
-  learnCourseLocationKey,
-  learnMapNodeKey,
-  learnStepNeedsRepair,
-  type LearnConnectedLessonSelection,
-} from "./learnSkillTree.logic";
+import { LearnLessonTools } from "./LearnLessonTools";
+import { findLearnCluster, findLearnPracticeNode } from "./learnNodeMeta";
+import { LEARN_NOTEBOOK_START, LearnNotebookView } from "./LearnNotebookView";
+import { tryLearnObservationVerify } from "./learnObservationCheck";
 import {
   buildLearnTreeDisplayRows,
   isLiveLearnDraftTab,
@@ -222,6 +193,44 @@ import {
   pickInitialLearnNodeSlug,
   resolveLearnThreadTabs,
 } from "./learnPane.logic";
+import { LearnPretestDialog, LearnUnlockCheck } from "./LearnPretestDialog";
+import {
+  clearLearnQuickHelp,
+  clearQuickHelpOnNodeChange,
+  LearnQuickHelpContext,
+  useLearnQuickHelp,
+} from "./learnQuickHelpStore";
+import type { LearnQuizResult } from "./LearnQuizCanvas";
+import { LearnPreflightBanner, LearnReflection, learnEvidenceActions } from "./LearnReflection";
+import { LearnResultsNotices } from "./LearnResultsNotices";
+import { celebrateLearnCheck } from "./learnRewards";
+import type { LearnView } from "./learnRouteSearch";
+import {
+  activeLearnSavedRoute,
+  learnFollowedRouteSlugs,
+  learnRouteGoalOf,
+} from "./LearnSavedRoutes";
+import { matchLearnShortcut, useLearnShortcutOverrides } from "./learnShortcuts";
+import {
+  diffLearnUnlocks,
+  isLearnStepUnavailable,
+  learnCourseLocationKey,
+  learnMapNodeKey,
+  learnStepNeedsRepair,
+  type LearnConnectedLessonSelection,
+} from "./learnSkillTree.logic";
+import { LearnSkillTreeCanvas } from "./LearnSkillTreeCanvas";
+import { buildConflictTutorPrompt, isConflictInLesson } from "./learnSourceConflict.logic";
+import { LearnSourceConflictsDialog } from "./LearnSourceConflictsDialog";
+import { LearnSources } from "./LearnSourceLink";
+import { useLearnCourseWriting } from "./LearnStagedBuildBar";
+import {
+  LearnShellSpot,
+  CoursePanelContext,
+  CourseColorsContext,
+  CourseActivityContext,
+} from "./LearnStudioFrame";
+import { LearnSuggestionsBanner } from "./LearnSuggestionsBanner";
 import {
   buildAskTutorQuizMissPrompt,
   buildAskTutorSelectionPrompt,
@@ -232,35 +241,42 @@ import {
   buildExplainNodePrompt,
   LEARN_SNAP_PROMPTS,
 } from "./learnTutor.logic";
-import { LearnHandsOnPreview } from "./notch/LearnHandsOnPreview";
 import { captureLearnWindowSnapForCheck } from "./learnWindowSnap";
-import { useLearnTerminal } from "./useLearnTerminal";
-import { useLearnProfilePrompt } from "./useLearnProfilePrompt";
-import { LEARN_NOTEBOOK_START, LearnNotebookView } from "./LearnNotebookView";
+import { LearnHandsOnPreview } from "./notch/LearnHandsOnPreview";
+import { useIsLearnPlaceLeft } from "./useIsLearnPlaceLeft";
+import { useLearnConnectedCourses } from "./useLearnConnectedCourses";
+import {
+  type CourseMaterials,
+  type CourseSourceReviewBridge,
+  useLearnCourseMaterials,
+} from "./useLearnCourseMaterials";
+import { useLearnFreshness } from "./useLearnFreshness";
+import { refreshLearnLibrary, LearnLibraryContext } from "./useLearnLibrary";
 import { useLearnNotebook } from "./useLearnNotebook";
 import { type LearnNoteTarget, useLearnNotes } from "./useLearnNotes";
+import { useLearnProfilePrompt } from "./useLearnProfilePrompt";
+import { useLearnResultsReload } from "./useLearnResultsReload";
 import { useLearnSimplifications } from "./useLearnSimplifications";
+import { useLearnSourceConflicts } from "./useLearnSourceConflicts";
+import { useLearnTerminal } from "./useLearnTerminal";
 import { readTutorExplicitModelSelection, useLearnTutor } from "./useLearnTutor";
+import { useLearnUnsavedAnswers } from "./useLearnUnsavedAnswers";
 import { useLearnVersionDriftDeltaPack } from "./useLearnVersionDriftDeltaPack";
+import { useSyncHandsOnTutorThread } from "./useSyncHandsOnTutorThread";
 
-// The threads sidebar embeds the full chat, which loads only when the sidebar opens.
 const LearnCreationActivity = lazy(() =>
   import("./LearnCourseGeneration").then((module) => ({ default: module.LearnCreationActivity })),
 );
 
-const LearnThreadsSidebar = lazy(() =>
-  import("./LearnThreadsSidebar").then((module) => ({ default: module.LearnThreadsSidebar })),
-);
+const LearnThreadsSidebar = lazyPanel(async () => ({
+  default: (await import("./LearnThreadsSidebar")).LearnThreadsSidebar,
+}));
 
 const THREADS_PANEL_WIDTH_STORAGE_KEY = "heurel:learn-threads-panel-width";
 const THREADS_PANEL_DEFAULT_WIDTH = 480;
 const THREADS_PANEL_MAX_WIDTH = 600;
 const THREADS_PANEL_MAX_WIDTH_FRACTION = 0.5;
 const THREADS_PANEL_MIN_SIBLING_WIDTH = 560;
-const DETAILS_WIDTH = 288;
-const DETAILS_GAP = 12;
-const DETAILS_INSET = DETAILS_WIDTH + DETAILS_GAP * 2;
-
 function nodeDocumentKey(courseId: string, slug: string) {
   return `${courseId}\u0000${slug}`;
 }
@@ -344,9 +360,7 @@ export function LearnWorkspaceView({
       clearLearnConnectedRestore(environmentId, workspaceRoot, initialRestore);
     }
   }, [environmentId, workspaceRoot, initialRestore]);
-  const [mapFooter, setMapFooter] = useState<HTMLDivElement | null>(null);
-  const [mapControls, setMapControls] = useState<HTMLDivElement | null>(null);
-  const [graphControls, setGraphControls] = useState<HTMLDivElement | null>(null);
+
   const [mapMode, setMapMode] = useState<"path" | "graph">(initialRestore?.mapMode ?? "path");
   const [graphSelected, setGraphSelected] = useState(Boolean(initialRestore?.selectedSlug));
   const [connectedStatusNotice, setConnectedStatusNotice] = useState<{
@@ -367,25 +381,17 @@ export function LearnWorkspaceView({
     readonly seq: number;
     readonly sourceId: string;
   } | null>(null);
-  const detailsOpen = useLearnStudioStore((state) => state.detailsOpen);
+  const panel = use(CoursePanelContext);
+  const homeColors = use(CourseColorsContext);
+  const studio = use(LearnLibraryContext);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [fromNotebook, setFromNotebook] = useState(false);
+  const closePanel = () => {
+    if (panel?.open) panel.toggle();
+  };
   const openFiles = useLearnStudioStore((state) => state.files);
   const openFile = useLearnStudioStore((state) => state.openFile);
   const shownFile = useLearnStudioStore((state) => state.shownFile);
-  const [crowded, setCrowded] = useState(false);
-  // The floating card changes the reader's inset but never the stage width.
-  const observeStage = (stage: HTMLDivElement | null) => {
-    if (!stage) return;
-    let previous: boolean | undefined;
-    return observeResize(stage, ([entry]) => {
-      if (!entry) return;
-      const next = entry.contentRect.width < THREADS_PANEL_MIN_SIBLING_WIDTH + DETAILS_INSET;
-      if (next === previous) return;
-      previous = next;
-      setCrowded(next);
-    });
-  };
-  const [detailsPopupOpen, setDetailsPopupOpen] = useState(false);
-  const detailsToggleRef = useRef<HTMLButtonElement>(null);
   const storedLessonOpen = useLearnStudioStore((state) => state.lessonOpen);
   const lessonOpen = view === undefined ? storedLessonOpen : view === "lesson";
   const [notebookPlace, setNotebookPlace] = useState(LEARN_NOTEBOOK_START);
@@ -477,9 +483,9 @@ export function LearnWorkspaceView({
         ) !== null;
       if ((hadSelectedCourse || focusInRemovedCourse) && !isEditableFocused(active)) {
         (
-          workspaceLayoutElement.querySelector<HTMLElement>(
-            '[data-testid="learn-connected-courses-trigger"]',
-          ) ??
+          workspaceLayoutElement
+            .closest('[data-slot="learn-home"]')
+            ?.querySelector<HTMLElement>('[data-testid="learn-connected-courses-trigger"]') ??
           workspaceLayoutElement.querySelector<HTMLElement>(
             '[data-testid="learn-skill-tree-viewport"]',
           )
@@ -500,20 +506,79 @@ export function LearnWorkspaceView({
       setConnectedSelection(null);
     }
   }
-  const shouldUseRightPanelSheet = useMediaQuery(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
-  const isNarrowViewport = shouldUseRightPanelSheet;
-  const narrowDetailsOpen = useLearnStudioStore((state) => state.sheet === "details");
-  const setNarrowDetailsOpen = (open: boolean) =>
-    useLearnStudioStore.getState().setSheet(open ? "details" : null);
-  const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
-    usePanelAnimationSettings();
+  const shouldUseRightPanelSheet = useMediaQuery(
+    lessonOpen || view === "notebook" ? "(max-width: 1219px)" : "(max-width: 980px)",
+  );
+  const [cardsHost, setCardsHost] = useState<HTMLDivElement | null>(null);
+  const browserOpen = useLearnStudioStore((state) => state.surfaces.includes("browser"));
+  // A stable portal keeps the page and its session when the panel closes or changes layout.
+  const [browserHost] = useState(() => document.createElement("div"));
+  const mountBrowser = (host: HTMLDivElement | null) => {
+    if (!host) return;
+    host.append(browserHost);
+    return () => browserHost.remove();
+  };
+  const cardsOpen = tutorOpen && threadsView === "cards" && !shownFile;
+
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- warm the embedded chat once the course is idle
+  useEffect(() => {
+    if (background) return;
+    if (typeof requestIdleCallback === "function") {
+      const id = requestIdleCallback(LearnThreadsSidebar.preload, { timeout: 1500 });
+      return () => cancelIdleCallback(id);
+    }
+    const id = setTimeout(LearnThreadsSidebar.preload, 500);
+    return () => clearTimeout(id);
+  }, [background]);
   const [workspaceLayoutElement, setWorkspaceLayoutElement] = useState<HTMLDivElement | null>(null);
   const [maximizeRequested, setMaximizeRequested] = useState(false);
+  const initialActivity = useRef(use(CourseActivityContext));
   const [activityTarget, setActivityTarget] = useState<LearnActivityTarget | null>(null);
   const activityOpenerRef = useRef<HTMLElement | null>(null);
   const activityOpenedFromWritingRef = useRef(false);
   const wasActivityOpenRef = useRef(false);
 
+  const threadsAvailable = environmentId !== null && workspaceRoot !== null;
+  const keepCurrentChat = () => {
+    const studio = useLearnStudioStore.getState();
+    if (studio.threadsView !== "chat") return;
+    const drafts = useComposerDraftStore.getState();
+    const isLiveDraft = (draftId: DraftId) =>
+      isLiveLearnDraftTab({
+        session: drafts.getDraftSession(draftId),
+        hasUserContent: composerDraftHasUserContent(drafts.getComposerDraft(draftId)),
+        hasTerminal: false,
+        active: false,
+      });
+    // A new tutor thread may replace the chat on screen, which is a tab only by implication.
+    const shown: LearnThreadTab | null =
+      studio.activeDraftId !== null
+        ? isLiveDraft(studio.activeDraftId)
+          ? { kind: "draft", draftId: studio.activeDraftId }
+          : null
+        : tutor.activeTutorThreadId !== null
+          ? { kind: "thread", threadId: tutor.activeTutorThreadId }
+          : null;
+    studio.setThreadTabs(
+      resolveLearnThreadTabs(studio.threadTabs, shown, (tab) =>
+        tab.kind === "thread" ? tutor.isLiveThread(tab.threadId) : isLiveDraft(tab.draftId),
+      ),
+    );
+  };
+  const openWritingActivity = (target: LearnActivityTarget) => {
+    setMenuOpen(false);
+    const active = workspaceLayoutElement?.ownerDocument.activeElement;
+    activityOpenerRef.current = active instanceof HTMLElement ? active : null;
+    activityOpenedFromWritingRef.current = true;
+    setActivityTarget(target);
+    if (threadsAvailable) {
+      const studio = useLearnStudioStore.getState();
+      studio.showFile(null);
+      keepCurrentChat();
+      studio.setThreadsView("activity");
+      studio.setTutorOpen(true);
+    }
+  };
   const folderLocationKey = learnCourseLocationKey(
     environmentId,
     workspaceRoot ?? tree?.workspaceRoot,
@@ -593,7 +658,12 @@ export function LearnWorkspaceView({
       routeGoalSlug !== resolveLearnRecommendedGoal(tree.nodes, tree.recommendedGoal));
   const [loadingTree, setLoadingTree] = useState(false);
   const [nodeDocs, setNodeDocs] = useState<Readonly<Record<string, LearnNodeDocument>>>({});
-  const [error, setError] = useState<string | null>(null);
+  // The same problem again is a new message, which shows even after the learner hid the first.
+  const [{ text: error, id: errorId }, setError] = useReducer(
+    (last: { readonly text: string | null; readonly id: number }, text: string | null) =>
+      text === null && last.text === null ? last : { text, id: last.id + 1 },
+    { text: null, id: 0 },
+  );
   const unsaved = useLearnUnsavedAnswers(environmentId, workspaceRoot, setError);
   const [busyId, setBusyId] = useState<string | null>(null);
   const whileBusy =
@@ -618,6 +688,7 @@ export function LearnWorkspaceView({
   const [mapArrival, setMapArrival] = useState<{
     readonly slug: string;
     readonly unlocked: ReadonlyArray<string>;
+    readonly passed?: boolean;
     readonly forceFocus?: boolean | undefined;
   } | null>(null);
   const treeSeq = useRef(0);
@@ -671,16 +742,7 @@ export function LearnWorkspaceView({
   }, [requestedPlanned, lessonOpen, onViewChange]);
 
   const initialSlug = tree ? pickInitialLearnNodeSlug(tree, preferredSlug) : preferredSlug;
-  const activeSlug =
-    !lessonOpen && mapMode === "graph" && !graphSelected
-      ? null
-      : !lessonOpen &&
-          mapMode === "path" &&
-          tree &&
-          mapSteps.length &&
-          (!initialSlug || !mapSteps.includes(initialSlug))
-        ? (learnContinueSlug({ nodes: tree.nodes }, { routeSlugs: mapSteps }) ?? mapSteps[0]!)
-        : initialSlug;
+  const activeSlug = !lessonOpen && mapMode === "graph" && !graphSelected ? null : initialSlug;
   const selected = tree?.nodes.find((node) => node.slug === activeSlug) ?? null;
   const selectedSlug = selected?.slug ?? null;
   // Leaving the requested node any way (map, pager, URL) drops the request, so returning later
@@ -800,7 +862,10 @@ export function LearnWorkspaceView({
     if (unlockFrom !== undefined && tree !== null && tree.courseId === next.courseId) {
       const skipped = skippedLearnSlugs(next);
       const slugs = diffLearnUnlocks(tree.nodes, next.nodes).filter((slug) => !skipped.has(slug));
-      if (slugs.length > 0) {
+      const passed =
+        next.nodes.some((node) => node.slug === unlockFrom && isLearnNodeDone(node)) &&
+        !tree.nodes.some((node) => node.slug === unlockFrom && isLearnNodeDone(node));
+      if (passed || slugs.length > 0) {
         setLastUnlock({ courseId: next.courseId, fromSlug: unlockFrom, slugs, shownOnMap: false });
       }
     }
@@ -813,6 +878,7 @@ export function LearnWorkspaceView({
       setNodeDocs((prev) => (key && prev[key] ? { [key]: prev[key] } : {}));
     }
     setTree(next);
+    if (workspaceRoot) keepLearnTree(environmentId, workspaceRoot, next);
     setCourseMissing(false);
     const requested = requestedRef.current;
     const resolvedSlug = pickInitialLearnNodeSlug(
@@ -820,6 +886,10 @@ export function LearnWorkspaceView({
       requested.preferredSlug ?? next.activeNodeSlug,
     );
     publish({ tree: next, loadingTree: false, courseMissing: false, activeSlug: resolvedSlug });
+    if (initialActivity.current) {
+      openWritingActivity(initialActivity.current);
+      initialActivity.current = null;
+    }
     // A `node` param from another course or a deleted node would otherwise stick in the URL.
     if (
       requested.nodeSlug !== undefined &&
@@ -838,7 +908,9 @@ export function LearnWorkspaceView({
   ) => {
     if (!root) return;
     setLoadingTree(true);
-    publish({ tree, loadingTree: true, courseMissing });
+    const kept = tree === null ? readKeptLearnTree(environmentId, root) : undefined;
+    if (kept && (course === undefined || course === kept.courseId)) applyTree(kept);
+    else publish({ tree, loadingTree: true, courseMissing });
     const result = await client.getTree({
       workspaceRoot: root,
       ...(course ? { courseId: course } : {}),
@@ -848,13 +920,14 @@ export function LearnWorkspaceView({
     if (!result.ok) {
       if (result.code === "not_found") {
         setTree(null);
+        keepLearnTree(environmentId, root, null);
         setNodeDocs({});
         setCourseMissing(true);
         publish({ tree: null, loadingTree: false, courseMissing: true });
         return;
       }
       setError(result.message);
-      publish({ tree, loadingTree: false, courseMissing });
+      publish({ tree: tree ?? kept ?? null, loadingTree: false, courseMissing });
       return;
     }
     setError(null);
@@ -925,6 +998,7 @@ export function LearnWorkspaceView({
   }, [selectedSlug, treeCourseId, selectedLocked]);
 
   const selectNode = (slug: string, nextView?: LearnView) => {
+    if (nextView === "lesson" && !lessonOpen) setFromNotebook(view === "notebook");
     setGraphSelected(true);
     setConnectedSelection(null);
     const plannedKey = `${courseLocationKey}\u0000${slug}`;
@@ -932,7 +1006,6 @@ export function LearnWorkspaceView({
     if (
       !lessonOpen &&
       nextView !== "lesson" &&
-      (mapMode === "graph" || mapSteps.includes(slug)) &&
       target !== undefined &&
       isLearnStepUnavailable(target) &&
       plannedRequestKey !== plannedKey
@@ -1428,32 +1501,26 @@ export function LearnWorkspaceView({
     }
   };
 
-  const openThreadChat = () => {
+  const newThread = useNewThreadHandler();
+  const askInChat = () => {
     const studio = useLearnStudioStore.getState();
-    const drafts = useComposerDraftStore.getState();
-    const isLiveDraft = (draftId: DraftId) =>
-      isLiveLearnDraftTab({
-        session: drafts.getDraftSession(draftId),
-        hasUserContent: composerDraftHasUserContent(drafts.getComposerDraft(draftId)),
-        hasTerminal: false,
-        active: false,
+    if (studio.activeDraftId && studio.threadsView === "chat") {
+      studio.showFile(null);
+      studio.setTutorOpen(true);
+    } else if (tutor.activeTutorThreadId || !environmentId || !projectId) openThreadChat();
+    else
+      void newThread(scopeProjectRef(environmentId, projectId), {
+        currentTarget: null,
+        onOpenDraft: ({ draftId }) => {
+          studio.setActiveDraftId(draftId);
+          studio.setThreadsView("chat");
+          studio.setTutorOpen(true);
+        },
       });
-    // A new tutor thread may replace the chat on screen, which is a tab only by implication.
-    const shownChat = studio.tutorOpen && studio.threadsView === "chat";
-    const shown: LearnThreadTab | null = !shownChat
-      ? null
-      : studio.activeDraftId !== null
-        ? isLiveDraft(studio.activeDraftId)
-          ? { kind: "draft", draftId: studio.activeDraftId }
-          : null
-        : tutor.activeTutorThreadId !== null
-          ? { kind: "thread", threadId: tutor.activeTutorThreadId }
-          : null;
-    studio.setThreadTabs(
-      resolveLearnThreadTabs(studio.threadTabs, shown, (tab) =>
-        tab.kind === "thread" ? tutor.isLiveThread(tab.threadId) : isLiveDraft(tab.draftId),
-      ),
-    );
+  };
+  const openThreadChat = () => {
+    keepCurrentChat();
+    const studio = useLearnStudioStore.getState();
     studio.setActiveDraftId(null);
     studio.showFile(null);
     studio.setThreadsView("chat");
@@ -1488,25 +1555,6 @@ export function LearnWorkspaceView({
     target: nodeDoc?.target ?? tree?.target,
     steps: nodeDoc?.steps,
   });
-  const threadsAvailable = tutorEnabled && environmentId !== null && projectId !== null;
-  // Without room beside the page, the card opens over it and leaves the learner's own choice alone.
-  const detailsAsPopup =
-    !isNarrowViewport &&
-    crowded &&
-    view !== "notebook" &&
-    (lessonOpen || (threadsAvailable && tutorOpen));
-  if (detailsPopupOpen && !detailsAsPopup) setDetailsPopupOpen(false);
-  const effectiveDetailsOpen = isNarrowViewport
-    ? narrowDetailsOpen
-    : detailsAsPopup
-      ? detailsPopupOpen
-      : detailsOpen;
-  const setEffectiveDetailsOpen = (open: boolean) => {
-    if (isNarrowViewport) setNarrowDetailsOpen(open);
-    else if (detailsAsPopup) setDetailsPopupOpen(open);
-    else useLearnStudioStore.getState().setDetailsOpen(open);
-  };
-  const openDetails = () => setEffectiveDetailsOpen(true);
   const sourceReview: CourseSourceReviewBridge | undefined =
     workspaceRoot !== null &&
     tree?.nodes.some((node) => node.readiness !== "planned") &&
@@ -1553,20 +1601,16 @@ export function LearnWorkspaceView({
         }
       : undefined;
   const materials = useLearnCourseMaterials(environmentId, tree, {
-    open: effectiveDetailsOpen,
+    open: tutorOpen && threadsView === "material",
     show: () => {
       if (handsOnPreviewOpen) useLearnStudioStore.getState().setHandsOnPreviewOpen(false);
-      setMaximizeRequested(false);
-      openDetails();
+      const studio = useLearnStudioStore.getState();
+      keepCurrentChat();
+      studio.setThreadsView("material");
+      studio.setTutorOpen(true);
     },
     onList: useLearnStudioStore((state) => state.keepListedFiles),
-    openFile:
-      threadsAvailable && !handsOnPreviewOpen
-        ? (file) => {
-            setDetailsPopupOpen(false);
-            openFile(file);
-          }
-        : undefined,
+    openFile: threadsAvailable && !handsOnPreviewOpen ? openFile : undefined,
     sourceReview,
   });
   const files = liveLearnFiles(openFiles, environmentId, materials.courseUid, materials.list);
@@ -1699,9 +1743,9 @@ export function LearnWorkspaceView({
     applyTree(result.data);
   };
 
-  const backToMap = () => {
+  const backToMap = (to: LearnView = fromNotebook ? "notebook" : "map") => {
     setNoteTarget(null);
-    setDetailsPopupOpen(false);
+    setMenuOpen(false);
     const fresh =
       lastUnlock !== null &&
       !lastUnlock.shownOnMap &&
@@ -1711,11 +1755,11 @@ export function LearnWorkspaceView({
     setMapArrival(
       selectedSlug === null
         ? null
-        : { slug: selectedSlug, unlocked: fresh ? lastUnlock.slugs : [] },
+        : { slug: selectedSlug, passed: fresh, unlocked: fresh ? lastUnlock.slugs : [] },
     );
     setQuizOpenRequest(null);
     useLearnStudioStore.getState().setLessonOpen(false);
-    onViewChange?.("map");
+    onViewChange?.(to);
   };
 
   const pendingPractice = useRef<string | null>(null);
@@ -1725,14 +1769,15 @@ export function LearnWorkspaceView({
     setMapArrival(null);
     setConnectedStatusNotice(null);
     const node = tree?.nodes.find((entry) => entry.slug === slug);
-    // A planned step has no lesson yet: it stays selected on the map instead.
+
     if (node !== undefined && isLearnStepUnavailable(node)) {
       selectNode(slug, "map");
+      setMenuOpen(true);
       return;
     }
     selectNode(slug, "lesson");
-    if (narrowDetailsOpen) setNarrowDetailsOpen(false);
-    setDetailsPopupOpen(false);
+    closePanel();
+    setMenuOpen(false);
     useLearnStudioStore.getState().setLessonOpen(true);
   };
 
@@ -1819,7 +1864,7 @@ export function LearnWorkspaceView({
     rememberRouteGoal(null);
   };
 
-  const saveReturnTarget = (targetWorkspaceRoot: string) => {
+  const saveReturnTarget = (targetWorkspaceRoot: string, selection = connectedSelection) => {
     if (!environmentId || !workspaceRoot || !tree) return;
     saveLearnConnectedReturn(environmentId, targetWorkspaceRoot, {
       fromEnvironmentId: environmentId,
@@ -1828,7 +1873,7 @@ export function LearnWorkspaceView({
       fromCourseTitle: tree.title,
       mapMode,
       selectedSlug: activeSlug,
-      selectedConnected: connectedSelection,
+      selectedConnected: selection,
       hiddenSourceIds: connected.courses.flatMap(({ sourceId }) =>
         connected.openSourceIds.has(sourceId) ? [] : [sourceId],
       ),
@@ -1852,12 +1897,23 @@ export function LearnWorkspaceView({
     if (!environmentId) return;
     const course = connected.courses.find((entry) => entry.sourceId === selection.sourceId);
     const lesson = course?.picture?.lessons.find((entry) => entry.slug === selection.slug);
-    if (!course || !lesson || !course.workspaceRoot) return;
-    if (course.source === "unchecked" || course.source === "missing") return;
+    if (!course || !lesson) return;
+    if (
+      !course.workspaceRoot ||
+      course.source === "unchecked" ||
+      course.source === "missing" ||
+      course.liveSlugs?.[lesson.slug] === null
+    ) {
+      setConnectedSelection(selection);
+      setMenuOpen(true);
+      return;
+    }
+    setMenuOpen(false);
+    setConnectedSelection(selection);
     const liveSlug = course.liveSlugs ? course.liveSlugs[lesson.slug] : lesson.slug;
     if (liveSlug === null) return;
     const targetSlug = liveSlug ?? lesson.slug;
-    saveReturnTarget(course.workspaceRoot);
+    saveReturnTarget(course.workspaceRoot, selection);
     void navigate({
       to: "/learn",
       search: {
@@ -2053,13 +2109,28 @@ export function LearnWorkspaceView({
   };
 
   const showConnectedCourseOnMap = (course: LearnConnectedCourse) => {
+    uncoverPage();
     setConnectedStatusNotice(null);
-    if (mapMode !== "graph") changeMapMode("graph");
+    useLearnStudioStore.getState().setLessonOpen(false);
+    onViewChange?.("map");
+    if (mapMode !== "graph") changeMapMode("graph", "map");
     setConnectedRevealRequest((current) => ({
       seq: (current?.seq ?? 0) + 1,
       sourceId: course.sourceId,
     }));
   };
+
+  const courseColors = new Map<string, number>();
+  const courseColor =
+    homeColors.get(tree?.courseUid ?? "") ?? homeColors.get(workspaceRoot ?? "") ?? 0;
+  for (const { sourceId, courseUid } of materials.list?.materials ?? []) {
+    const color = courseUid && homeColors.get(courseUid);
+    if (typeof color === "number") courseColors.set(sourceId, color);
+  }
+  for (const { sourceId, workspaceRoot: folder } of connected.courses) {
+    const color = folder && homeColors.get(folder);
+    if (typeof color === "number") courseColors.set(sourceId, color);
+  }
 
   const courseMaterials: CourseMaterials = { ...materials, sourceConflicts, freshness };
   const materialsWithConnected: CourseMaterials = connected.enabled
@@ -2119,15 +2190,15 @@ export function LearnWorkspaceView({
   const handleSelectConnected = (selection: LearnConnectedLessonSelection | null) => {
     setConnectedStatusNotice(null);
     setConnectedSelection(selection);
-    if (selection !== null && !isNarrowViewport && !effectiveDetailsOpen) {
-      openDetails();
-    }
   };
 
   const handleSelectBuildsOn = (link: LearnConnectedBuildsOnLink) => {
     if (mapMode !== "graph") changeMapMode("graph");
+    useLearnStudioStore.getState().setLessonOpen(false);
+    onViewChange?.("map");
     connected.setCourseOpen(link.sourceId, true);
     handleSelectConnected({ sourceId: link.sourceId, slug: link.slug });
+    setMenuOpen(true);
   };
 
   const tutorNodeContext =
@@ -2292,27 +2363,6 @@ export function LearnWorkspaceView({
   const stableStartQuickHelp = useStableCallback(() => void quickHelp.start());
   const stableStopQuickHelp = useStableCallback(() => quickHelp.stop());
   const canStartQuickHelp = nodeDoc !== null && quickHelp.blocked === null && !quickHelp.active;
-  const handleDetailsPopupKey = (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || !detailsPopupOpen) return;
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (
-      event.target instanceof Element &&
-      event.target.closest(
-        '[role="dialog"],[role="alertdialog"],[role="menu"],[data-testid="learn-threads-sidebar"]',
-      )
-    ) {
-      return;
-    }
-    event.preventDefault();
-    if (
-      workspaceLayoutElement
-        ?.querySelector('[data-testid="learn-course-details"]')
-        ?.contains(document.activeElement)
-    ) {
-      detailsToggleRef.current?.focus();
-    }
-    setDetailsPopupOpen(false);
-  };
   const handleReaderKey = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || !lessonOpen || !tree || workspaceRoot === null) return;
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -2321,7 +2371,7 @@ export function LearnWorkspaceView({
     const onPage =
       target === null ||
       target === document.body ||
-      target.closest('[data-testid="learn-lesson-reader"]') !== null;
+      target.closest('[data-testid="learn-lesson-reader"],.learn-shell') !== null;
     if (!onPage || target?.closest('[role="dialog"],[role="alertdialog"],[role="menu"]')) return;
     if (window.getSelection()?.isCollapsed === false) return;
     event.preventDefault();
@@ -2383,9 +2433,48 @@ export function LearnWorkspaceView({
       void terminal.toggle();
       return;
     }
+    if (
+      !event.defaultPrevented &&
+      threadsAvailable &&
+      !terminalFocus &&
+      !event.isComposing &&
+      !document.querySelector(
+        "[role=dialog]:not(#learn-panel-body),[role=alertdialog],[role=menu],[role=listbox]",
+      )
+    ) {
+      const command = resolveShortcutCommand(event, keybindings, {
+        context: { rightPanelOpen: tutorOpen, terminalFocus },
+      });
+      const studio = useLearnStudioStore.getState();
+      if (
+        command === "rightPanel.toggle" ||
+        (event.key === "Escape" && tutorOpen && !event.repeat)
+      ) {
+        event.preventDefault();
+        studio.setTutorOpen(!tutorOpen);
+        return;
+      }
+      if (command === "rightPanel.toggleMaximized") {
+        event.preventDefault();
+        studio.setTutorOpen(true);
+        setMaximizeRequested(!maximizeRequested);
+        return;
+      }
+      if (tutorOpen && (command === "rightPanel.close" || command === "rightPanel.new")) {
+        event.preventDefault();
+        if (!event.repeat)
+          workspaceLayoutElement
+            ?.querySelector<HTMLButtonElement>(
+              command === "rightPanel.close"
+                ? "[data-active-tab=true] button[aria-label]"
+                : "[data-learn-add-surface]",
+            )
+            ?.click();
+        return;
+      }
+    }
     if (event.defaultPrevented || isEditableFocused(event.target)) return;
-    handleDetailsPopupKey(event);
-    if (event.defaultPrevented) return;
+
     handleReaderKey(event);
     handleRouteKey(event);
     if (
@@ -2407,7 +2496,9 @@ export function LearnWorkspaceView({
       event.preventDefault();
       setConnectedSelection(null);
       workspaceLayoutElement
-        ?.querySelector<HTMLElement>(`button[data-node-key="${CSS.escape(targetKey)}"]`)
+        ?.querySelector<HTMLElement>(
+          `[data-graph] button[data-node-key="${CSS.escape(targetKey)}"]`,
+        )
         ?.focus({ preventScroll: true });
       return;
     }
@@ -2528,18 +2619,6 @@ export function LearnWorkspaceView({
   useEffect(() => {
     if (unseenRoot) void rememberSeen();
   }, [unseenRoot]);
-  const openWritingActivity = (target: LearnActivityTarget) => {
-    const active = workspaceLayoutElement?.ownerDocument.activeElement;
-    activityOpenerRef.current = active instanceof HTMLElement ? active : null;
-    activityOpenedFromWritingRef.current = true;
-    setActivityTarget(target);
-    if (threadsAvailable) {
-      const studio = useLearnStudioStore.getState();
-      studio.showFile(null);
-      studio.setThreadsView("list");
-      studio.setTutorOpen(true);
-    }
-  };
   const handleSidebarActivityTargetChange = (target: LearnActivityTarget | null) => {
     if (target !== null) {
       const active = workspaceLayoutElement?.ownerDocument.activeElement;
@@ -2580,18 +2659,14 @@ export function LearnWorkspaceView({
     }
     if (openedFromWriting) {
       workspaceLayoutElement
+        ?.closest('[data-slot="learn-home"]')
         ?.querySelector<HTMLElement>('[data-testid="learn-course-writing-action"]:not([disabled])')
         ?.focus();
     }
-  }, [activityOpen, workspaceLayoutElement]);
+  }, [activityOpen, workspaceLayoutElement, activityOpenerRef]);
   if (threadsAvailable && !tutorOpen && activityTarget !== null) {
     setActivityTarget(null);
   }
-  const detailsShown =
-    effectiveDetailsOpen && tree !== null && workspaceRoot !== null && !notebookShown;
-  // The map always knows what the card covers, so that it can show a node beside it.
-  const mapInset = detailsShown && !isNarrowViewport ? DETAILS_INSET : 0;
-  const detailsInset = detailsAsPopup ? 0 : mapInset;
   const blockedNode =
     nodeDoc && ungradedCheck(nodeDoc) === "environment_blocked" ? nodeDoc.slug : undefined;
   const editablePath =
@@ -2610,10 +2685,6 @@ export function LearnWorkspaceView({
         <T>Open exercise</T>
       </Button>
     ) : null;
-  const hintBarStyle =
-    detailsInset > 0
-      ? ({ "--learn-lesson-inset-right": `${detailsInset + 16}px` } as CSSProperties)
-      : undefined;
   const lessonUnmet =
     tree && lessonShown && selected
       ? unmetLearnPrerequisites(selected, new Map(tree.nodes.map((node) => [node.slug, node])))
@@ -2697,19 +2768,9 @@ export function LearnWorkspaceView({
   })();
 
   const threadsShown = tutorOpen && threadsAvailable;
-  if (maximizeRequested && (!threadsShown || shouldUseRightPanelSheet)) setMaximizeRequested(false);
-  const rightPanelMaximized = maximizeRequested && threadsShown && !shouldUseRightPanelSheet;
-  const threadsPresence = usePanelPresence(
-    threadsShown,
-    projectId,
-    panelAnimationsActive,
-    projectId,
-    panelAnimationDurationMs,
-  );
-  const threadsPresent = threadsPresence.present;
-  const rightPanelControlsInPanel = shouldUseRightPanelSheet && threadsPresent && threadsShown;
-  const rightPanelControlsAtRoot = threadsPresent && !shouldUseRightPanelSheet;
-  const inlineRightPanelOwnsTitleBar = threadsShown && !shouldUseRightPanelSheet;
+  if (maximizeRequested && !threadsShown) setMaximizeRequested(false);
+  const rightPanelMaximized = maximizeRequested && threadsShown;
+  const overlayPanel = shouldUseRightPanelSheet && !rightPanelMaximized;
   const handsOnControls = {
     active: overlay.active,
     activeNodeSlug: handsOnNodeSlug,
@@ -2722,353 +2783,415 @@ export function LearnWorkspaceView({
         : undefined,
   };
 
-  const pathLabel = <T context="a learning path through the course map">Path</T>;
-  const graphLabel = <T>Graph</T>;
-  const notebookLabel = <T>Notebook</T>;
-  // Opening or closing the panel moves the toggle, which would drop its focus to the body.
-  const toggleHadFocus = useRef(false);
-  const keepToggleFocus = (toggle: HTMLButtonElement | null) => {
-    if (!toggle) return;
-    const { ownerDocument } = toggle;
-    if (toggleHadFocus.current && ownerDocument.activeElement === ownerDocument.body) {
-      toggle.focus({ preventScroll: true });
-    }
-    toggleHadFocus.current = false;
-    return () => {
-      toggleHadFocus.current = ownerDocument.activeElement === toggle;
-      // A move puts the new toggle in place at once. One that appears later must not take focus.
-      queueMicrotask(() => {
-        toggleHadFocus.current = false;
-      });
-    };
-  };
+  const materialAttention =
+    !(threadsShown && threadsView === "material" && !activeFile) &&
+    (materials.failed ||
+      materials.list?.materials.some((item) => item.missing || item.needsConsent) ||
+      [...materials.work.values()].some(
+        (task) => task.kind === "failed" || task.kind === "unreadable",
+      ));
   const threadsToggle = threadsAvailable ? (
     <SharedTooltipTrigger
       render={<span className="flex shrink-0" />}
-      label={threadsShown ? gt`Hide conversations` : gt`Show conversations`}
+      label={threadsShown ? gt`Hide right sidebar` : gt`Show right sidebar`}
       side="bottom"
     >
       <Toggle
-        ref={keepToggleFocus}
-        className="shrink-0 [-webkit-app-region:no-drag]"
+        onPointerEnter={LearnThreadsSidebar.preload}
+        onFocus={LearnThreadsSidebar.preload}
+        className="relative shrink-0 [-webkit-app-region:no-drag]"
         pressed={threadsShown}
         onPressedChange={(pressed) => useLearnStudioStore.getState().setTutorOpen(pressed)}
-        aria-label={threadsShown ? gt`Hide conversations` : gt`Show conversations`}
+        aria-label={threadsShown ? gt`Hide right sidebar` : gt`Show right sidebar`}
+        aria-description={materialAttention ? gt`Your material needs attention` : undefined}
         data-right-panel-toggle
         variant="ghost"
         size="sm"
       >
         <PanelRightIcon className="size-4" />
+        {materialAttention && (
+          <span
+            aria-hidden="true"
+            className="absolute end-0.5 top-0.5 size-1.5 rounded-full bg-primary"
+          />
+        )}
       </Toggle>
     </SharedTooltipTrigger>
   ) : null;
-  const titlebarControls = threadsToggle ? (
-    <WorkspaceTitlebarControls
-      showMaximizeControl={!shouldUseRightPanelSheet}
-      rightPanelOpen={threadsShown}
-      animationsActive={panelAnimationsActive}
-      maximized={rightPanelMaximized}
-      onToggleMaximized={() => setMaximizeRequested(!rightPanelMaximized)}
-      maximizeShortcutLabel={shortcutLabelForCommand(keybindings, "rightPanel.toggleMaximized")}
-    >
-      {threadsToggle}
-    </WorkspaceTitlebarControls>
-  ) : null;
+  const coursePanel: LearnCoursePanelProps | null =
+    tree && workspaceRoot !== null
+      ? {
+          tree,
+          selected,
+          selectedConnected: selectedConnectedDetails,
+          buildsOnLinks: selectedBuildsOnLinks,
+          onSelectBuildsOn: handleSelectBuildsOn,
+          nodeDoc,
+          lessonOpen: lessonShown,
 
-  const lessonTitle = lessonShown ? (selected?.title ?? null) : null;
-  const heading = (
-    <LearnHeading hasSidebar>
-      <LearnLibraryCrumb />
-      {tree ? (
-        <>
-          <LearnBreadcrumbSeparator />
-          <WorkspaceBreadcrumbItem
-            current={lessonTitle === null}
-            className={lessonTitle === null ? "min-w-10 flex-1" : "min-w-0 shrink"}
-          >
-            {lessonTitle === null ? (
-              <WorkspaceBreadcrumbText>{tree.title}</WorkspaceBreadcrumbText>
-            ) : (
-              <LearnBreadcrumbButton onClick={backToMap}>{tree.title}</LearnBreadcrumbButton>
-            )}
-          </WorkspaceBreadcrumbItem>
-          {lessonTitle !== null ? (
-            <>
-              <LearnBreadcrumbSeparator />
-              <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
-                <WorkspaceBreadcrumbText>{lessonTitle}</WorkspaceBreadcrumbText>
-              </WorkspaceBreadcrumbItem>
-            </>
-          ) : null}
-        </>
-      ) : null}
-    </LearnHeading>
-  );
+          onAskTutorAboutNode:
+            tutorEnabled && tutorNodeContext
+              ? () =>
+                  askTutor({
+                    prompt: buildExplainNodePrompt(tutorNodeContext),
+                    titleSeed: `Explain ${tutorNodeContext.nodeTitle}`,
+                  })
+              : undefined,
+          openIn:
+            environmentId !== null && workspaceRoot !== null
+              ? { environmentId, workspaceRoot }
+              : undefined,
+          canRecordReview: permissions.canRecordReview,
+          canResolveMistake: permissions.canResolveMistake,
+          busyId,
+          onSelectNode: (slug) => {
+            useLearnStudioStore.getState().setLessonOpen(false);
+            selectNode(slug, "map");
+          },
+          onOpenLesson: openLesson,
+          onOpenQuizAttempt: openQuiz,
+          onRetakeQuiz: openQuiz,
+          onRecordReview: (slug, rating) => void recordReview(slug, rating),
+          onResolveMistake: (mistake) => void resolveMistake(mistake),
+          canWriteJournal: permissions.canAppendJournal && permissions.canRemoveJournalEntry,
+          onAcceptJournalProposal: (proposal) => void acceptJournalProposal(proposal),
+          onDiscardJournalProposal: (proposalId) => void removeJournalEntry(proposalId),
+          onRemoveJournalEntry: (entryId) => void removeJournalEntry(entryId),
+          canRedoCluster: permissions.canRedoCluster,
+          onRedoCluster: (clusterId) => void redoCluster(clusterId),
+          routeGoalSlug: recommendedGoal ?? routeGoalSlug,
+          onRouteGoalChange: changeRouteGoal,
+          savedRouteName: followedSavedRoute?.name ?? null,
+          onExploreSidePath: (slug) => {
+            closePanel();
+            useLearnStudioStore.getState().setLessonOpen(false);
+            changeMapMode("graph");
+            selectNode(slug, "map");
+          },
+          previewingRecommendation: recommendedGoal !== null,
+          routeSlugs: mapSteps,
+          routeChosen,
+          courseWriting,
+          announceWriting: false,
+          onShowDueReviews: () => {
+            closePanel();
+            useLearnStudioStore.getState().setLessonOpen(false);
+            onViewChange?.("map");
+            changeMapMode("graph");
+            useLearnStudioStore.getState().setSelectedFilter("due");
+          },
+          onOpenPretest:
+            canOpenPretest && !dismissingPretest ? () => setPretestOpen(true) : undefined,
+          handsOn: handsOnControls,
+        }
+      : null;
+  const lessonTitle = lessonShown ? selected?.title : null;
+  const returnLabel = returnTarget && gt`Back to ${{ course: returnTarget.fromCourseTitle }}`;
+  const backLabel = lessonTitle ? tree?.title : (returnLabel ?? gt`All courses`);
+  const currentView = notebookShown ? "notebook" : mapMode;
+  const writingIndicator = courseWriting?.detailsIndicator;
+  const pathSuggestion =
+    currentView === "path" && !lessonShown && tree?.pendingSuggestions?.[0]?.op.op === "split";
+  const suggestions =
+    tree?.pendingSuggestions && !tree.resultsIssue ? (
+      <LearnSuggestionsBanner
+        tree={tree}
+        suggestions={tree.pendingSuggestions}
+        canResolve={permissions.canResolvePatch}
+        busyPatchId={busyPatchId}
+        inline={pathSuggestion}
+        onResolve={(patch, action) => void resolveSuggestion(patch, action)}
+      />
+    ) : null;
   const content = (
     <LearnQuickHelpContext value={quickHelp}>
       <div
         ref={setWorkspaceLayoutElement}
-        className="relative flex h-dvh min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
+        className={cn(
+          "relative flex h-dvh min-h-0 min-w-0 flex-1 overflow-hidden",
+          !lessonShown && !notebookShown && "bg-background",
+        )}
       >
         <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {courseWriting?.announcement ?? ""}
         </p>
-        {rightPanelControlsAtRoot ? titlebarControls : null}
+
+        <LearnShellSpot name="head">
+          <div className="ms-1.5 min-w-0 flex-1 text-start leading-tight">
+            <button
+              type="button"
+              data-testid={returnLabel && !lessonTitle ? "learn-connected-return" : undefined}
+              className="flex w-full cursor-pointer items-center text-xs text-muted-foreground hover:text-primary"
+              onClick={
+                lessonTitle
+                  ? () => backToMap()
+                  : returnTarget
+                    ? returnToPreviousCourse
+                    : () => void studio?.home()
+              }
+            >
+              <ChevronLeftIcon className="-ms-0.5 size-3 shrink-0 rtl:rotate-180" />
+              <span dir="auto" className="truncate">
+                {backLabel}
+              </span>
+            </button>
+            <button
+              type="button"
+              dir="auto"
+              className="block w-full cursor-pointer truncate text-start text-sm leading-tight font-semibold hover:text-primary"
+              onClick={() => {
+                panel?.setSearching(true);
+                panel?.show();
+              }}
+            >
+              {lessonTitle ?? tree?.title ?? gt`Course`}
+            </button>
+          </div>
+        </LearnShellSpot>
+        <LearnShellSpot name="body">
+          {coursePanel && <LearnCoursePanel {...coursePanel} color={courseColor} />}
+        </LearnShellSpot>
+        {menuOpen && coursePanel && (
+          <Dialog open onOpenChange={setMenuOpen}>
+            <DialogPopup
+              className="max-w-sm"
+              finalFocus={() => {
+                const id = connectedSelection
+                  ? learnMapNodeKey(connectedSelection.sourceId, connectedSelection.slug)
+                  : selectedSlug;
+                return id
+                  ? (workspaceLayoutElement?.querySelector<HTMLElement>(
+                      `${mapMode === "graph" ? "[data-graph]" : ".learn-path"} button[data-node-key="${CSS.escape(id)}"]`,
+                    ) ?? null)
+                  : null;
+              }}
+            >
+              <DialogTitle className="sr-only">
+                <T>Lesson actions</T>
+              </DialogTitle>
+              <div className="max-h-[75dvh] overflow-auto p-3 text-sm">
+                <LessonActions
+                  {...coursePanel}
+                  lessonOpen={false}
+                  onAskTutorAboutNode={
+                    coursePanel.onAskTutorAboutNode
+                      ? () => {
+                          setMenuOpen(false);
+                          coursePanel.onAskTutorAboutNode?.();
+                        }
+                      : undefined
+                  }
+                />
+              </div>
+            </DialogPopup>
+          </Dialog>
+        )}
+        <LearnShellSpot name="middle">
+          {lessonShown && selected ? (
+            <>
+              <LessonStepNav
+                slug={selected.slug}
+                stepSlugs={lessonStepSlugs}
+                onSelectNode={selectNode}
+              />
+              {returnLabel && (
+                <button
+                  type="button"
+                  data-testid="learn-connected-return"
+                  onClick={returnToPreviousCourse}
+                >
+                  <span dir="auto" className="max-w-48">
+                    {returnLabel}
+                  </span>
+                </button>
+              )}
+              {writingIndicator && writingIndicator !== "none" && (
+                <i
+                  aria-label={courseWriting?.detailsButtonSummary ?? undefined}
+                  data-testid="learn-details-writing-dot"
+                  data-indicator={writingIndicator}
+                  className={cn(
+                    "size-1.5 rounded-full",
+                    writingIndicator === "attention" ? "bg-warning" : "bg-primary",
+                  )}
+                />
+              )}
+            </>
+          ) : (
+            tree && (
+              <div role="group" aria-label={gt`Course view`} className="flex min-w-0 items-center">
+                {(
+                  [
+                    ["path", gt`Path`, RouteIcon],
+                    ["graph", gt`Graph`, NetworkIcon],
+                    ["notebook", gt`Notebook`, NotebookTextIcon],
+                  ] as const
+                ).map(([key, label, Icon]) => {
+                  const book = key === "notebook";
+                  if (book && (!notebook || !onViewChange)) return null;
+                  return (
+                    <button
+                      type="button"
+                      key={key}
+                      aria-label={
+                        book && notebook?.items?.length
+                          ? `${label} ${notebook.items.length}`
+                          : label
+                      }
+                      aria-pressed={currentView === key}
+                      className="learn-view relative"
+                      onClick={() => (book ? openNotebook() : changeCourseView(key))}
+                    >
+                      <Icon className="size-4" />
+                      <span>{label}</span>
+                      {book && !!notebook?.items?.length && (
+                        <b className="text-xs tabular-nums">{notebook.items.length}</b>
+                      )}
+                      {book && writingIndicator && writingIndicator !== "none" && (
+                        <i
+                          aria-label={courseWriting?.detailsButtonSummary ?? undefined}
+                          data-testid="learn-details-writing-dot"
+                          data-indicator={writingIndicator}
+                          className={cn(
+                            "absolute top-0 right-0 size-1.5 rounded-full",
+                            writingIndicator === "attention" ? "bg-warning" : "bg-primary",
+                          )}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )
+          )}
+        </LearnShellSpot>
+        <LearnShellSpot name="corner">
+          {threadsAvailable && tutorEnabled && !threadsShown && (
+            <Button variant="ghost" size="sm" aria-label={gt`Ask Tutor`} onClick={askInChat}>
+              <GraduationCapIcon />
+              <span className="font-semibold max-[680px]:sr-only">
+                <T>Ask Tutor</T>
+              </span>
+            </Button>
+          )}
+          {threadsShown && (
+            <RightPanelMaximizeControl
+              maximized={rightPanelMaximized}
+              onToggle={() => setMaximizeRequested(!rightPanelMaximized)}
+              shortcutLabel={shortcutLabelForCommand(keybindings, "rightPanel.toggleMaximized")}
+            />
+          )}
+          {environmentId && (
+            <LearnCorner environmentId={environmentId}>
+              {showTerminalToggle && (
+                <MenuItem disabled={!terminal.available} onClick={() => void terminal.toggle()}>
+                  <PanelBottomIcon />
+                  <T>Terminal</T>
+                  {terminalShortcutLabel && (
+                    <span className="ms-auto text-xs">{terminalShortcutLabel}</span>
+                  )}
+                </MenuItem>
+              )}
+            </LearnCorner>
+          )}
+          {threadsToggle}
+        </LearnShellSpot>
         <div
-          ref={observeStage}
           className={cn(
             "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
             rightPanelMaximized ? "w-0 flex-none" : "flex-1",
           )}
           inert={rightPanelMaximized}
         >
-          <WorkspacePageHeader
-            data-slot="learn-workspace-header"
-            data-testid="learn-workspace-header"
-            electron={isElectron}
-            reserveNativeControls={isElectron && !inlineRightPanelOwnsTitleBar}
-            hasSidebar
-            className="@container/learn-topbar relative justify-between max-sm:gap-1"
-          >
-            {isElectron && rightPanelControlsAtRoot ? (
-              <span
-                aria-hidden
-                className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-16 [-webkit-app-region:no-drag]"
+          <LearnCourseMessages>
+            {error && tree ? (
+              <div
+                key={errorId}
+                role="alert"
+                className="shrink-0 px-5 py-1.5 text-xs text-destructive"
+              >
+                {error}
+              </div>
+            ) : null}
+            {tree && permissions.canPreflight && blockedNode ? (
+              <LearnPreflightBanner
+                key={tree.courseId + (blockedNode ?? "")}
+                tree={tree}
+                client={client}
+                blockedNode={blockedNode}
               />
             ) : null}
-            {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? titlebarControls : null}
-            {heading}
-            {returnTarget ? (
-              <Button
-                size="xs"
-                variant="outline"
-                data-testid="learn-connected-return"
-                className="relative z-10 shrink-0 [-webkit-app-region:no-drag]"
-                onClick={returnToPreviousCourse}
-              >
-                <ArrowLeftIcon aria-hidden="true" className="size-3.5" />
-                <span className="max-w-44 truncate">
-                  {gt`Back to ${{ course: returnTarget.fromCourseTitle }}`}
-                </span>
-              </Button>
+            {tree ? (
+              <LearnResultsNotices
+                environmentId={environmentId}
+                issue={tree.resultsIssue}
+                resultsKey={tree.resultsKey}
+                unsaved={unsaved}
+                workspaceRoot={workspaceRoot}
+              />
             ) : null}
-            <div
-              className={cn(
-                "relative z-10 flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag] max-sm:gap-0.5",
-                // Clears the panel toggle that floats over this header at the window's top right.
-                threadsAvailable && !inlineRightPanelOwnsTitleBar && "pr-9",
-              )}
-            >
-              {tree && !lessonShown ? (
-                <>
-                  <ToggleGroup
-                    aria-label={gt`Course view`}
-                    className="grid w-fit shrink-0 auto-cols-fr grid-flow-col"
-                    value={[notebookShown ? "notebook" : mapMode]}
-                    onValueChange={([next]) => {
-                      if (next === "path" || next === "graph") changeCourseView(next);
-                      else if (next === "notebook") openNotebook();
-                    }}
-                  >
-                    <SharedTooltipTrigger
-                      side="bottom"
-                      label={pathLabel}
-                      render={<ToggleGroupItem value="path" />}
-                    >
-                      <RouteIcon aria-hidden="true" className="size-3.5" />
-                      <span className="@max-[38rem]/learn-topbar:sr-only">{pathLabel}</span>
-                    </SharedTooltipTrigger>
-                    <SharedTooltipTrigger
-                      side="bottom"
-                      label={graphLabel}
-                      render={<ToggleGroupItem value="graph" />}
-                    >
-                      <NetworkIcon aria-hidden="true" className="size-3.5" />
-                      <span className="@max-[38rem]/learn-topbar:sr-only">{graphLabel}</span>
-                    </SharedTooltipTrigger>
-                    {notebook !== null && onViewChange !== undefined ? (
-                      <SharedTooltipTrigger
-                        side="bottom"
-                        label={notebookLabel}
-                        render={<ToggleGroupItem value="notebook" />}
-                      >
-                        <NotebookTextIcon aria-hidden="true" className="size-3.5" />
-                        <span className="@max-[38rem]/learn-topbar:sr-only">{notebookLabel}</span>
-                        {notebook.items !== undefined && notebook.items.length > 0 ? (
-                          <span className="tabular-nums opacity-70">{notebook.items.length}</span>
-                        ) : null}
-                      </SharedTooltipTrigger>
-                    ) : null}
-                  </ToggleGroup>
-                </>
-              ) : null}
-              {tree && !lessonShown ? (
-                <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border/65" />
-              ) : null}
-              {tree && !notebookShown ? (
-                <SharedTooltipTrigger
-                  render={<span className="flex shrink-0" />}
-                  label={
-                    effectiveDetailsOpen
-                      ? gt`Hide course details`
-                      : courseWriting?.detailsButtonSummary
-                        ? gt`Show course details, ${{ status: courseWriting.detailsButtonSummary }}`
-                        : gt`Show course details`
-                  }
-                  side="bottom"
-                >
-                  <Toggle
-                    ref={detailsToggleRef}
-                    className="relative shrink-0 [-webkit-app-region:no-drag]"
-                    pressed={effectiveDetailsOpen}
-                    onPressedChange={setEffectiveDetailsOpen}
-                    aria-label={
-                      effectiveDetailsOpen
-                        ? gt`Hide course details`
-                        : courseWriting?.detailsButtonSummary
-                          ? gt`Show course details, ${{ status: courseWriting.detailsButtonSummary }}`
-                          : gt`Show course details`
-                    }
-                    variant="ghost"
-                    size="sm"
-                  >
-                    <SquareMenuIcon className="size-4" />
-                    {!effectiveDetailsOpen &&
-                    courseWriting !== null &&
-                    courseWriting.detailsIndicator !== "none" ? (
-                      <span
-                        aria-hidden="true"
-                        data-testid="learn-details-writing-dot"
-                        data-indicator={courseWriting.detailsIndicator}
-                        className={cn(
-                          "absolute top-1 right-1 size-1.5 rounded-full",
-                          courseWriting.detailsIndicator === "attention"
-                            ? "bg-warning"
-                            : courseWriting.detailsIndicator === "writing"
-                              ? "bg-primary"
-                              : "bg-primary/55",
-                        )}
-                      />
-                    ) : null}
-                  </Toggle>
-                </SharedTooltipTrigger>
-              ) : null}
-              {showTerminalToggle ? (
-                <SharedTooltipTrigger
-                  render={<span className="flex shrink-0" />}
-                  label={
-                    terminal.available
-                      ? terminalShortcutLabel
-                        ? gt`Toggle terminal drawer (${{ shortcut: terminalShortcutLabel }})`
-                        : gt`Toggle terminal drawer`
-                      : gt`Terminal drawer is unavailable`
-                  }
-                  side="bottom"
-                >
-                  <Toggle
-                    className="shrink-0 [-webkit-app-region:no-drag]"
-                    pressed={terminal.open}
-                    onPressedChange={() => void terminal.toggle()}
-                    aria-label={gt`Toggle terminal drawer`}
-                    variant="ghost"
-                    size="sm"
-                    disabled={!terminal.available}
-                  >
-                    <PanelBottomIcon className="size-4" />
-                  </Toggle>
-                </SharedTooltipTrigger>
-              ) : null}
-            </div>
-          </WorkspacePageHeader>
-
-          {tree && permissions.canPreflight && blockedNode ? (
-            <LearnPreflightBanner
-              key={tree.courseId + (blockedNode ?? "")}
-              tree={tree}
-              client={client}
-              blockedNode={blockedNode}
-            />
-          ) : null}
-          {tree ? (
-            <LearnResultsNotices
-              environmentId={environmentId}
-              issue={tree.resultsIssue}
-              resultsKey={tree.resultsKey}
-              unsaved={unsaved}
-              workspaceRoot={workspaceRoot}
-            />
-          ) : null}
-          {error && tree ? (
-            <div role="alert" className="shrink-0 px-5 py-1.5 text-xs text-destructive">
-              {error}
-            </div>
-          ) : null}
-          {!lessonShown && !notebookShown && tree && !tree.resultsIssue ? (
-            <LearnFinalProjectBanner
-              tree={tree}
-              canStart={permissions.canStartCapstoneChallenge}
-              canCancel={permissions.canCancelCapstoneChallenge}
-              busy={finalProjectBusy}
-              notNow={finalProjectNotNow}
-              onNotNow={() => setFinalProjectNotNow(true)}
-              onStart={(slug) => void startFinalProject(slug)}
-              onCancel={() => void changeFinalProject(client.cancelCapstoneChallenge)}
-              onOpenLesson={openLesson}
-            />
-          ) : null}
-          {!lessonShown && !notebookShown && tree?.pendingSuggestions && !tree.resultsIssue ? (
-            <LearnSuggestionsBanner
-              tree={tree}
-              suggestions={tree.pendingSuggestions}
-              canResolve={permissions.canResolvePatch}
-              busyPatchId={busyPatchId}
-              onResolve={(patch, action) => void resolveSuggestion(patch, action)}
-            />
-          ) : null}
-          {!lessonShown && !notebookShown && freshness ? (
-            <LearnFreshnessBanner freshness={freshness} />
-          ) : null}
-          {!lessonShown && !notebookShown && showPretestBanner ? (
-            <div
-              data-testid="learn-pretest-banner"
-              className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/60 bg-card/85 px-5 py-2.5 text-xs"
-            >
-              <div className="min-w-0 space-y-0.5">
-                <p className="font-medium text-foreground">
-                  <T>Already know some of this?</T>
-                </p>
-                <p className="text-muted-foreground">
-                  <T>
-                    Take a short check to skip concepts you know. Hands-on exercises still need a
-                    real check.
-                  </T>
-                </p>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <Button
-                  size="xs"
-                  data-testid="learn-pretest-start"
-                  disabled={dismissingPretest}
-                  onClick={() => setPretestOpen(true)}
-                >
-                  <T>Check what I know</T>
-                </Button>
-                {permissions.canDismissPretest ? (
+            {tree && !tree.resultsIssue ? (
+              <LearnFinalProjectBanner
+                tree={tree}
+                canStart={permissions.canStartCapstoneChallenge}
+                canCancel={permissions.canCancelCapstoneChallenge}
+                busy={finalProjectBusy}
+                notNow={finalProjectNotNow}
+                onNotNow={() => setFinalProjectNotNow(true)}
+                onStart={(slug) => void startFinalProject(slug)}
+                onCancel={() => void changeFinalProject(client.cancelCapstoneChallenge)}
+                onOpenLesson={openLesson}
+              />
+            ) : null}
+            {!pathSuggestion && suggestions}
+            {freshness ? <LearnFreshnessBanner freshness={freshness} /> : null}
+            {showPretestBanner ? (
+              <div
+                data-testid="learn-pretest-banner"
+                className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/60 bg-card/85 px-5 py-2.5 text-xs"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <p className="font-medium text-foreground">
+                    <T>Already know some of this?</T>
+                  </p>
+                  <p className="text-muted-foreground">
+                    <T>
+                      Take a short check to skip concepts you know. Hands-on exercises still need a
+                      real check.
+                    </T>
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
                   <Button
                     size="xs"
-                    variant="ghost-muted"
-                    data-testid="learn-pretest-skip"
+                    data-testid="learn-pretest-start"
                     disabled={dismissingPretest}
-                    onClick={() => void dismissPretest()}
+                    onClick={() => setPretestOpen(true)}
                   >
-                    <T>Skip</T>
+                    <T>Check what I know</T>
                   </Button>
-                ) : null}
+                  {permissions.canDismissPretest ? (
+                    <Button
+                      size="xs"
+                      variant="ghost-muted"
+                      data-testid="learn-pretest-skip"
+                      disabled={dismissingPretest}
+                      onClick={() => void dismissPretest()}
+                    >
+                      <T>Skip</T>
+                    </Button>
+                  ) : null}
+                </div>
               </div>
-            </div>
-          ) : null}
-
-          <div data-slot="learn-stage" className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+            ) : null}
+          </LearnCourseMessages>
+          <div
+            data-slot="learn-stage"
+            className={cn(
+              "relative flex min-h-0 min-w-0 flex-1 flex-col",
+              (lessonShown || notebookShown) && "pt-12 max-[889px]:pt-24",
+            )}
+          >
             {lessonShown && nodeDoc && nodeDoc.status !== "locked" ? (
               <Dialog
                 open={mode === "reflect"}
@@ -3086,10 +3209,7 @@ export function LearnWorkspaceView({
               </Dialog>
             ) : null}
             {lessonShown && workspaceRoot ? (
-              <div
-                className="flex min-h-0 flex-1 flex-col"
-                onPointerDown={() => setDetailsPopupOpen(false)}
-              >
+              <div className="flex min-h-0 flex-1 flex-col">
                 <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
                   <LearnLessonReader
                     lessonTools={
@@ -3152,15 +3272,6 @@ export function LearnWorkspaceView({
                         ? { count: lessonConflicts.length, review: sourceConflicts.review }
                         : undefined
                     }
-                    insetRight={detailsInset}
-                    clearInsetAtLg={
-                      editorOpen ||
-                      (canOpenPracticeTab &&
-                        nodeDoc !== null &&
-                        practiceTab !== null &&
-                        practiceTab.courseId === nodeDoc.courseId)
-                    }
-                    showMasteryRule={!detailsShown || detailsAsPopup}
                     onSubmitQuizResult={
                       permissions.canRecordExternalCheck && nodeDoc?.status !== "locked"
                         ? (quiz) => void recordQuizResult(quiz)
@@ -3275,7 +3386,7 @@ export function LearnWorkspaceView({
                         : { current: lessonRouteIndex + 1, total: routeSlugs.length }
                     }
                     onMoveOn={selected ? () => void markRead(selected.slug) : undefined}
-                    onBackToMap={backToMap}
+                    onBackToMap={() => backToMap("map")}
                     unlocked={lessonUnlocked}
                     practiceRunAfter={
                       nodeDoc?.status === "locked" && lessonUnmet.length > 0
@@ -3310,7 +3421,21 @@ export function LearnWorkspaceView({
                             })
                         : undefined
                     }
-                    notes={notes}
+                    notes={
+                      notes && {
+                        ...notes,
+                        cardsHost,
+                        cardsOpen,
+                        setListOpen: (open) => {
+                          const studio = useLearnStudioStore.getState();
+                          if (open) {
+                            keepCurrentChat();
+                            studio.setThreadsView("cards");
+                            studio.setTutorOpen(true);
+                          } else if (studio.threadsView === "cards") uncoverPage();
+                        },
+                      }
+                    }
                     simplifier={simplifier}
                     onAskTutor={
                       tutorEnabled && tutorNodeContext
@@ -3328,14 +3453,7 @@ export function LearnWorkspaceView({
                     }
                   />
                   {editorOpen && environmentId && editablePath && nodeDoc ? (
-                    <div
-                      className="flex min-h-0 min-w-0 flex-1 flex-col border-l md:pe-(--learn-lesson-inset-right)"
-                      style={
-                        detailsInset > 0
-                          ? ({ "--learn-lesson-inset-right": `${detailsInset}px` } as CSSProperties)
-                          : undefined
-                      }
-                    >
+                    <div className="flex min-h-0 min-w-0 flex-1 flex-col border-l">
                       <Suspense fallback={null}>
                         <LearnExerciseEditor
                           environmentId={environmentId}
@@ -3467,8 +3585,7 @@ export function LearnWorkspaceView({
                     onDismiss={
                       permissions.canDismissEscalation ? () => void dismissFailureHelp() : undefined
                     }
-                    className="border-t border-border/70 bg-card/85 px-4 py-2 md:pe-(--learn-lesson-inset-right)"
-                    style={hintBarStyle}
+                    className="border-t border-border/70 bg-card/85 px-4 py-2"
                   >
                     {hintsInHelp ? openExerciseButton : null}
                   </LearnFailureHelp>
@@ -3478,10 +3595,7 @@ export function LearnWorkspaceView({
                 !hintsInHelp &&
                 (nodeDoc.hasCheck || nodeDoc.wager || nodeDoc.assessmentCapability?.wager) &&
                 (!nodeDoc.quiz || nodeDoc.hints.length > 0) ? (
-                  <div
-                    className="flex flex-wrap items-center gap-2.5 border-t border-border/70 bg-background/80 px-4 py-2 text-xs md:pe-(--learn-lesson-inset-right)"
-                    style={hintBarStyle}
-                  >
+                  <div className="flex flex-wrap items-center gap-2.5 border-t border-border/70 bg-background/80 px-4 py-2 text-xs">
                     <LightbulbIcon
                       aria-hidden="true"
                       className="size-4 shrink-0 text-muted-foreground"
@@ -3543,45 +3657,11 @@ export function LearnWorkspaceView({
             ) : tree ? (
               <>
                 <h1 className="sr-only">{tree.title}</h1>
-                {connected.enabled && tree.courseUid && mapMode === "path" ? (
-                  <LearnConnectedCoursesControl
-                    environmentId={environmentId}
-                    courseUid={tree.courseUid}
-                    courses={connected.courses}
-                    materials={materials.list?.materials ?? []}
-                    computerLabel={connected.computerLabel}
-                    linkedSourceIds={linkedConnectedSourceIds}
-                    updatingSourceIds={updatingConnectedSourceIds}
-                    connecting={connectingCourse}
-                    canConnect={canChangeMaterial}
-                    canUpdate={canUpdateConnectedCourse}
-                    canRemove={canChangeMaterial}
-                    onOpenConnect={
-                      materials.list === undefined ? () => void materials.refresh() : undefined
-                    }
-                    onConnectCourse={
-                      canChangeMaterial ? (course) => void connectCourse(course) : undefined
-                    }
-                    onShowOnMap={showConnectedCourseOnMap}
-                    onGoToCourse={goToConnectedCourse}
-                    onUpdateCourse={
-                      canUpdateConnectedCourse
-                        ? (course) => void updateConnectedCourse(course)
-                        : undefined
-                    }
-                    onRemoveCourse={
-                      canChangeMaterial
-                        ? (course) => setRemovingConnectedCourse({ ...course, open: true })
-                        : undefined
-                    }
-                  />
-                ) : null}
                 <LearnSkillTreeCanvas
+                  courseColor={courseColor}
+                  connectedColors={courseColors}
                   environmentId={environmentId}
-                  controlsHost={detailsShown ? mapControls : null}
-                  graphControlsHost={detailsShown ? graphControls : null}
                   mode={mapMode}
-                  footerHost={detailsShown ? mapFooter : null}
                   onModeChange={changeMapMode}
                   tree={tree}
                   selectedSlug={activeSlug}
@@ -3626,25 +3706,31 @@ export function LearnWorkspaceView({
                   }
                   selectedConnected={connectedSelection}
                   onSelectConnected={handleSelectConnected}
+                  onConnectedMenu={(selection) => {
+                    handleSelectConnected(selection);
+                    setMenuOpen(true);
+                  }}
                   onOpenConnected={connected.enabled ? openConnectedLesson : undefined}
                   filter={filter}
-                  insetRight={mapInset}
-                  detailsShown={detailsShown}
+                  insetRight={56}
+                  enrichment={<LearnEnrichCourse tree={tree} tutor={tutor} enrich={enrich} />}
+                  onLessonMenu={(slug) => {
+                    selectNode(slug);
+                    setMenuOpen(true);
+                  }}
                   onFilterChange={(next) => useLearnStudioStore.getState().setSelectedFilter(next)}
                   onSelectNode={(slug) => {
                     setConnectedStatusNotice(null);
                     selectNode(slug);
-                    if (mapMode === "graph" && !isNarrowViewport && !effectiveDetailsOpen) {
-                      openDetails();
-                    }
                   }}
                   onOpenNode={openLesson}
                   routeGoalSlug={routeGoalSlug}
-                  routeSlugs={mapMode === "path" ? mapSteps : []}
+                  routeSlugs={mapSteps}
+                  suggestion={pathSuggestion ? suggestions : null}
+                  writing={courseWriting}
                   routeChosen={routeChosen}
                   onRouteGoalChange={changeRouteGoal}
                   arrival={mapArrival}
-                  onOpenDetails={openDetails}
                 />
               </>
             ) : (
@@ -3770,80 +3856,6 @@ export function LearnWorkspaceView({
                 </Button>
               </div>
             ) : null}
-            {detailsShown && tree ? (
-              <CourseDetailsCard
-                materials={materialsWithConnected}
-                mapMode={mapMode}
-                mapControlsRef={setMapControls}
-                mapFooterRef={setMapFooter}
-                graphControlsRef={setGraphControls}
-                enrichment={
-                  workspaceRoot !== null ? (
-                    <LearnEnrichCourse tree={tree} tutor={tutor} enrich={enrich} />
-                  ) : null
-                }
-                tree={tree}
-                selected={selected}
-                selectedConnected={selectedConnectedDetails}
-                buildsOnLinks={selectedBuildsOnLinks}
-                onSelectBuildsOn={handleSelectBuildsOn}
-                nodeDoc={nodeDoc}
-                lessonOpen={lessonShown}
-                stepSlugs={lessonStepSlugs}
-                onBackToTree={backToMap}
-                onAskTutorAboutNode={
-                  tutorEnabled && tutorNodeContext
-                    ? () =>
-                        askTutor({
-                          prompt: buildExplainNodePrompt(tutorNodeContext),
-                          titleSeed: `Explain ${tutorNodeContext.nodeTitle}`,
-                        })
-                    : undefined
-                }
-                openIn={
-                  environmentId !== null && workspaceRoot !== null
-                    ? { environmentId, workspaceRoot }
-                    : undefined
-                }
-                canRecordReview={permissions.canRecordReview}
-                canResolveMistake={permissions.canResolveMistake}
-                busyId={busyId}
-                onSelectNode={selectNode}
-                onOpenLesson={openLesson}
-                onOpenQuizAttempt={openQuiz}
-                onRetakeQuiz={openQuiz}
-                onRecordReview={(slug, rating) => void recordReview(slug, rating)}
-                onResolveMistake={(mistake) => void resolveMistake(mistake)}
-                canWriteJournal={permissions.canAppendJournal && permissions.canRemoveJournalEntry}
-                onAcceptJournalProposal={(proposal) => void acceptJournalProposal(proposal)}
-                onDiscardJournalProposal={(proposalId) => void removeJournalEntry(proposalId)}
-                onRemoveJournalEntry={(entryId) => void removeJournalEntry(entryId)}
-                canRedoCluster={permissions.canRedoCluster}
-                onRedoCluster={(clusterId) => void redoCluster(clusterId)}
-                routeGoalSlug={
-                  mapMode === "path" ? (recommendedGoal ?? routeGoalSlug) : routeGoalSlug
-                }
-                onRouteGoalChange={followPath}
-                savedRouteName={followedSavedRoute?.name ?? null}
-                onExploreSidePath={(slug) => {
-                  changeMapMode("graph");
-                  selectNode(slug);
-                }}
-                previewingRecommendation={mapMode === "path" && recommendedGoal !== null}
-                routeSlugs={mapMode === "path" ? mapSteps : followedRouteSlugs}
-                routeChosen={routeChosen}
-                courseWriting={courseWriting}
-                announceWriting={false}
-                onShowDueReviews={() => {
-                  changeMapMode("graph");
-                  useLearnStudioStore.getState().setSelectedFilter("due");
-                }}
-                onOpenPretest={
-                  canOpenPretest && !dismissingPretest ? () => setPretestOpen(true) : undefined
-                }
-                handsOn={handsOnControls}
-              />
-            ) : null}
           </div>
           <ChatTerminalDrawers
             activeThreadKey={terminal.threadRef ? scopedThreadKey(terminal.threadRef) : null}
@@ -3862,15 +3874,26 @@ export function LearnWorkspaceView({
           />
         </div>
 
-        {threadsPresent && environmentId !== null && threadsPresence.value !== null ? (
+        {browserOpen &&
+          canOpenPracticeTab &&
+          tree &&
+          environmentId &&
+          createPortal(
+            <Suspense>
+              <SidebarBrowser
+                key={JSON.stringify([environmentId, workspaceRoot, tree.courseId])}
+                environmentId={environmentId}
+                courseId={tree.courseId}
+                visible={!background && threadsShown && threadsView === "browser" && !activeFile}
+              />
+            </Suspense>,
+            browserHost,
+          )}
+        {threadsShown && environmentId !== null ? (
           <LearnThreadsPanel
-            sheet={shouldUseRightPanelSheet}
-            fileReading={activeFile !== null}
-            open={threadsShown}
+            sheet={overlayPanel}
             maximized={rightPanelMaximized}
             workspaceLayoutElement={workspaceLayoutElement}
-            sheetAnimationDurationMs={panelAnimationsActive ? panelAnimationDurationMs : 0}
-            onCloseSheet={() => useLearnStudioStore.getState().setTutorOpen(false)}
           >
             <Suspense
               fallback={
@@ -3881,7 +3904,103 @@ export function LearnWorkspaceView({
             >
               <LearnThreadsSidebar
                 environmentId={environmentId}
-                projectId={threadsPresence.value}
+                projectId={projectId}
+                cwd={workspaceRoot ?? undefined}
+                browser={
+                  <div
+                    ref={mountBrowser}
+                    className="flex min-h-0 flex-1 [&>div]:flex [&>div]:min-w-0 [&>div]:flex-1"
+                  />
+                }
+                canBrowse={canOpenPracticeTab}
+                toggleTerminal={
+                  terminal.available
+                    ? () => {
+                        if (overlayPanel || rightPanelMaximized)
+                          useLearnStudioStore.getState().setTutorOpen(false);
+                        void terminal.toggle();
+                      }
+                    : undefined
+                }
+                material={
+                  <div className="min-h-0 flex-1 overflow-auto p-3">
+                    <LearnCourseMaterials
+                      key={materials.courseUid}
+                      state={materialsWithConnected}
+                    />
+                    {connected.enabled && tree?.courseUid ? (
+                      <LearnConnectedCoursesControl
+                        environmentId={environmentId}
+                        courseUid={tree.courseUid}
+                        courses={connected.courses}
+                        materials={materials.list?.materials ?? []}
+                        computerLabel={connected.computerLabel}
+                        linkedSourceIds={linkedConnectedSourceIds}
+                        updatingSourceIds={updatingConnectedSourceIds}
+                        connecting={connectingCourse}
+                        canConnect={canChangeMaterial}
+                        canUpdate={canUpdateConnectedCourse}
+                        canRemove={canChangeMaterial}
+                        onOpenConnect={
+                          materials.list === undefined ? () => void materials.refresh() : undefined
+                        }
+                        onConnectCourse={
+                          canChangeMaterial ? (course) => void connectCourse(course) : undefined
+                        }
+                        onShowOnMap={showConnectedCourseOnMap}
+                        onGoToCourse={goToConnectedCourse}
+                        onUpdateCourse={
+                          canUpdateConnectedCourse
+                            ? (course) => void updateConnectedCourse(course)
+                            : undefined
+                        }
+                        onRemoveCourse={
+                          canChangeMaterial
+                            ? (course) => setRemovingConnectedCourse({ ...course, open: true })
+                            : undefined
+                        }
+                      />
+                    ) : null}
+                  </div>
+                }
+                cards={
+                  <div className="min-h-0 flex-1 overflow-auto p-4">
+                    <h2 className="mb-3 text-sm font-medium">
+                      <T>Your cards</T>
+                    </h2>
+                    {lessonShown && notes ? (
+                      <div ref={setCardsHost} className="flex flex-col gap-2.5" />
+                    ) : (
+                      notebook?.items?.filter(isLearnNoteInLesson).map((note) => (
+                        <button
+                          type="button"
+                          key={note.id}
+                          className="block w-full cursor-pointer rounded-md p-2 text-start text-sm hover:bg-control-hover"
+                          onClick={() => {
+                            uncoverPage();
+                            openLesson(note.nodeSlug);
+                            setNoteTarget({
+                              slug: note.nodeSlug,
+                              noteId: note.id,
+                              reattach: false,
+                            });
+                          }}
+                        >
+                          <span dir="auto" className="line-clamp-2">
+                            {note.kind === "margin-qa" ? note.turns[0]?.question : note.body}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                    {!(lessonShown && notes
+                      ? notes.notes.length + notes.questions.length
+                      : notebook?.items?.some(isLearnNoteInLesson)) && (
+                      <p className="text-sm text-muted-foreground">
+                        <T>Select text in a lesson to write a note or ask a question.</T>
+                      </p>
+                    )}
+                  </div>
+                }
                 files={files}
                 file={activeFile}
                 tutor={tutor}
@@ -3898,9 +4017,8 @@ export function LearnWorkspaceView({
                 }}
                 readLearnContext={readLearnContext}
                 readSessionHandoff={() => tree?.lastSessionHandoff ?? null}
-                mode={shouldUseRightPanelSheet ? "sheet" : "inline"}
+                mode={overlayPanel ? "sheet" : "inline"}
                 maximized={rightPanelMaximized}
-                layoutControls={rightPanelControlsInPanel ? threadsToggle : null}
               />
             </Suspense>
           </LearnThreadsPanel>
@@ -3984,7 +4102,10 @@ export function LearnWorkspaceView({
           >
             <AlertDialogPopup
               finalFocus={() => {
-                const root = workspaceLayoutElement ?? document;
+                const root =
+                  workspaceLayoutElement?.closest('[data-slot="learn-home"]') ??
+                  workspaceLayoutElement ??
+                  document;
                 return (
                   root.querySelector<HTMLElement>(
                     '[data-testid="learn-connected-courses-trigger"]',
@@ -4044,15 +4165,40 @@ export function LearnWorkspaceView({
   );
 }
 
+function SidebarBrowser({
+  environmentId,
+  courseId,
+  visible,
+}: {
+  environmentId: EnvironmentId;
+  courseId: string;
+  visible: boolean;
+}) {
+  const address = useLearnStudioStore((state) => state.address);
+  const browserDraft = useLearnStudioStore((state) => state.browserDraft);
+  // A tab restored with its course opens no page until the learner looks at it.
+  const [seen, setSeen] = useState(visible);
+  if (visible && !seen) setSeen(true);
+  if (!seen && !visible) return null;
+  return (
+    <LearnPracticeTab
+      environmentId={environmentId}
+      courseId={courseId + "-sidebar"}
+      url={address}
+      savedAddress={browserDraft}
+      onEditAddress={(value) => useLearnStudioStore.getState().setBrowserDraft(value)}
+      onAddressChange={(value) => useLearnStudioStore.getState().setAddress(value)}
+      embedded
+      visible={visible}
+    />
+  );
+}
+
 /** The threads sidebar, resizable beside the stage or a sheet over it on narrow windows. */
 function LearnThreadsPanel(props: {
   readonly sheet: boolean;
-  readonly fileReading: boolean;
-  readonly open: boolean;
   readonly maximized: boolean;
   readonly workspaceLayoutElement: HTMLElement | null;
-  readonly sheetAnimationDurationMs: number;
-  readonly onCloseSheet: () => void;
   readonly children: ReactNode;
 }) {
   // Lives apart from the workspace view, whose render this would repeat every frame of a drag.
@@ -4065,36 +4211,17 @@ function LearnThreadsPanel(props: {
     maxWidthFraction: THREADS_PANEL_MAX_WIDTH_FRACTION,
     minSiblingWidth: THREADS_PANEL_MIN_SIBLING_WIDTH,
   });
-  if (!props.sheet) {
-    return (
-      <PreviewPanelShell
-        workspaceArea
-        workspaceFocusKey="panel:learn-threads"
-        mode="inline"
-        open={props.open}
-        maximized={props.maximized}
-        inlineSize={inlineSize}
-      >
-        {props.children}
-      </PreviewPanelShell>
-    );
-  }
-  return (
-    <RightPanelSheet
-      focusActiveTab
-      fileReading={props.fileReading}
-      animationDurationMs={props.sheetAnimationDurationMs}
-      open={props.open}
-      onClose={props.onCloseSheet}
+  const panel = (
+    <PreviewPanelShell
+      workspaceArea
+      workspaceFocusKey="panel:learn-threads"
+      mode={props.sheet ? "sheet" : "inline"}
+      maximized={props.maximized}
+      inlineSize={inlineSize}
+      restoreFocusOnUnmount={() => document.querySelector("[data-right-panel-toggle]")}
     >
-      <PreviewPanelShell
-        workspaceArea
-        workspaceFocusKey="panel:learn-threads"
-        mode="sheet"
-        inlineSize={inlineSize}
-      >
-        {props.children}
-      </PreviewPanelShell>
-    </RightPanelSheet>
+      {props.children}
+    </PreviewPanelShell>
   );
+  return props.sheet ? <div className="learn-side-overlay">{panel}</div> : panel;
 }

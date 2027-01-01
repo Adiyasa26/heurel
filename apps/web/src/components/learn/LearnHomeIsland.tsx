@@ -9,7 +9,7 @@ import {
 import { cn } from "~/lib/utils";
 import type { LearnHomeItem } from "./learnHomeMap";
 import { learnDraftDisplayTitle } from "./learnLibrary.logic";
-import { paperStatusLabel } from "./LearnPaperStack";
+import { paperStatusLabel } from "./learnPaperStatus";
 import type { LearnHomeEntry } from "./useLearnHome";
 
 type GT = ReturnType<typeof useGT>;

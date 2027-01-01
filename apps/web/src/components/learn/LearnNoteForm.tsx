@@ -91,6 +91,7 @@ export interface LearnNoteFormProps {
   readonly label: string;
   readonly placeholder: string;
   readonly defaultText?: string;
+  readonly onEdit?: (text: string) => void;
   readonly defaultPrivate: boolean;
   /** An answered card keeps its own privacy, so its follow-ups cannot choose another. */
   readonly canChoosePrivacy: boolean;
@@ -108,6 +109,7 @@ export function LearnNoteForm({
   canChoosePrivacy,
   defaultPrivate,
   defaultText = "",
+  onEdit,
   label,
   modelLabel,
   onAsk,
@@ -164,7 +166,10 @@ export function LearnNoteForm({
         placeholder={placeholder}
         maxLength={onSave ? LEARN_NOTE_MAX_CHARS : LEARN_MARGIN_QUESTION_MAX_CHARS}
         value={text}
-        onChange={(event) => setText(event.currentTarget.value)}
+        onChange={(event) => {
+          setText(event.currentTarget.value);
+          onEdit?.(event.currentTarget.value);
+        }}
       />
       {onAsk && trimmed.length > LEARN_MARGIN_QUESTION_MAX_CHARS ? (
         <p className="text-xs text-muted-foreground">

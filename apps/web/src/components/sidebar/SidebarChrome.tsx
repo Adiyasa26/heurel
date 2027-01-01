@@ -26,7 +26,6 @@ import { useWrappedUnopened } from "../../state/wrappedNotice";
 import { cn } from "../../lib/utils";
 import { HeurelBrand } from "../HeurelBrand";
 import {
-  HeaderStageBackdrop,
   resolveEnvironmentIdentificationPillLabel,
   resolveSidebarStageBackdropVariant,
   SidebarStageBackdrop,
@@ -108,65 +107,6 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
     </div>
   );
 });
-
-/**
- * Heurel's brand for a page header that has no sidebar: the stage art, the mark, and history
- * navigation. `onActivate` replaces the mark's default trip back to Heurel.
- */
-export function LearnHeaderBrand({
-  showHistory,
-  onActivate,
-}: {
-  showHistory: boolean;
-  onActivate?: (() => void) | undefined;
-}) {
-  const stageLabel = useEnvironmentStageLabel();
-  const environmentIdentificationMode = useEnvironmentIdentificationMode();
-  const router = useRouter();
-  const navigateToLearn = useNavigateToLibrary();
-  const backdropVariant = resolveSidebarStageBackdropVariant(
-    stageLabel,
-    environmentIdentificationMode,
-  );
-  const pillLabel =
-    environmentIdentificationMode === "pill"
-      ? resolveEnvironmentIdentificationPillLabel(stageLabel)
-      : null;
-  const onBackdrop = backdropVariant !== null;
-
-  return (
-    <div
-      data-learn-header-brand=""
-      className={cn(
-        "relative flex shrink-0 items-center gap-1 @max-[5rem]/learn-heading:hidden",
-        onBackdrop && "pr-8 @max-[14rem]/learn-heading:pr-3",
-      )}
-    >
-      {backdropVariant ? <HeaderStageBackdrop variant={backdropVariant} /> : null}
-      <LearnMarkButton
-        onBackdrop={onBackdrop}
-        {...(onBackdrop ? {} : { className: "hover:bg-control-hover" })}
-        onClick={onActivate ?? (() => void navigateToLearn(readRouteLearnWorkspace(router)?.env))}
-      />
-      {showHistory ? (
-        <div className="relative z-10 flex items-center">
-          <HistoryNavigationButton direction="back" onBackdrop={onBackdrop} />
-          <HistoryNavigationButton direction="forward" onBackdrop={onBackdrop} />
-        </div>
-      ) : null}
-      {pillLabel ? (
-        <Badge
-          data-environment-identification="pill"
-          size="sm"
-          variant="secondary"
-          className="@max-[7rem]/learn-heading:hidden"
-        >
-          {pillLabel}
-        </Badge>
-      ) : null}
-    </div>
-  );
-}
 
 export function SidebarBrandWidthProbe({
   isElectron,
