@@ -4176,6 +4176,10 @@ function SidebarBrowser({
 }) {
   const address = useLearnStudioStore((state) => state.address);
   const browserDraft = useLearnStudioStore((state) => state.browserDraft);
+  // A tab restored with its course opens no page until the learner looks at it.
+  const [seen, setSeen] = useState(visible);
+  if (visible && !seen) setSeen(true);
+  if (!seen && !visible) return null;
   return (
     <LearnPracticeTab
       environmentId={environmentId}

@@ -6,7 +6,7 @@ import { resumeSearch, type useLearnLibrary } from "./useLearnLibrary";
 
 type Studio = ReturnType<typeof useLearnLibrary>;
 
-export const isReadableLearnCourse = (course: LearnLibraryCourse) =>
+const isReadableLearnCourse = (course: LearnLibraryCourse) =>
   course.issue !== "missing_folder" && course.issue !== "unreadable";
 
 export const courseWriting = (

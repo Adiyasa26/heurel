@@ -87,13 +87,18 @@ function OpenQuestion({
     <LearnNoteForm
       label={gt`Your question`}
       placeholder={gt`Ask about this passage`}
-      defaultText={question.question}
+      defaultText={notes.drafts.get(question.id) ?? question.question}
+      onEdit={(text) => notes.setDraft(question.id, text)}
       defaultPrivate={isPrivate}
       canChoosePrivacy={question.noteId === undefined}
       modelLabel={notes.modelLabel}
       problem={question.problem}
-      onCancel={() => notes.dropQuestion(question.id)}
+      onCancel={() => {
+        notes.setDraft(question.id, undefined);
+        notes.dropQuestion(question.id);
+      }}
       onAsk={(text, asPrivate) => {
+        notes.setDraft(question.id, undefined);
         notes.dropQuestion(question.id);
         notes.ask({
           noteId: question.noteId,

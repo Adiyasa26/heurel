@@ -1201,6 +1201,8 @@ describe("LearnSkillTreeCanvas multi-course foundation", () => {
       />,
     );
 
+    // The layer stands at 100% until the camera has fitted the course.
+    await expect.poll(zoomPercent).not.toBe(100);
     const first = zoomPercent();
     for (let step = 0; step < 12; step += 1) zoomWithWheel(200);
     await expect.poll(zoomPercent).toBe(12);

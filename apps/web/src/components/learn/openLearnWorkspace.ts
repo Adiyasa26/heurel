@@ -4,8 +4,12 @@ import type { ScopedProjectRef } from "@heurel/contracts/environment";
 
 import { useLearnStudioStore } from "../../learnStudioStore";
 import { readProject, waitForProject } from "../../state/entities";
-import { isSameLearnWorkspaceRoot } from "./learnPane.logic";
-import { learnTutorWorkspaceKey, writeLearnTutorThreadId } from "./learnTutor.logic";
+import { isSameLearnWorkspaceRoot, resolveLearnThreadTabs } from "./learnPane.logic";
+import {
+  learnTutorWorkspaceKey,
+  readLearnTutorThreadId,
+  writeLearnTutorThreadId,
+} from "./learnTutor.logic";
 
 export interface LearnWorkspaceTarget {
   readonly environmentId: EnvironmentId;
@@ -29,8 +33,30 @@ export function prepareLearnWorkspaceSwitch(target: {
   }
 }
 
+/** The chat on screen is a tab only by implication, so another one would drop it. */
+function keepShownChat(): void {
+  const studio = useLearnStudioStore.getState();
+  if (
+    studio.threadsView !== "chat" ||
+    studio.environmentId === null ||
+    studio.workspaceRoot === null
+  )
+    return;
+  const threadId = readLearnTutorThreadId(
+    learnTutorWorkspaceKey(studio.environmentId, studio.workspaceRoot),
+  );
+  const shown =
+    studio.activeDraftId !== null
+      ? ({ kind: "draft", draftId: studio.activeDraftId } as const)
+      : threadId !== null
+        ? ({ kind: "thread", threadId } as const)
+        : null;
+  studio.setThreadTabs(resolveLearnThreadTabs(studio.threadTabs, shown, () => true));
+}
+
 /** Opens a workspace thread inside Heurel's docked threads sidebar. */
 export function openThreadInLearnStudio(target: LearnWorkspaceTarget, threadId: ThreadId): void {
+  keepShownChat();
   prepareLearnWorkspaceSwitch(target);
   writeLearnTutorThreadId(
     learnTutorWorkspaceKey(target.environmentId, target.workspaceRoot),

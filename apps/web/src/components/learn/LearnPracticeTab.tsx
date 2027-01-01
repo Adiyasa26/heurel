@@ -379,33 +379,38 @@ export function LearnPracticeTab({
     },
   );
 
+  const openSession = useEffectEvent((requestedUrl: string) => {
+    const generation = sessionGenerationRef.current;
+    void startPracticeSession(requestedUrl, generation).then((outcome) => {
+      if (!outcome || sessionGenerationRef.current !== generation) return;
+      if (!outcome.ok) {
+        setOpenError(outcome.error);
+        return;
+      }
+      activeTabIdRef.current = outcome.tabId;
+      const latestUrl = lastRequestedUrlRef.current;
+      if (latestUrl && latestUrl !== requestedUrl) {
+        const parsedLatest = parseLearnPracticeUrl(latestUrl);
+        if (parsedLatest !== undefined) pendingNavUrlRef.current = parsedLatest.href;
+      }
+      setOpenError(null);
+      setOwnedTabId(outcome.tabId);
+    });
+  });
+
   const readInitialUrl = useEffectEvent(() => lastRequestedUrlRef.current ?? url);
   const readInitialExistingTabId = useEffectEvent(() => learnerSessions[0]?.tabId ?? null);
 
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- owns the learner-only preview session lifecycle for the mounted practice tab and closes all learner sessions on unmount
   useEffect(() => {
-    const generation = ++sessionGenerationRef.current;
+    sessionGenerationRef.current += 1;
     const initialUrl = readInitialUrl();
     lastRequestedUrlRef.current = initialUrl;
     const existingTabId = readInitialExistingTabId();
     if (existingTabId !== null) {
       activeTabIdRef.current = existingTabId;
     } else if (initialUrl) {
-      void startPracticeSession(initialUrl, generation).then((outcome) => {
-        if (!outcome || sessionGenerationRef.current !== generation) return;
-        if (!outcome.ok) {
-          setOpenError(outcome.error);
-          return;
-        }
-        activeTabIdRef.current = outcome.tabId;
-        const latestUrl = lastRequestedUrlRef.current;
-        if (latestUrl && latestUrl !== initialUrl) {
-          const parsedLatest = parseLearnPracticeUrl(latestUrl);
-          if (parsedLatest !== undefined) pendingNavUrlRef.current = parsedLatest.href;
-        }
-        setOpenError(null);
-        setOwnedTabId(outcome.tabId);
-      });
+      openSession(initialUrl);
     }
     return () => {
       sessionGenerationRef.current += 1;
@@ -430,25 +435,7 @@ export function LearnPracticeTab({
       }
       return;
     }
-    if (!openingRef.current) {
-      const generation = sessionGenerationRef.current;
-      const requestedUrl = url;
-      void startPracticeSession(requestedUrl, generation).then((outcome) => {
-        if (!outcome || sessionGenerationRef.current !== generation) return;
-        if (!outcome.ok) {
-          setOpenError(outcome.error);
-          return;
-        }
-        activeTabIdRef.current = outcome.tabId;
-        const latestUrl = lastRequestedUrlRef.current;
-        if (latestUrl && latestUrl !== requestedUrl) {
-          const parsedLatest = parseLearnPracticeUrl(latestUrl);
-          if (parsedLatest !== undefined) pendingNavUrlRef.current = parsedLatest.href;
-        }
-        setOpenError(null);
-        setOwnedTabId(outcome.tabId);
-      });
-    }
+    if (!openingRef.current) openSession(url);
   }, [url, isServerTab, isServerReady]);
 
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- flushes a lesson URL change that arrived while the initial practice tab session or server stream was still connecting
@@ -598,7 +585,12 @@ export function LearnPracticeTab({
     }
     setAddressError(null);
     onAddressChange?.(parsed.href);
-    if (!onAddressChange || parsed.href === url) navigateExistingTab(parsed.href);
+    if (onAddressChange && parsed.href !== url) return;
+    if (activeTabIdRef.current) navigateExistingTab(parsed.href);
+    else if (!openingRef.current) {
+      setOpenError(null);
+      openSession(parsed.href);
+    }
   };
 
   const dismissPrivacyBanner = () => {
@@ -849,9 +841,11 @@ export function LearnPracticeTab({
                     <T>Open in browser</T>
                   </Button>
                 ) : null}
-                <Button size="xs" variant="ghost-muted" onClick={handleClose}>
-                  <T>Close practice tab</T>
-                </Button>
+                {onClose ? (
+                  <Button size="xs" variant="ghost-muted" onClick={handleClose}>
+                    <T>Close practice tab</T>
+                  </Button>
+                ) : null}
               </div>
             </div>
           ) : !tabId && !url ? (

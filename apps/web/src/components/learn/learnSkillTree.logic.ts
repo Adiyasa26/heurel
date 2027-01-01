@@ -296,7 +296,7 @@ export const LEARN_SKILL_TREE_OVERVIEW_SCALE = 0.55;
 /** At or above this zoom, tokens also show the chosen analogy lens. */
 export const LEARN_SKILL_TREE_CUE_SCALE = 1.15;
 /** Space between a token and its label, and one label line: a title takes two. */
-export const LEARN_SKILL_LABEL_GAP = 8;
+const LEARN_SKILL_LABEL_GAP = 8;
 const PADDING = 56;
 
 /** Semantic zoom tier: overview (landmark labels only), detail (every label), cue (analogy line). */

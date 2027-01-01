@@ -216,7 +216,7 @@ export function useLearnHomeLists(
   };
 }
 
-export const toRef = ({ courseUid, lessonId, slug }: LearnIdeaLessonRef) => ({
+const toRef = ({ courseUid, lessonId, slug }: LearnIdeaLessonRef) => ({
   courseUid,
   slug,
   ...(lessonId ? { lessonId } : {}),
