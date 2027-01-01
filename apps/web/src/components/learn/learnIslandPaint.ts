@@ -53,10 +53,19 @@ type LandDraft = LearnLand["drafts"][number];
 
 const PLAIN = { places: [], main: [], links: [], chapterOf: [], done: [], written: 0 };
 
+/** Only what is drawn: the sketch names its picture, and a new review date needs no new one. */
+const drawnOf = ({
+  chapterOf,
+  links,
+  main,
+  places,
+  written,
+}: NonNullable<LandDraft["island"]>) => ({ chapterOf, links, main, places, written });
+
 export const learnCourseSketch = ({ color, island }: LandCourse): LearnIslandSketch =>
   island === undefined || island.places.length === 0
     ? plainLearnSketch(color)
-    : { kind: "course", color, ...island };
+    : { kind: "course", color, done: island.done, next: island.next, ...drawnOf(island) };
 
 export const learnDraftSketch = ({
   color,
@@ -64,7 +73,7 @@ export const learnDraftSketch = ({
 }: Pick<LandDraft, "color" | "island">): LearnIslandSketch =>
   island === undefined || island.places.length === 0
     ? { ...plainLearnSketch(color), kind: "draft" }
-    : { kind: "draft", color, done: [], ...island };
+    : { kind: "draft", color, done: [], ...drawnOf(island) };
 
 /** A simple round island. Its turn is all that tells two of them apart. */
 export function plainLearnSketch(turn: number): LearnIslandSketch {

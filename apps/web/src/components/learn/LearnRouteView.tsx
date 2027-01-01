@@ -1,5 +1,5 @@
 import { EnvironmentId } from "@heurel/contracts/baseSchemas";
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { Navigate, useNavigate, useRouter } from "@tanstack/react-router";
 import { T } from "gt-react";
 import { useProjects } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
@@ -98,7 +98,7 @@ function Studio({
   return (
     <LearnLibraryContext value={studio}>
       {home || search.planning || pending ? null : (
-        <LearnStudioSidebar activeWorkspaceRoot={workspaceRoot ?? null} activeDraftId={null} />
+        <LearnStudioSidebar activeWorkspaceRoot={workspaceRoot ?? null} />
       )}
       <SidebarInset className="flex h-dvh min-h-0 flex-col overflow-hidden" inert={background}>
         <HiddenThreadContext value={background ?? false}>
@@ -108,11 +108,14 @@ function Studio({
             ) : home ? (
               <LearnLibraryView />
             ) : pending ? (
-              <LearnPlanningView
-                key={pending.id}
-                search={{ env: environmentId, draft: pending.id }}
-                environmentId={environmentId}
-              />
+              // The course has no page before it is written.
+              background ? null : (
+                <Navigate
+                  to="/learn/new"
+                  search={{ env: environmentId, draft: pending.id }}
+                  replace
+                />
+              )
             ) : workspaceRoot && (studio.library || studio.failed) ? (
               <LearnWorkspaceView
                 key={project?.workspaceRoot ?? workspaceRoot}

@@ -721,6 +721,7 @@ describe("LearnKnowledge", () => {
           const saved = yield* knowledge.getLand({ live: false });
           const ready = saved.courses.find(({ courseUid }) => courseUid === "drafted")!;
           expect(spot(ready)).toEqual(spot(before.drafts[0]!));
+          expect(ready.island?.places).toHaveLength(4);
           expect(saved.drafts.map(spot)).toEqual([spot(before.drafts[1]!)]);
 
           const grown = yield* knowledge.getLand({ live: true });

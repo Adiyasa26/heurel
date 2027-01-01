@@ -4,7 +4,7 @@ Heurel's home is one map. Every course is an island, and its dots are lessons. L
 
 Click an island to open its course. The flag with **Resume** goes straight to the lesson you were in. A flag at the edge of the window belongs to an island further away: click it once to go there, and again to open.
 
-Drag to move. Hold `Ctrl` (or `Cmd`) and scroll to zoom, or use the buttons at the bottom right. With the keyboard, the arrow keys go from island to island and `Enter` opens one.
+Drag to move. Hold `Ctrl` (or `Cmd`) and scroll to zoom, or use the buttons at the bottom right. With the keyboard, the arrow keys go from island to island, `Enter` opens one, `F` shows all courses, and `H` goes back to where you were.
 
 ## The course panel
 
@@ -12,7 +12,7 @@ The arrow beside the search field, or `Cmd/Ctrl+B`, opens the list of your cours
 
 - Type to find a course or a lesson. The last result starts a new course about what you typed.
 - Drag a course to change the order. **…** beside a course holds everything else, such as pin, rename, archive, and **Other results…**.
-- Courses you archived wait at the bottom, with **Restore**.
+- Courses you archived wait at the bottom, with **Restore**. A search finds them too.
 - A copy of a course has no island of its own. You find it in this list, marked **Copy**.
 
 ## Reviews, mistakes and shared ideas

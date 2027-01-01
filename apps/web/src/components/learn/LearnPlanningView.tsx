@@ -164,7 +164,7 @@ function PlanningShell({
 }) {
   const home = useLearnHome(studio, false);
   const panel = useLearnPanel();
-  const lists = useLearnHomeLists(studio, home, !!panel.query.trim());
+  const lists = useLearnHomeLists(studio, home, !!panel.tab || !!panel.query.trim());
   const progress = useLearnMaking(studio.environmentId, draft);
   const entry = home.entries.find((e) => e.kind === "draft" && e.island.draft.id === draft?.id);
   return (

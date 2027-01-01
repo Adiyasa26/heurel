@@ -47,7 +47,10 @@ export function useLearnMaking(
       appAtomRegistry.refresh(query);
       appAtomRegistry.refresh(land);
     }, LOOK_EVERY_MS);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      appAtomRegistry.refresh(land);
+    };
   }, [environmentId, isWriting, query]);
   const nodes = tree?.nodes ?? [];
   const isWritten = (node: (typeof nodes)[number]) => node.readiness !== "planned";

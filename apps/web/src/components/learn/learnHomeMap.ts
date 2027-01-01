@@ -139,7 +139,7 @@ export function createLearnHomeMap(
     y: (bounds.top + bounds.bottom) / 2 + 7,
   });
   /** What the panels at the top leave free. */
-  const roomTop = () => Math.min(56, height * 0.12);
+  const roomTop = () => (width < 890 ? Math.min(100, height * 0.18) : Math.min(56, height * 0.12));
   const wholeZoom = () =>
     Math.min((width - 38) / landWidth(), (height - roomTop() - 50) / landHeight(), 1.31);
   const centered = (point: { readonly x: number; readonly y: number }, zoom: number) => ({
@@ -165,7 +165,10 @@ export function createLearnHomeMap(
     one.pictureKey = key;
     const image = one.picture;
     const show = (url: string | undefined) => {
-      if (url !== undefined && one.pictureKey === key) image.src = url;
+      if (one.pictureKey !== key) return;
+      // Without its picture, the island still shows its name.
+      image.toggleAttribute("data-failed", url === undefined);
+      if (url !== undefined) image.src = url;
     };
     const known = readLearnIslandPicture(key);
     if (known !== undefined) show(known);
@@ -488,6 +491,9 @@ export function createLearnHomeMap(
 
   const measureFlags = () => {
     const elementsOfFlags = [...flagLayer.querySelectorAll<HTMLElement>("[data-flag]")];
+    // An open list hides the flags, and what is hidden has no width.
+    const wasHidden = flagLayer.hidden;
+    flagLayer.hidden = false;
     for (const element of elementsOfFlags) {
       element.style.width = "";
       element.removeAttribute("data-away");
@@ -501,6 +507,7 @@ export function createLearnHomeMap(
       awayWidth: Math.min(282, element.offsetWidth + 12),
       isAway: undefined,
     }));
+    flagLayer.hidden = wasHidden;
   };
 
   const resize = () => {
@@ -703,6 +710,7 @@ export function createLearnHomeMap(
     /** After React drew `items`. `start` is the island that the map opens on. */
     setItems(items: ReadonlyArray<LearnHomeItem>, start: string | undefined) {
       const before = new Map(placed.map((one) => [one.island, one]));
+      const startBefore = find(startKey)?.item;
       const islands = new Map(
         [...world.querySelectorAll<HTMLElement>("[data-island]")].map((element) => [
           element.dataset.island!,
@@ -730,7 +738,13 @@ export function createLearnHomeMap(
           },
         ];
       });
-      const resumeArrived = followStart && start !== undefined && start !== startKey;
+      const startNow = items.find(({ key }) => key === (start ?? startKey));
+      const hasStartMoved =
+        followStart &&
+        startNow !== undefined &&
+        (startNow.key !== startBefore?.key ||
+          startNow.x !== startBefore.x ||
+          startNow.y !== startBefore.y);
       if (start !== undefined && start !== startKey) {
         startKey = start;
         saveStart(environmentId, start);
@@ -751,7 +765,7 @@ export function createLearnHomeMap(
       measure();
       if (width === 0) return;
       drawOverview();
-      if (hasView && resumeArrived && !showsAllAtStart()) show(startView());
+      if (hasView && hasStartMoved && !showsAllAtStart()) show(startView());
       else if (hasView) paint(true);
       else {
         hasView = true;

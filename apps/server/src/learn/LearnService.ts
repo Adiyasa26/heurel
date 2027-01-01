@@ -1363,6 +1363,8 @@ const islandFactsOf = ({ course, nodes, progress, results }: Assembled): LearnIs
     ),
   );
   const next = numbers.get(continueSlug({ course }, nodes, progress) ?? "");
+  // The lists over all courses leave out what the learner split off, so their counts do too.
+  const isListed = (lesson: number) => !nodes[lesson]!.isOverlaySplit;
   return {
     lessons: nodes.map((node, index) => ({
       slug: node.slug,
@@ -1377,9 +1379,11 @@ const islandFactsOf = ({ course, nodes, progress, results }: Assembled): LearnIs
     ...(next === undefined ? {} : { next }),
     reviews: nodes.flatMap(({ slug, status }, lesson) => {
       const dueAt = nodeProgress(progress, slug).fsrs?.dueAt;
-      return status === "owned" && dueAt !== undefined ? [{ lesson, dueAt }] : [];
+      return isListed(lesson) && status === "owned" && dueAt !== undefined
+        ? [{ lesson, dueAt }]
+        : [];
     }),
-    mistakes: numbersWhere((node) => mistaken.has(node.slug)),
+    mistakes: numbersWhere((node) => mistaken.has(node.slug)).filter(isListed),
   };
 };
 

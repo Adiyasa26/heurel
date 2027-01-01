@@ -4713,7 +4713,7 @@ code {
       }
     }
     &[data-far] [data-map="name"],
-    img:not([src]) ~ [data-map="name"] {
+    img:not([src], [data-failed]) ~ [data-map="name"] {
       visibility: hidden;
     }
   }

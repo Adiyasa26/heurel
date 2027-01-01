@@ -108,7 +108,7 @@ export function LearnBook({
   const gt = useGT();
   const drag = useVolumeDrag();
   const newLabel = gt({ context: "tag on a course that was never opened" })`New`;
-  const progress = gt`${{ done: mastered }} / ${{ total }} mastered`;
+  const progress = gt`${{ done: mastered }} / ${{ total }} understood`;
   const tagText = statusTag?.label ?? (fresh ? newLabel : null);
   const mastery = tagText ? `${tagText}. ${progress}` : progress;
   const look = learnBookLook(seed);

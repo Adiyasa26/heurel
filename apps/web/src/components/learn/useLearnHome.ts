@@ -79,7 +79,11 @@ function useLearnLand(environmentId: EnvironmentId, isWriting: boolean, hasLibra
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") appAtomRegistry.refresh(saved);
     }, WRITING_EVERY_MS);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      // Once more for what was written last.
+      appAtomRegistry.refresh(saved);
+    };
   }, [isSupported, isWriting, saved]);
   return {
     land: AsyncResult.getOrElse(result, () => null),
@@ -152,7 +156,11 @@ export function useLearnHome(studio: Studio, refreshWriting = true) {
   const current = useCurrentLearnCourse(studio) ?? undefined;
   const { isSettled, land } = useLearnLand(
     environmentId,
-    refreshWriting && drafts.some((draft) => draft.phase === "generating"),
+    refreshWriting &&
+      (drafts.some((draft) => draft.phase === "generating") ||
+        !!library?.courses.some((course) =>
+          isLearnChapterWritingOpen(courseWriting(writing, course) || undefined),
+        )),
     library !== null,
   );
   const inks = useLearnIslandInks();

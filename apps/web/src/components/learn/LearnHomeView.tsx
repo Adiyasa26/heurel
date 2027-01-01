@@ -1,7 +1,9 @@
+import { useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { LocateFixedIcon, MaximizeIcon, MinusIcon, PlusIcon } from "lucide-react";
 import { useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { isAppModalPage } from "../sidebar/mainAppLocation";
 import { LearnCorner } from "./LearnCorner";
 import { LearnPanel } from "./LearnPanel";
 import { LearnShell, useLearnPanel } from "./LearnShell";
@@ -9,16 +11,9 @@ import { useLearnHomeLists } from "./useLearnHomeLists";
 import { LearnHomeTabs, LearnMapLabels, type LearnMapList } from "./LearnHomeLists";
 
 import { Button } from "../ui/button";
-import {
-  Dialog,
-  DialogPopup,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from "../ui/dialog";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
+import { LearnReconnectDialog } from "./LearnReconnectDialog";
 import { LearnFirstCourse } from "./LearnFirstCourse";
 import { LearnHomeFlag, LearnHomeIsland } from "./LearnHomeIsland";
 import { createLearnHomeMap, type LearnHomeMap, type LearnHomeItem } from "./learnHomeMap";
@@ -117,6 +112,7 @@ function HomeMap({
   readonly home: LearnHome;
 }) {
   const gt = useGT();
+  const router = useRouter();
   const { entries, items } = home;
   const { environmentId } = studio;
   const root = useRef<HTMLDivElement>(null);
@@ -186,7 +182,8 @@ function HomeMap({
         event.ctrlKey ||
         event.metaKey ||
         event.altKey ||
-        event.isComposing
+        event.isComposing ||
+        isAppModalPage(router.state.location.pathname)
       )
         return;
       const target = event.target;
@@ -202,6 +199,8 @@ function HomeMap({
       if (event.key === "+" || event.key === "=") camera.zoomBy(1.25);
       else if (event.key === "-") camera.zoomBy(0.8);
       else if (event.key === "0") camera.showFullSize();
+      else if (event.key.toLowerCase() === "f") camera.showAll();
+      else if (event.key.toLowerCase() === "h") camera.showStart();
       else if (!camera.press(event.key)) return;
       event.preventDefault();
     };
@@ -211,7 +210,7 @@ function HomeMap({
       camera.destroy();
       map.current = null;
     };
-  }, [environmentId, pick]);
+  }, [environmentId, pick, router]);
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- measure the committed flags and place the islands before paint
   useLayoutEffect(() => map.current?.setItems(home.items, home.start), [home]);
 
@@ -293,36 +292,7 @@ function HomeMap({
         />
       </div>
       {missing && (
-        <Dialog
-          open
-          onOpenChange={(value) => {
-            if (!value) setMissing(null);
-          }}
-        >
-          <DialogPopup>
-            <DialogHeader>
-              <DialogTitle>
-                <T>Reconnect course folder</T>
-              </DialogTitle>
-              <DialogDescription>
-                <T>Restore the folder on the computer that hosts this course, then try again.</T>
-              </DialogDescription>
-            </DialogHeader>
-            <p dir="ltr" className="px-5 text-sm wrap-anywhere select-text">
-              {missing}
-            </p>
-            <DialogFooter>
-              <Button
-                onClick={() => {
-                  studio.refresh();
-                  setMissing(null);
-                }}
-              >
-                <T>Try again</T>
-              </Button>
-            </DialogFooter>
-          </DialogPopup>
-        </Dialog>
+        <LearnReconnectDialog studio={studio} folder={missing} onClose={() => setMissing(null)} />
       )}
     </>
   );

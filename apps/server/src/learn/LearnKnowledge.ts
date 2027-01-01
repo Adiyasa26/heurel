@@ -23,6 +23,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 
+import { isLearnChapterWritingOpen } from "./LearnChapterWriter.ts";
 import * as LearnDraftRepository from "./LearnDraftRepository.ts";
 import type { LearnError } from "./LearnErrors.ts";
 import {
@@ -364,6 +365,15 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** The note about a course that its last reading answered. */
+  const readFor = new Map<string, string>();
+  /** A tutor has written in the course since its picture was saved, or is at it now. */
+  const hasGrown = (course: RegistryEntry, picture: Entry | undefined, isFromDraft: boolean) => {
+    if (isLearnChapterWritingOpen(course.writing)) return true;
+    if (readFor.get(course.courseUid) === course.updatedAt) return false;
+    return picture === undefined ? isFromDraft : picture.readAt < course.updatedAt;
+  };
+
   const getLand: LearnKnowledge["Service"]["getLand"] = Effect.fn("LearnKnowledge.getLand")(
     function* ({ live }) {
       const liveCourses = live ? yield* refreshedCourses : undefined;
@@ -388,7 +398,11 @@ const make = Effect.gen(function* () {
         Effect.fnUntraced(function* (entry) {
           const { courseUid } = entry;
           if (pending.has(courseUid)) return [];
-          const picture = yield* store.getCourse(courseUid);
+          let picture = yield* store.getCourse(courseUid);
+          if (!live && hasGrown(entry, picture, writtenFrom.has(courseUid))) {
+            readFor.set(courseUid, entry.updatedAt);
+            picture = (yield* readCourse(entry)) ?? picture;
+          }
           if (picture === undefined && !known.has(courseUid) && !writtenFrom.has(courseUid)) {
             return [];
           }
