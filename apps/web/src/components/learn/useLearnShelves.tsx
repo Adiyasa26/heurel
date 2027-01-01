@@ -1,6 +1,5 @@
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
 import {
-  findLearnCourseWriting,
   isLearnChapterWritingOpen,
   isLearnChapterWritingPaused,
   type LearnWritingState,
@@ -8,10 +7,9 @@ import {
 import { resolvePendingThreadAttention } from "@heurel/client-runtime/state/thread-requests";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { LearnDraft, LearnLibraryCourse } from "@heurel/contracts/learn";
-import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useChildThreadInputs, useQuietThreadShell } from "~/state/entities";
-import { LearnBook, type LearnBookCoverAction, type LearnBookStatusTag } from "./LearnBookSpine";
+import { LearnBook, type LearnBookStatusTag } from "./LearnBookSpine";
 import { LearnDraftFolder } from "./LearnDraftFolder";
 import type { ShelfItem } from "./LearnShelfDrag";
 import {
@@ -21,57 +19,13 @@ import {
   shelfKey,
   sortLearnShelf,
 } from "./learnLibrary.logic";
-import { isSameLearnWorkspaceRoot } from "./learnPane.logic";
+import { courseWriting, isReadableLearnCourse } from "./learnCurrentCourse";
 import { useLearnAgent } from "./useLearnAgent";
-import { learnRequestError, resumeSearch, type useLearnLibrary } from "./useLearnLibrary";
+import { learnRequestError, type useLearnLibrary } from "./useLearnLibrary";
 import { useLearnVolumeMenu } from "./useLearnVolumeMenu";
 
 export type LearnVolume = LearnDraft | LearnLibraryCourse;
 type Studio = ReturnType<typeof useLearnLibrary>;
-
-const isReadableLearnCourse = (course: LearnLibraryCourse) =>
-  course.issue !== "missing_folder" && course.issue !== "unreadable";
-
-const courseWriting = (state: LearnWritingState | null | undefined, course: LearnLibraryCourse) =>
-  state != null
-    ? findLearnCourseWriting(state, course)
-    : course.writing?.moved === true
-      ? undefined
-      : course.writing;
-
-/** The course to go on with, or the only course of a new library, and how to open it. */
-export function useCurrentLearnCourse(studio: Studio) {
-  const navigate = useNavigate();
-  const { library, groups, environmentId } = studio;
-  const readable = [...groups.active, ...groups.completed].filter(isReadableLearnCourse);
-  const resume = library?.resume;
-  const last =
-    resume &&
-    readable.find(
-      (course) =>
-        course.courseUid === resume.courseUid &&
-        isSameLearnWorkspaceRoot(course.workspaceRoot, resume.workspaceRoot),
-    );
-  if (last)
-    return {
-      course: last,
-      action: "resume",
-      lesson: resume.nodeTitle ?? resume.nodeSlug,
-      open: () => void navigate({ to: "/learn", search: resumeSearch(environmentId, resume) }),
-    } as const;
-  const only = readable.length === 1 ? readable[0] : undefined;
-  const isUntouched = only?.status === "active" && !only.lastActiveAt && !only.resultsIssue;
-  return !resume && isUntouched
-    ? ({
-        course: only,
-        action: "start",
-        lesson: only.nextNodeTitle,
-        open: () => void studio.openCourse(only),
-      } as const)
-    : null;
-}
-
-export type CurrentLearnCourse = NonNullable<ReturnType<typeof useCurrentLearnCourse>>;
 
 function LearnLibraryCourseBook({
   environmentId,
@@ -81,9 +35,6 @@ function LearnLibraryCourseBook({
   subtitle,
   disabled,
   active,
-  size,
-  cover,
-  tagged,
   onClick,
 }: {
   readonly environmentId: EnvironmentId;
@@ -93,9 +44,6 @@ function LearnLibraryCourseBook({
   readonly subtitle: string | undefined;
   readonly disabled: boolean;
   readonly active: boolean;
-  readonly size: "case" | "compact";
-  readonly cover: LearnBookCoverAction | undefined;
-  readonly tagged: boolean;
   readonly onClick: () => void;
 }) {
   const gt = useGT();
@@ -132,9 +80,6 @@ function LearnLibraryCourseBook({
       fresh={isNewLearnCourse(course)}
       statusTag={statusTag}
       active={active}
-      size={size}
-      cover={cover}
-      tagged={tagged}
       onClick={onClick}
     />
   );
@@ -145,14 +90,10 @@ export function useLearnShelves(
   studio: Studio,
   {
     query,
-    size,
-    current,
     isActive = () => false,
     onOpen,
   }: {
     readonly query: string;
-    readonly size: "case" | "compact";
-    readonly current?: CurrentLearnCourse | null;
     readonly isActive?: (item: LearnVolume) => boolean;
     readonly onOpen?: (() => void) | undefined;
   },
@@ -180,9 +121,6 @@ export function useLearnShelves(
     return course.nextNodeTitle ? gt`Next up · ${{ lesson: course.nextNodeTitle }}` : course.goal;
   };
 
-  const isCurrent = (item: LearnVolume) => !!current && item === current.course;
-  const isTagged = (item: LearnVolume) =>
-    "courseUid" in item && (!!courseWriting(studio.writing, item) || isNewLearnCourse(item));
   const volume = (item: LearnVolume): ShelfItem => {
     const seed = shelfKey(item);
     const title = "id" in item ? draftTitle(item) : item.title;
@@ -199,7 +137,6 @@ export function useLearnShelves(
             environmentId={studio.environmentId}
             draft={item}
             active={isActive(item)}
-            orientation={size === "case" ? "shelf" : "compact"}
             agent={agentFor(item.modelSelection)}
             onClick={() => {
               onOpen?.();
@@ -215,13 +152,9 @@ export function useLearnShelves(
             subtitle={courseNote(item)}
             disabled={!isReadableLearnCourse(item)}
             active={isActive(item)}
-            size={size}
-            cover={isCurrent(item) ? current! : undefined}
-            tagged={isTagged(item)}
             onClick={() => {
               onOpen?.();
-              if (isCurrent(item)) current!.open();
-              else void studio.openCourse(item);
+              void studio.openCourse(item);
             }}
           />
         ),
@@ -236,8 +169,6 @@ export function useLearnShelves(
     archivedCourses: filterLibrary(studio.groups.archived, query),
     archivedDrafts: filterLibrary(studio.archivedDrafts, query, draftTitle),
     volume,
-    isCurrent,
-    isTagged,
     feedback,
     dragging: {
       disabled: !!query.trim() || !studio.permissions.canUpdateShelf || !!studio.arranging,

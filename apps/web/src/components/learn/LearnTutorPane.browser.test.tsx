@@ -59,7 +59,7 @@ import { environmentShell } from "~/state/shell";
 import { SidebarProvider } from "../ui/sidebar";
 import { CourseDetailsCard } from "./CourseDetailsCard";
 import { type LearnActivityTarget, LearnCourseGeneration } from "./LearnCourseGeneration";
-import { LearnBookcase } from "./LearnBookcase";
+import { LearnLibraryCollection } from "./LearnLibraryCollection";
 import { LearnPlanningView } from "./LearnPlanningView";
 import {
   LearnCourseWritingStatus,
@@ -639,11 +639,10 @@ it("shows tutor approval and helper question states on the generation page and l
     return (
       <LearnLibraryContext value={studio}>
         <div className="flex h-screen flex-col">
-          <LearnBookcase studio={studio} query="" current={null} />
+          <LearnLibraryCollection query="" activeWorkspaceRoot={null} activeDraftId={null} />
           <LearnPlanningView
             search={{ draft: generatingDraft.id }}
             environmentId={ENVIRONMENT_ID}
-            hasSidebar={false}
           />
         </div>
       </LearnLibraryContext>
@@ -718,7 +717,7 @@ it("shows tutor approval and helper question states on the generation page and l
     </AppAtomRegistryProvider>,
   );
   await expect.element(screen.getByText("Your course plan is saved.")).toBeVisible();
-  expect(screen.container.querySelector(".learn-binding")?.getAttribute("data-status")).toBe(
+  expect(screen.container.querySelector(".learn-panorama")?.getAttribute("data-status")).toBe(
     "question",
   );
 });
@@ -1442,11 +1441,9 @@ it("drives staged chapter writing states over the real stream, preserves focus, 
                 maximized={false}
                 layoutControls={null}
               />
-              <LearnBookcase
-                studio={{ ...studio, groups: groupCourses(taggedCourses) }}
-                query=""
-                current={null}
-              />
+              <LearnLibraryContext value={{ ...studio, groups: groupCourses(taggedCourses) }}>
+                <LearnLibraryCollection query="" activeWorkspaceRoot={null} activeDraftId={null} />
+              </LearnLibraryContext>
             </div>
           </LearnLibraryContext>
         </SidebarProvider>

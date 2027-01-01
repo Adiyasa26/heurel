@@ -75,7 +75,7 @@ import {
   resolveLearnProject,
 } from "./learn/openLearnWorkspace";
 import { useLearnStudioStore } from "../learnStudioStore";
-import { useNavigateToLibrary } from "./sidebar/mainAppLocation";
+import { hasLearnPanel, toggleLearnPanel, useNavigateToLibrary } from "./sidebar/mainAppLocation";
 import { Kbd } from "./ui/kbd";
 import {
   desktopLearnOverlay,
@@ -590,6 +590,9 @@ function OpenCommandPaletteDialog(props: {
             : null;
   const activeCopyThreadOrDraft =
     activeThread ?? (paletteRouteTarget?.kind === "draft" ? activeDraftThread : null);
+  const learnPanel = useLocation({
+    select: (location) => hasLearnPanel(location.pathname, location.search),
+  });
   const learnEnv = useLocation({ select: (location) => location.search.env });
   const libraryEnv =
     environments.find((e) => e.environmentId === learnEnv)?.environmentId ??
@@ -1982,14 +1985,34 @@ function OpenCommandPaletteDialog(props: {
   actionItems.push({
     kind: "action",
     value: "action:learn",
-    searchTerms: ["learn", "course", "study", "tutorial", "tree", "lesson", "heurel learn"],
-    title: gt`Library`,
+    searchTerms: [
+      "learn",
+      "course",
+      "study",
+      "tutorial",
+      "tree",
+      "lesson",
+      "library",
+      "map",
+      "heurel learn",
+    ],
+    title: gt`All courses`,
     icon: <BookOpenIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
       await navigateToLibrary(libraryEnv ?? undefined);
     },
   });
 
+  if (learnPanel)
+    actionItems.push({
+      kind: "action",
+      value: "action:learn-panel",
+      shortcutCommand: "sidebar.toggle",
+      title: gt`Toggle course panel`,
+      searchTerms: ["sidebar", "courses", "learn", "panel"],
+      icon: <BookOpenIcon className={ITEM_ICON_CLASS} />,
+      run: async () => toggleLearnPanel(),
+    });
   const resume = library?.resume;
   if (libraryEnv && resume)
     actionItems.push({

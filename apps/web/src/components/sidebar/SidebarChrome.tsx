@@ -298,7 +298,7 @@ function UtilityDot({ className }: { readonly className: string }) {
 }
 
 /** The app pages reached from the sidebar's footer, or from the header of a page without one. */
-function useUtilityEntries(): readonly UtilityEntry[] {
+export function useUtilityEntries(): readonly UtilityEntry[] {
   const gt = useGT();
   const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
   const isWrappedUnopened = useWrappedUnopened();
@@ -402,38 +402,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({ learn }: { learn: 
     </SidebarMenu>
   );
 });
-
-/** What the sidebar's footer offers, for the header of a page that has no sidebar. */
-export function LearnHeaderUtilities() {
-  const navigate = useNavigate();
-  const entries = useUtilityEntries();
-  return (
-    <>
-      <SidebarThreadUndoNotice placement="topbar" />
-      <SidebarUpdateArchitectureWarning placement="topbar" />
-      <SidebarHostPressureWarning placement="topbar" />
-      <SidebarProviderUpdatePill placement="topbar" />
-      <SidebarUpdatePill placement="topbar" />
-      {entries.toReversed().map(({ id, icon, label, to }) => (
-        <SharedTooltipTrigger
-          key={id}
-          side="bottom"
-          label={label}
-          render={
-            <Button
-              size="icon-sm"
-              variant="ghost-muted"
-              aria-label={label}
-              onClick={() => void navigate({ to })}
-            />
-          }
-        >
-          {icon}
-        </SharedTooltipTrigger>
-      ))}
-    </>
-  );
-}
 
 export const SidebarChromeFooter = memo(function SidebarChromeFooter({
   isElectron,

@@ -487,6 +487,8 @@ describe("LearnSkillTreeCanvas", () => {
   it("opens a newly loaded course on its focused first view instead of the old pan and zoom", async () => {
     await using _viewport = await widenViewport();
     await using screen = await render(<Harness graph width={WIDE} />);
+    // 100 until the map has measured its room.
+    await expect.poll(zoomPercent).not.toBe(100);
     const first = zoomPercent();
     await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
     await expect.poll(zoomPercent).toBeLessThan(first);

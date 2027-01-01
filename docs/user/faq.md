@@ -50,7 +50,7 @@ Chats, settings, and sign-ins are not copied, so each course starts a new tutor 
 
 Your results are saved inside the course folder, and Heurel keeps safety copies outside it. If you put an old folder back, or the results in the folder are gone or damaged, Heurel does not guess. It shows the results it found, with their dates and finished lessons, and you choose.
 
-No choice deletes anything. If you picked the wrong one, open the course menu in the library and choose **Other results…**. You can read the course before you choose, but new answers are not saved.
+No choice deletes anything. If you picked the wrong one, open the course panel on the home map, press **…** beside the course, and choose **Other results…**. You can read the course before you choose, but new answers are not saved.
 
 If you gave an answer before you chose other results, Heurel does not put it into them by itself. It asks whether to save the answer there or to discard it. Answers that wait are kept only while the app is open.
 

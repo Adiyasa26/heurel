@@ -134,6 +134,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   learnSourceConflicts: Schema.optionalKey(Schema.Boolean),
   /** Serves `learn.getFreshness` and its siblings, and the `learnMonthlyCheckEnabled` setting. */
   learnFreshness: Schema.optionalKey(Schema.Boolean),
+  /** Serves `learn.getLand`, the map of all courses. */
+  learnLand: Schema.optionalKey(Schema.Boolean),
   /** `webPageReader.*`, and the `webPageReader` setting. */
   webPageReader: Schema.optionalKey(Schema.Boolean),
   fileAttachments: Schema.optionalKey(

@@ -1,3 +1,4 @@
+import { IsoDateTime, NonNegativeInt } from "@heurel/contracts/baseSchemas";
 import { LearnCourseUid, LearnKnowledgeCourse } from "@heurel/contracts/learn";
 import { writeFileStringAtomically } from "@heurel/shared/atomicWrite";
 import * as KeyedLock from "@heurel/shared/KeyedLock";
@@ -16,6 +17,27 @@ import { LearnStorageError } from "./LearnErrors.ts";
 import { EMPTY_IDEA_LINKS, LearnIdeaLinks } from "./learnIdeas.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 
+/** What the map of all courses draws of a course. Lessons are numbers in `lessons`. */
+const LearnIslandFacts = Schema.Struct({
+  lessons: Schema.Array(
+    Schema.Struct({
+      slug: Schema.String,
+      lessonId: Schema.optionalKey(Schema.String),
+      chapter: Schema.String,
+    }),
+  ),
+  /** Those of them that the course itself has. Lessons that the learner added come after these. */
+  authored: NonNegativeInt,
+  main: Schema.Array(NonNegativeInt),
+  links: Schema.Array(Schema.Tuple([NonNegativeInt, NonNegativeInt])),
+  written: NonNegativeInt,
+  done: Schema.Array(NonNegativeInt),
+  next: Schema.optionalKey(NonNegativeInt),
+  reviews: Schema.Array(Schema.Struct({ lesson: NonNegativeInt, dueAt: IsoDateTime })),
+  mistakes: Schema.Array(NonNegativeInt),
+});
+export type LearnIslandFacts = typeof LearnIslandFacts.Type;
+
 /** What is kept of a course. Where it is and whether it is archived comes from the registry. */
 const LearnKnowledgeEntry = Schema.Struct({
   version: Schema.Literal(1),
@@ -26,6 +48,8 @@ const LearnKnowledgeEntry = Schema.Struct({
   readAt: LearnKnowledgeCourse.fields.createdAt,
   chapters: LearnKnowledgeCourse.fields.chapters,
   lessons: LearnKnowledgeCourse.fields.lessons,
+  /** Missing in a file from before the map of all courses. */
+  island: Schema.optionalKey(LearnIslandFacts),
 });
 export type LearnKnowledgeEntry = typeof LearnKnowledgeEntry.Type;
 

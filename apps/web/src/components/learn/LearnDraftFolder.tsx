@@ -10,21 +10,18 @@ import {
   learnDraftDisplayTitle,
   learnPaperStatus,
 } from "./learnLibrary.logic";
-import { LearnShelfMark } from "./LearnBookSpine";
 import { LearnPaperStack, paperStatusLabel, type LearnPaperStackProps } from "./LearnPaperStack";
 import { useVolumeDrag } from "./LearnShelfDrag";
 
 export function LearnDraftFolder({
   environmentId,
   draft,
-  orientation,
   agent: chosen,
   active,
   onClick,
 }: {
   environmentId: EnvironmentId;
   draft: LearnDraft;
-  orientation: "shelf" | "compact";
   agent: LearnPaperStackProps["agent"];
   active: boolean;
   onClick: () => void;
@@ -45,9 +42,7 @@ export function LearnDraftFolder({
   return (
     <SharedTooltipTrigger
       side="bottom"
-      sideOffset={orientation === "shelf" ? 18 : 4}
-      className={orientation === "shelf" ? "data-[side=top]:-translate-y-6" : undefined}
-      disabled={orientation === "shelf" ? false : undefined}
+      sideOffset={4}
       label={
         <>
           <span dir="auto" className="wrap-anywhere">
@@ -63,7 +58,7 @@ export function LearnDraftFolder({
           {...drag}
           type="button"
           data-slot="learn-book"
-          data-orientation={orientation}
+          data-orientation="compact"
           aria-current={active ? "page" : undefined}
           aria-label={gt`${{ title }}, draft`}
           aria-description={agent ? `${description}. ${agent.label}` : description}
@@ -73,14 +68,7 @@ export function LearnDraftFolder({
         />
       }
     >
-      {attention && <LearnShelfMark kind="waiting" />}
-      <LearnPaperStack
-        seed={draft.id}
-        title={title}
-        status={status}
-        agent={agent}
-        size={orientation}
-      />
+      <LearnPaperStack seed={draft.id} title={title} status={status} agent={agent} />
     </SharedTooltipTrigger>
   );
 }

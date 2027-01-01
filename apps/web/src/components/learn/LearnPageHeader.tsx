@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import type { ComponentPropsWithoutRef, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
@@ -11,7 +11,6 @@ import {
   WorkspaceBreadcrumbSeparator,
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
-import { WorkspacePageHeader } from "../WorkspacePageHeader";
 
 /**
  * The start of every Learn page header: the brand and history while no sidebar shows them, then
@@ -79,41 +78,5 @@ export function LearnBreadcrumbButton({
     >
       <WorkspaceBreadcrumbText>{children}</WorkspaceBreadcrumbText>
     </button>
-  );
-}
-
-/** Library and course planning share this header: brand, breadcrumb, then page actions. */
-export function LearnPageHeader({
-  hasSidebar,
-  breadcrumb,
-  actions,
-  className,
-  ...props
-}: Omit<ComponentPropsWithoutRef<"header">, "children"> & {
-  /** `false` puts the brand where a page with a sidebar shows it, so it never moves between them. */
-  readonly hasSidebar: boolean;
-  readonly breadcrumb: ReactNode;
-  readonly actions?: ReactNode;
-}) {
-  return (
-    <WorkspacePageHeader
-      data-slot="learn-workspace-header"
-      electron={isElectron}
-      reserveNativeControls={isElectron}
-      hasSidebar={hasSidebar}
-      className={cn(
-        "relative justify-between max-sm:gap-1",
-        !hasSidebar && "sm:pl-(--workspace-titlebar-content-left)",
-        className,
-      )}
-      {...props}
-    >
-      <LearnHeading hasSidebar={hasSidebar}>{breadcrumb}</LearnHeading>
-      {actions ? (
-        <div className="relative z-10 flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag]">
-          {actions}
-        </div>
-      ) : null}
-    </WorkspacePageHeader>
   );
 }

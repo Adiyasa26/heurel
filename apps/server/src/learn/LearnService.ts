@@ -108,6 +108,7 @@ import {
   parseSafeCheckArgv,
 } from "@heurel/shared/learnCompiler";
 import { computeFsrsRetrievability, isFsrsDue, reviewFsrsCard } from "@heurel/shared/learnFsrs";
+import { learnIslandOf } from "@heurel/shared/learnIsland";
 import { type LearnKnowledgeFacts, learnKnowledgeResults } from "@heurel/shared/learnKnowledge";
 import type { LearnNotebookCourse } from "@heurel/shared/learnNotebook";
 import { parseLearnPracticeUrl } from "@heurel/shared/learnPracticeUrl";
@@ -209,6 +210,7 @@ import {
 } from "./learnLessonRules.ts";
 import { decodeConnectedCourseFile, matchLessons } from "./learnConnectedCourseFile.ts";
 import { makeLearnMaterialFiles } from "./learnMaterialFiles.ts";
+import type { LearnIslandFacts } from "./LearnKnowledgeStore.ts";
 import * as LearnOverlayService from "./LearnOverlayService.ts";
 import {
   gradeLearnPretest,
@@ -574,6 +576,7 @@ export interface LearnCourseKnowledge extends Pick<
   "courseId" | "title" | "chapters" | "lessons"
 > {
   readonly courseUid?: string | undefined;
+  readonly island: LearnIslandFacts;
 }
 
 interface CourseNode {
@@ -1344,6 +1347,46 @@ const continueSlug = (
     courseCompletion: courseCompletionOf(nodes, progress),
   });
 
+const isDone = (node: AssembledNode, progress: LearnOverlayService.LearnProgress) => {
+  const { readAt, testedOut } = nodeProgress(progress, node.slug);
+  return isLearnNodeDone({ ...node, readAt, testedOut });
+};
+
+const islandFactsOf = ({ course, nodes, progress, results }: Assembled): LearnIslandFacts => {
+  const numbers = new Map(nodes.map((node, index) => [node.slug, index]));
+  const { lessons, links } = learnIslandOf(nodes);
+  const numbersWhere = (test: (node: AssembledNode) => boolean) =>
+    nodes.flatMap((node, index) => (test(node) ? [index] : []));
+  const mistaken = new Set(
+    (progress.mistakes ?? []).flatMap(({ nodeSlug, status }) =>
+      status === "active" || status === "retrying" ? [nodeSlug] : [],
+    ),
+  );
+  const next = numbers.get(continueSlug({ course }, nodes, progress) ?? "");
+  // The lists over all courses leave out what the learner split off, so their counts do too.
+  const isListed = (lesson: number) => !nodes[lesson]!.isOverlaySplit;
+  return {
+    lessons: nodes.map((node, index) => ({
+      slug: node.slug,
+      ...lessonIdOf({ results }, node),
+      chapter: lessons[index]!.chapter,
+    })),
+    authored: nodes.filter((node) => !node.isOverlaySplit).length,
+    main: lessons.flatMap(({ main }, index) => (main ? [index] : [])),
+    links: links.map(([from, to]) => [numbers.get(from)!, numbers.get(to)!]),
+    written: numbersWhere((node) => node.readiness !== "planned").length,
+    done: numbersWhere((node) => isDone(node, progress)),
+    ...(next === undefined ? {} : { next }),
+    reviews: nodes.flatMap(({ slug, status }, lesson) => {
+      const dueAt = nodeProgress(progress, slug).fsrs?.dueAt;
+      return isListed(lesson) && status === "owned" && dueAt !== undefined
+        ? [{ lesson, dueAt }]
+        : [];
+    }),
+    mistakes: numbersWhere((node) => mistaken.has(node.slug)).filter(isListed),
+  };
+};
+
 const toCourseMap = (described: DescribedCourse): LearnCourseResults.LearnCourseMap => ({
   map: described.map,
   overview: (progress) => {
@@ -1354,7 +1397,7 @@ const toCourseMap = (described: DescribedCourse): LearnCourseResults.LearnCourse
     };
     return {
       title: described.course.title,
-      finished: nodes.filter((node) => node.status === "owned").length,
+      finished: nodes.filter((node) => isDone(node, progress)).length,
       total: nodes.length,
       activeLesson: refOf(progress.activeNodeSlug),
       nextLesson: refOf(continueSlug(described, nodes, progress)),
@@ -1553,7 +1596,7 @@ const nextNodeProgressAfterCheck = (input: {
   };
 };
 
-const lessonIdOf = ({ results }: Assembled, { slug }: AssembledNode) => {
+const lessonIdOf = ({ results }: Pick<Assembled, "results">, { slug }: AssembledNode) => {
   const lessonId = results.lessonIds.get(slug);
   return lessonId === undefined ? {} : { lessonId };
 };
@@ -2926,6 +2969,7 @@ const make = Effect.gen(function* () {
         hasCheck: node.hasCheck,
         ...shown[index]!,
       })),
+      island: islandFactsOf(state),
     };
     return { knowledge, resultsKey: LearnCourseResults.learnResultsKeyOf(looked.found) };
   });

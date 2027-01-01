@@ -87,6 +87,12 @@ describe("RPC authorization scopes", () => {
     }
   });
 
+  it("gives the map of all courses to everyone who gets the list of courses", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.learnGetLand)).toBe(
+      requiredScopeForRpcMethod(WS_METHODS.learnListLibrary),
+    );
+  });
+
   it("lets readers see connected courses and shared ideas, and requires operate access to change them", () => {
     for (const method of [
       WS_METHODS.learnGetTree,

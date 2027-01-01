@@ -1,5 +1,5 @@
 import { EnvironmentId } from "@heurel/contracts/baseSchemas";
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { Navigate, useNavigate, useRouter } from "@tanstack/react-router";
 import { T } from "gt-react";
 import { useProjects } from "~/state/entities";
 import { usePrimaryEnvironmentId } from "~/state/environments";
@@ -97,26 +97,25 @@ function Studio({
   const home = isLearnLibraryHome(search);
   return (
     <LearnLibraryContext value={studio}>
-      {home ? null : (
-        <LearnStudioSidebar
-          activeWorkspaceRoot={search.planning || pending ? null : (workspaceRoot ?? null)}
-          activeDraftId={search.planning ? (search.draft ?? null) : (pending?.id ?? null)}
-        />
+      {home || search.planning || pending ? null : (
+        <LearnStudioSidebar activeWorkspaceRoot={workspaceRoot ?? null} />
       )}
       <SidebarInset className="flex h-dvh min-h-0 flex-col overflow-hidden" inert={background}>
         <HiddenThreadContext value={background ?? false}>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {search.planning ? (
-              <LearnPlanningView search={search} environmentId={environmentId} hasSidebar />
+              <LearnPlanningView search={search} environmentId={environmentId} />
             ) : home ? (
               <LearnLibraryView />
             ) : pending ? (
-              <LearnPlanningView
-                key={pending.id}
-                search={{ env: environmentId, draft: pending.id }}
-                environmentId={environmentId}
-                hasSidebar
-              />
+              // The course has no page before it is written.
+              background ? null : (
+                <Navigate
+                  to="/learn/new"
+                  search={{ env: environmentId, draft: pending.id }}
+                  replace
+                />
+              )
             ) : workspaceRoot && (studio.library || studio.failed) ? (
               <LearnWorkspaceView
                 key={project?.workspaceRoot ?? workspaceRoot}
@@ -138,7 +137,7 @@ function Studio({
                   <>
                     <T>This course is unavailable in this library.</T>
                     <Button onClick={studio.home}>
-                      <T>Back to Library</T>
+                      <T>Back to all courses</T>
                     </Button>
                   </>
                 )}

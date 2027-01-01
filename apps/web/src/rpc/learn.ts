@@ -106,6 +106,10 @@ import type {
   LearnDeleteSimplificationInput,
   LearnUpdateProfileInput,
   LearnUpdateRoutesInput,
+  LearnIdeaChange,
+  LearnJoinIdeasInput,
+  LearnKeepIdeasApartInput,
+  LearnSeparateIdeaInput,
   LearnUpdateShelfInput,
   LearnVerifyObservationInput,
   LearnVerifyObservationResult,
@@ -327,6 +331,28 @@ const learnEnvironment = {
     label: "environment-data:learn:listLibrary",
     tag: WS_METHODS.learnListLibrary,
     staleTimeMs: 10_000,
+  }),
+  landQuery: createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+    label: "environment-data:learn:getLand",
+    tag: WS_METHODS.learnGetLand,
+    staleTimeMs: 10_000,
+  }),
+  knowledgeQuery: createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+    label: "environment-data:learn:getKnowledge",
+    tag: WS_METHODS.learnGetKnowledge,
+    staleTimeMs: 10_000,
+  }),
+  joinIdeas: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:joinIdeas",
+    tag: WS_METHODS.learnJoinIdeas,
+  }),
+  keepApart: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:keepApart",
+    tag: WS_METHODS.learnKeepApart,
+  }),
+  separateIdea: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:separateIdea",
+    tag: WS_METHODS.learnSeparateIdea,
   }),
   listLibrary: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:listLibrary",
@@ -558,6 +584,8 @@ const learnEnvironment = {
 
 /** Library Home's snapshot query atom, keyed `{ environmentId, input: {} }`. */
 export const learnLibraryQuery = learnEnvironment.listLibraryQuery;
+export const learnLandQuery = learnEnvironment.landQuery;
+export const learnKnowledgeQuery = learnEnvironment.knowledgeQuery;
 export const learnTreeQuery = learnEnvironment.getTreeQuery;
 export const learnProfileQuery = learnEnvironment.getProfileQuery;
 
@@ -900,6 +928,7 @@ export interface LearnLibraryPermissions {
   readonly canRecordCourseOpened: boolean;
   readonly canSeparateDuplicateCourse: boolean;
   readonly canUpdateShelf: boolean;
+  readonly canChangeIdeas: boolean;
   readonly canRenameCourse: boolean;
   readonly canDeleteCourse: boolean;
   readonly canRegenerateTitle: boolean;
@@ -945,6 +974,7 @@ export function useLearnLibraryPermissions(
     learnEnvironment.separateDuplicateCourse.permissionAtom(environmentId),
   );
   const canUpdateShelf = useAtomValue(learnEnvironment.updateShelf.permissionAtom(environmentId));
+  const canChangeIdeas = useAtomValue(learnEnvironment.joinIdeas.permissionAtom(environmentId));
   const canRenameCourse = useAtomValue(learnEnvironment.renameCourse.permissionAtom(environmentId));
   const canDeleteCourse = useAtomValue(learnEnvironment.deleteCourse.permissionAtom(environmentId));
   const canRegenerateTitle = useAtomValue(
@@ -967,6 +997,7 @@ export function useLearnLibraryPermissions(
     canRecordCourseOpened,
     canSeparateDuplicateCourse,
     canUpdateShelf,
+    canChangeIdeas,
     canRenameCourse,
     canDeleteCourse,
     canRegenerateTitle,
@@ -1235,6 +1266,13 @@ export interface LearnLibraryRpcClient {
     input: LearnSeparateDuplicateCourseInput,
   ) => Promise<LearnCallResult<LearnLibraryCourse>>;
   readonly updateShelf: (input: LearnUpdateShelfInput) => Promise<LearnCallResult<LearnShelf>>;
+  readonly joinIdeas: (input: LearnJoinIdeasInput) => Promise<LearnCallResult<LearnIdeaChange>>;
+  readonly keepApart: (
+    input: LearnKeepIdeasApartInput,
+  ) => Promise<LearnCallResult<LearnIdeaChange>>;
+  readonly separateIdea: (
+    input: LearnSeparateIdeaInput,
+  ) => Promise<LearnCallResult<LearnIdeaChange>>;
   readonly renameCourse: (
     input: LearnRenameCourseInput,
   ) => Promise<LearnCallResult<LearnLibraryCourse>>;
@@ -1273,6 +1311,9 @@ export function useLearnLibraryRpcClient(
     options,
   );
   const runUpdateShelf = useAtomCommand(learnEnvironment.updateShelf, options);
+  const runJoinIdeas = useAtomCommand(learnEnvironment.joinIdeas, options);
+  const runKeepApart = useAtomCommand(learnEnvironment.keepApart, options);
+  const runSeparateIdea = useAtomCommand(learnEnvironment.separateIdea, options);
   const runRenameCourse = useAtomCommand(learnEnvironment.renameCourse, options);
   const runDeleteCourse = useAtomCommand(learnEnvironment.deleteCourse, options);
   const runRegenerateTitle = useAtomCommand(learnEnvironment.regenerateTitle, options);
@@ -1320,6 +1361,9 @@ export function useLearnLibraryRpcClient(
     separateDuplicateCourse: (input) =>
       call((environmentId) => runSeparateDuplicateCourse({ environmentId, input })),
     updateShelf: (input) => call((environmentId) => runUpdateShelf({ environmentId, input })),
+    joinIdeas: (input) => call((environmentId) => runJoinIdeas({ environmentId, input })),
+    keepApart: (input) => call((environmentId) => runKeepApart({ environmentId, input })),
+    separateIdea: (input) => call((environmentId) => runSeparateIdea({ environmentId, input })),
     renameCourse: (input) => call((environmentId) => runRenameCourse({ environmentId, input })),
     deleteCourse: (input) => call((environmentId) => runDeleteCourse({ environmentId, input })),
     regenerateTitle: (input) =>

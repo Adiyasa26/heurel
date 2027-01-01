@@ -157,6 +157,7 @@ vi.mock(import("../../rpc/learn"), async (original) => {
       canRecordCourseOpened: false,
       canSeparateDuplicateCourse: false,
       canUpdateShelf: false,
+      canChangeIdeas: false,
       canRenameCourse: false,
       canDeleteCourse: false,
       canRegenerateTitle: false,
@@ -1415,9 +1416,13 @@ describe("LearnWorkspaceView", () => {
         </LearnLibraryContext>
       );
     }
+    // A flag at the edge of a small window first brings its island.
+    await using _viewport = await widenViewport(1280, 800);
     await using screen = await render(<Library />, { router: "/learn" });
-    // Copies share a title, so the shelf names the duplicate's book apart.
-    await userEvent.click(screen.getByRole("button", { name: "Music, copy", exact: true }));
+    // A copy has no island of its own; its row in the course panel says what it is.
+    await userEvent.click(screen.getByRole("button", { name: "Show your courses" }));
+    const copyRow = screen.getByRole("button", { name: "Music Copy", exact: true });
+    await userEvent.click(copyRow);
     await expect
       .poll(() => screen.router?.state.location.search)
       .toEqual({
@@ -1426,11 +1431,14 @@ describe("LearnWorkspaceView", () => {
         workspace: copy.workspaceRoot,
         view: "map",
       });
-    await userEvent.click(screen.getByRole("searchbox"));
-    await userEvent.keyboard("music{ArrowDown}{ArrowRight}");
-    await expect.element(screen.getByRole("button", { name: "Music, copy" })).toHaveFocus();
-    await userEvent.clear(screen.getByRole("searchbox"));
-    await userEvent.click(screen.getByRole("button", { name: "Resume Music: Play a song" }));
+    const search = screen.getByRole("combobox");
+    await userEvent.click(search);
+    await userEvent.keyboard("music");
+    await expect.element(screen.getByRole("heading", { name: "Lessons" })).toBeVisible();
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+    await expect.element(copyRow.last()).toHaveFocus();
+    await userEvent.clear(search);
+    await userEvent.click(screen.getByRole("button", { name: "Resume Play a song, Music" }));
     await expect
       .poll(() => screen.router?.state.location.search)
       .toEqual({
@@ -1525,7 +1533,6 @@ describe("LearnWorkspaceView", () => {
               <LearnStudioSidebar activeWorkspaceRoot={null} />
               <LearnPlanningView
                 environmentId={ENVIRONMENT}
-                hasSidebar
                 search={saved ? { draft: draft.id } : {}}
               />
             </SidebarProvider>
@@ -1534,10 +1541,9 @@ describe("LearnWorkspaceView", () => {
       );
     }
     await using screen = await render(<Planner />, { router: "/learn/new" });
-    const header = screen.getByTestId("learn-planning-header");
-    const group = header.getByRole("group", { name: "Library" });
-    const home = group.getByRole("button", { name: "Library" });
-    const add = group.getByRole("button", { name: "New course" });
+    const header = screen.getByRole("button", { name: /All courses, / });
+    const home = header;
+    const add = screen.getByRole("button", { name: "New course" }).first();
     await expect.element(header.getByText("New course")).toBeVisible();
     await expect
       .element(screen.getByRole("heading", { level: 1 }))
@@ -1556,7 +1562,7 @@ describe("LearnWorkspaceView", () => {
     await expect.element(header.getByText("Reading music")).toBeVisible();
     await expect
       .element(screen.getByRole("heading", { level: 1 }))
-      .toHaveTextContent("Ready to bind your course");
+      .toHaveTextContent("Ready to create your course");
     await userEvent.click(add);
     await expect.poll(() => screen.router?.state.location.search).toEqual({ env: ENVIRONMENT });
     await userEvent.click(home);

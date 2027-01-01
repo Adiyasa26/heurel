@@ -31,10 +31,12 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -688,11 +690,40 @@ const make = Effect.gen(function* () {
     return snapshot;
   });
 
+  const serviceScope = yield* Effect.scope;
+  /** In the server's scope, so whoever asked first cannot end it for the others. */
+  let scan: Fiber.Fiber<LearnLibrarySnapshot, LearnError> | undefined;
+
   const listLibrary: LearnLibraryService["Service"]["listLibrary"] = Effect.fn(
     "LearnLibraryService.listLibrary",
   )(function* (_input) {
-    return yield* buildLibrary();
+    if (scan === undefined) {
+      const started = yield* buildLibrary().pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (scan === started) scan = undefined;
+          }),
+        ),
+        Effect.forkIn(serviceScope),
+      );
+      scan = started;
+    }
+    return yield* Fiber.join(scan);
   });
+
+  /** A list that is being read may not have the change yet, so nobody else may get it. */
+  const forgetScan = Effect.sync(() => {
+    scan = undefined;
+  });
+  const endingScan =
+    <I, A, E>(change: (input: I) => Effect.Effect<A, E>) =>
+    (input: I) =>
+      Effect.ensuring(change(input), forgetScan);
+  yield* learn.onResultSaved(() => forgetScan);
+  yield* drafts.stream.pipe(
+    Stream.runForEach(() => forgetScan),
+    Effect.forkIn(serviceScope),
+  );
 
   /** One course's row from its own folder, without rescanning the library when it loads. */
   const rowOf = Effect.fnUntraced(function* (rawEntry: LearnRegistryEntry) {
@@ -1370,13 +1401,13 @@ const make = Effect.gen(function* () {
 
   return LearnLibraryService.of({
     listLibrary,
-    setCourseArchived,
-    recordCourseOpened,
-    separateDuplicateCourse,
-    updateShelf,
-    renameCourse,
-    deleteCourse,
-    regenerateTitle,
+    setCourseArchived: endingScan(setCourseArchived),
+    recordCourseOpened: endingScan(recordCourseOpened),
+    separateDuplicateCourse: endingScan(separateDuplicateCourse),
+    updateShelf: endingScan(updateShelf),
+    renameCourse: endingScan(renameCourse),
+    deleteCourse: endingScan(deleteCourse),
+    regenerateTitle: endingScan(regenerateTitle),
   });
 });
 

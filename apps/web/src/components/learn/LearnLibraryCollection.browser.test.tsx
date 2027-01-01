@@ -11,10 +11,11 @@ import "../../index.css";
 import type { LearnCallResult, LearnLibraryRpcClient } from "../../rpc/learn";
 import { act, render } from "../../../test/render";
 import { LearnLibraryContext, useLearnLibrary, useLearnShelf } from "./useLearnLibrary";
-import { LearnBookcase } from "./LearnBookcase";
+import { LearnCourseRows } from "./LearnCourseRows";
 import { LearnLibraryCollection } from "./LearnLibraryCollection";
 import { undoLatestThreadAction } from "~/hooks/showThreadUndoNotice";
 import { groupCourses } from "./learnLibrary.logic";
+import { useLearnHome } from "./useLearnHome";
 
 const courses: LearnLibraryCourse[] = ["Music", "Drawing", "Geometry"].map((title) => ({
   courseUid: title,
@@ -37,17 +38,16 @@ const unsent: LearnDraft = {
   sources: [],
   linkedCourses: [],
 };
+function Rows({ studio }: { studio: ReturnType<typeof useLearnLibrary> }) {
+  return <LearnCourseRows studio={studio} home={useLearnHome(studio)} query="" archived={false} />;
+}
 function Library({
   rename,
   updateShelf,
   drafts = [],
-  archived = [],
-  query = "",
   draftActions,
   sidebar,
 }: {
-  archived?: LearnLibraryCourse[];
-  query?: string;
   sidebar?: boolean;
   drafts?: LearnDraft[];
   draftActions?: Pick<LearnLibraryRpcClient, "deleteDraft" | "ensureDraft">;
@@ -63,12 +63,13 @@ function Library({
   const value: typeof studio = {
     ...studio,
     ...order,
-    groups: groupCourses([...courses, ...archived]),
+    groups: groupCourses(courses),
     drafts,
     permissions: {
       ...studio.permissions,
       canRenameCourse: true,
       canUpdateShelf: true,
+      canChangeIdeas: true,
       canDeleteDraft: true,
     },
     actions: {
@@ -89,12 +90,12 @@ function Library({
       {sidebar ? (
         <LearnLibraryCollection query="" activeWorkspaceRoot={null} activeDraftId={null} />
       ) : (
-        <LearnBookcase studio={value} query={query} current={null} />
+        <Rows studio={value} />
       )}
     </LearnLibraryContext>
   );
 }
-it("renames the selected book through its context menu and refuses an empty name", async () => {
+it("renames the selected course through its context menu and refuses an empty name", async () => {
   const rename = vi.fn();
   await using screen = await render(<Library rename={rename} />);
   await userEvent.click(screen.getByRole("button", { name: "Options for Music" }));
@@ -112,7 +113,7 @@ it("discards an unsent draft at once from its close button or right-click, with 
   const deleteDraft = vi.fn(async () => ({ ok: true, data: undefined }) as never);
   const ensureDraft = vi.fn(async () => ({ ok: true, data: unsent }) as const);
   await using screen = await render(
-    <Library drafts={[unsent]} draftActions={{ deleteDraft, ensureDraft }} />,
+    <Library sidebar drafts={[unsent]} draftActions={{ deleteDraft, ensureDraft }} />,
   );
   await expect
     .element(screen.getByRole("button", { name: "Options for i want to learn pottery" }))
@@ -208,48 +209,22 @@ it("opens and closes the sidebar's drawers by click or pull, leaving each ajar a
   await expect.poll(() => height(/^Courses/)).toBeGreaterThan(80);
   localStorage.clear();
 });
-it("keeps archived courses out of reach until their doors open, or a search finds one", async () => {
-  const archived = [
-    { ...courses[0]!, courseUid: "Sudoku", title: "Sudoku", status: "archived" },
-  ].map((course) => ({ ...course, workspaceRoot: "/study/Sudoku", status: "archived" as const }));
-  await using screen = await render(<Library archived={archived} />);
-  const doors = screen.getByRole("button", { name: "Archived (1)" });
-  const book = screen.getByRole("button", { name: "Sudoku", exact: true });
-  const height = () => screen.getByTestId("learn-bookcase").element().clientHeight;
-  await expect.element(doors).toHaveAttribute("aria-expanded", "false");
-  const isReachable = () => !book.element().closest("[inert]");
-  expect(isReachable()).toBe(false);
-  const shut = height();
-  (doors.element() as HTMLElement).focus();
-  await userEvent.keyboard("{Enter}");
-  await expect.poll(isReachable).toBe(true);
-  expect(height()).toBe(shut);
-  (book.element() as HTMLElement).focus();
-  await userEvent.click(
-    screen.container.querySelector<HTMLElement>(".learn-cupboard + * .learn-case-plate")!,
-  );
-  await expect.poll(isReachable).toBe(false);
-  await expect.element(doors).toHaveFocus();
-  await screen.rerender(<Library archived={archived} query="sud" />);
-  await expect.poll(isReachable).toBe(true);
-});
 it("reorders by keyboard without opening a course and reports a refused arrangement", async () => {
   const pending = Promise.withResolvers<LearnCallResult<LearnShelf>>();
   const updateShelf = vi
     .fn<LearnLibraryRpcClient["updateShelf"]>()
     .mockReturnValueOnce(pending.promise);
   await using screen = await render(<Library updateShelf={updateShelf} />);
-  const book = screen.getByRole("button", { name: "Music", exact: true });
+  const book = screen.getByRole("button", { name: /^Music/ });
   await expect.element(book).toBeVisible();
   (book.element() as HTMLElement).focus();
   await userEvent.keyboard("[Space]");
   await expect.element(book).toHaveAttribute("aria-pressed", "true");
-  await userEvent.keyboard("{ArrowRight}");
+  await userEvent.keyboard("{ArrowDown}");
   await expect.element(page.getByText("Music, position 2 of 3.")).toBeInTheDocument();
   await userEvent.keyboard("[Space]");
 
-  const firstBook = () =>
-    screen.container.querySelector('[data-slot="learn-book"]')?.getAttribute("aria-label");
+  const firstBook = () => screen.container.querySelector(".learn-course-row b")?.textContent;
   await vi.waitFor(() => expect(firstBook()).toBe("Drawing"));
   expect(updateShelf).toHaveBeenCalledWith({
     _tag: "Arrange",

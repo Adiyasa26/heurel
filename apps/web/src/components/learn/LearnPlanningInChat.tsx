@@ -261,7 +261,7 @@ export function LearnPlanningChatProvider({
   if (standalone && draft.proposal) {
     return (
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both p-6">
-        <div className="mx-auto grid max-w-xl gap-5 py-6">
+        <div className="mx-auto grid max-w-xl gap-5 pt-(--workspace-topbar-height) pb-6">
           <h1 className="font-learn-display text-3xl">
             <T>Review your course plan</T>
           </h1>

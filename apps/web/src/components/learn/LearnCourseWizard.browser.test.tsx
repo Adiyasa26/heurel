@@ -271,7 +271,7 @@ function setup(initial = base, readOnly = false, supportsMaterial = false) {
         }}
       >
         <div className="flex h-dvh flex-col">
-          <LearnPlanningView environmentId={env} hasSidebar search={search} />
+          <LearnPlanningView environmentId={env} search={search} />
         </div>
       </LearnLibraryContext>
     );
@@ -755,14 +755,14 @@ it("plans while exploring the studio, saves custom answers and tool setup, and c
   await heading("Is Affinity Designer already installed?");
   await click("Not yet, include setup");
   await click("Continue");
-  await heading("Ready to bind your course");
+  await heading("Ready to create your course");
   await click("Preview course");
   await expect.element(button("Graph")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: /Experience Never/ }));
   await click("A little");
   await click("Continue");
   await click("Continue");
-  await heading("Ready to bind your course");
+  await heading("Ready to create your course");
   await click("Create course");
   expect(test.generateDraft).toHaveBeenCalledWith({
     draftId,
@@ -771,7 +771,7 @@ it("plans while exploring the studio, saves custom answers and tool setup, and c
   });
   await heading("Creating your course");
   await click("View course plan");
-  await heading("Ready to bind your course");
+  await heading("Ready to create your course");
   await click("Course status");
   await heading("Creating your course");
   expect(test.generateDraft).toHaveBeenCalledOnce();
@@ -804,7 +804,7 @@ it("saves typed text as an unsent draft without asking the tutor until it is sen
     .poll(() => test.updateDraft.mock.calls.at(-1)?.[0])
     .toMatchObject({ draftId, unsentTopic: "i want to learn typescript" });
   expect(test.planDraftWizard).not.toHaveBeenCalled();
-  await expect.element(button("Continue")).toBeDisabled();
+  await expect.element(button("Continue")).not.toBeInTheDocument();
   await expect.element(button("Send to your tutor")).toBeEnabled();
   expect(useTypedDraft.getState()).toEqual({ id: draftId, listedAs: null });
   await userEvent.click(screen.getByRole("heading", { level: 1 }));
@@ -990,7 +990,7 @@ it("asks about an extracted tool without asking the learner to pick it again", a
   await heading("Is Figma already installed?");
   await click("Not yet, include setup");
   await click("Continue");
-  await heading("Ready to bind your course");
+  await heading("Ready to create your course");
   await expect.element(screen.getByRole("button", { name: /Experience Figma/ })).toBeVisible();
 });
 
@@ -1001,7 +1001,7 @@ it("clears previous setup answers when switching tools and when going back to sk
     brief: { ...base.brief, tool: "Figma", toolFamiliarity: "regular", toolInstalled: true },
   });
   await using screen = await render(<test.Planner />, { router: "/learn/new?draft=design" });
-  await heading("Ready to bind your course");
+  await heading("Ready to create your course");
   await userEvent.click(screen.getByRole("button", { name: /Practice tool Figma/ }));
   const other = wizard.tool!.options[1]!.label;
   await click(other);
@@ -1020,7 +1020,7 @@ it("clears previous setup answers when switching tools and when going back to sk
   await click("Back");
   await click("Back");
   await click("Skip");
-  await heading("Ready to bind your course");
+  await heading("Ready to create your course");
   expect(test.updateDraft.mock.calls.at(-1)![0].brief).toEqual({
     tool: null,
     toolFamiliarity: null,
@@ -1035,7 +1035,7 @@ it("clears previous setup answers when switching tools and when going back to sk
 it("shows the review for a read-only draft without planned questions", async () => {
   const test = setup(base, true);
   await using screen = await render(<test.Planner />, { router: "/learn/new?draft=design" });
-  await heading("Ready to bind your course");
+  await heading("Ready to create your course");
   await expect.element(screen.getByRole("button", { name: /^Depth & pace/ })).toBeDisabled();
   expect(test.planDraftWizard).not.toHaveBeenCalled();
 });
@@ -1064,7 +1064,7 @@ it("resumes the first unanswered step of a non-software course and goes directly
   await using screen = await render(<test.Planner />, { router: "/learn/new?draft=design" });
   await heading(plan.steps[1]!.question);
   await click("Skip");
-  await heading("Ready to bind your course");
+  await heading("Ready to create your course");
   expect(test.planDraftWizard).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: /Beginner/ }));
   await expect
@@ -1077,7 +1077,7 @@ it("skips an optional workspace without prompting for familiarity or installatio
   await using screen = await render(<test.Planner />, { router: "/learn/new?draft=design" });
   await heading(wizard.tool!.question);
   await click("Skip");
-  await heading("Ready to bind your course");
+  await heading("Ready to create your course");
   await expect
     .element(screen.getByRole("button", { name: /Practice tool No preference/ }))
     .toBeVisible();

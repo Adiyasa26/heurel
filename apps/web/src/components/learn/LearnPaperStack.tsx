@@ -12,14 +12,12 @@ import type { CSSProperties, ReactNode } from "react";
 
 export interface LearnPaperStackProps {
   readonly seed: string;
-  readonly materialCount?: number;
   /** Null until the course has a name: the label stays blank paper. */
   readonly title: string | null;
   /** Null while nothing is saved yet: the folder makes no claim. */
   readonly status: LearnPaperStatus | null;
   /** Who is planning or writing the course. */
   readonly agent?: { readonly icon: ReactNode; readonly label: string } | undefined;
-  readonly size: "desk" | "shelf" | "compact";
 }
 
 export function paperStatusLabel(status: LearnPaperStatus, gt: ReturnType<typeof useGT>) {
@@ -53,14 +51,7 @@ const marks = {
 const boards = ["#334f73", "#496253", "#825a32", "#934d38", "#395761", "#664361"];
 const notes = ["#ffeb9a", "#f9edcc", "#cee6d7", "#f6d7ca", "#cce1f1"];
 
-export function LearnPaperStack({
-  seed,
-  title,
-  status,
-  agent,
-  size,
-  materialCount = 0,
-}: LearnPaperStackProps) {
+export function LearnPaperStack({ seed, title, status, agent }: LearnPaperStackProps) {
   const gt = useGT();
   const hash = seedHash(seed);
   const thick =
@@ -73,7 +64,7 @@ export function LearnPaperStack({
   const board = boards[hash % boards.length];
   const note = {
     backgroundColor: notes[(hash >>> 8) % notes.length],
-    rotate: `${(hash & 128 ? 1 : -1) * (size === "compact" ? 0.8 : 2 + ((hash >>> 24) % 3))}deg`,
+    rotate: `${(hash & 128 ? 1 : -1) * 0.8}deg`,
   };
   const mark = status && Mark && (
     <>
@@ -88,42 +79,20 @@ export function LearnPaperStack({
       <span className="truncate">{agent.label}</span>
     </span>
   );
-  if (size === "compact") {
-    return (
-      <span className="learn-paper-stack" data-status={status ?? "unsaved"} data-size={size}>
-        <span className="learn-paper-pile" style={{ "--board": board } as CSSProperties}>
-          <span className="learn-pile-sheets" aria-hidden="true">
-            {Array.from({ length: thick ? 6 : 5 }, (_, index) => (
-              <span key={index} />
-            ))}
-          </span>
-          <span className="learn-pile-note surface-grain" style={note}>
-            <span dir="auto" className="learn-pile-title">
-              {title}
-            </span>
-            <span className="learn-pile-status">
-              {mark}
-              {maker}
-            </span>
-          </span>
-        </span>
-      </span>
-    );
-  }
   return (
-    <span className="learn-paper-stack" data-status={status ?? "unsaved"} data-size={size}>
-      <span className="learn-paper-block" style={{ backgroundColor: board }}>
-        <span className="learn-paper-edges" aria-hidden="true">
-          {Array.from({ length: thick ? 14 : 4 + materialCount }, (_, index) => (
+    <span className="learn-paper-stack" data-status={status ?? "unsaved"}>
+      <span className="learn-paper-pile" style={{ "--board": board } as CSSProperties}>
+        <span className="learn-pile-sheets" aria-hidden="true">
+          {Array.from({ length: thick ? 6 : 5 }, (_, index) => (
             <span key={index} />
           ))}
         </span>
-        <span className="learn-paper-face">
-          <span className="learn-folder-note surface-grain" style={note}>
-            <span dir="auto">{title}</span>
+        <span className="learn-pile-note surface-grain" style={note}>
+          <span dir="auto" className="learn-pile-title">
+            {title}
           </span>
-          <span className="learn-folder-meta">
-            <span className="learn-folder-chip">{mark || "\u00a0"}</span>
+          <span className="learn-pile-status">
+            {mark}
             {maker}
           </span>
         </span>

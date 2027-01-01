@@ -2864,6 +2864,71 @@ export const LearnKnowledgeCourse = Schema.Struct({
 });
 export type LearnKnowledgeCourse = typeof LearnKnowledgeCourse.Type;
 
+const LearnLandPlaceFields = {
+  /** The island's middle, in map pixels at 100% zoom. */
+  x: Schema.Finite,
+  y: Schema.Finite,
+  /** Which of the map's colors it has. */
+  color: NonNegativeInt,
+};
+
+/** An island without words. Lessons are numbers: their position in the course's lesson list. */
+const LearnIslandFields = {
+  /** Changes with the lesson list, so that a number is never used with another list. */
+  listKey: NonNegativeInt,
+  /** For each lesson x, then y, in hundredths of a map unit. */
+  places: Schema.Array(Schema.Int),
+  /** For each lesson the number of its chapter. */
+  chapterOf: Schema.Array(NonNegativeInt),
+  main: Schema.Array(NonNegativeInt),
+  /** Pairs: the lesson that comes first, then the one that needs it. */
+  links: Schema.Array(NonNegativeInt),
+  written: NonNegativeInt,
+};
+
+export const LearnLandCourse = Schema.Struct({
+  courseUid: LearnCourseUid,
+  title: Schema.String,
+  source: LearnKnowledgeCourse.fields.source,
+  isArchived: Schema.Boolean,
+  ...LearnLandPlaceFields,
+  /** Missing until Heurel could read the course once. */
+  island: Schema.optional(
+    Schema.Struct({
+      ...LearnIslandFields,
+      done: Schema.Array(NonNegativeInt),
+      next: Schema.optional(NonNegativeInt),
+      reviews: Schema.Array(Schema.Struct({ lesson: NonNegativeInt, dueAt: IsoDateTime })),
+      mistakes: Schema.Array(NonNegativeInt),
+    }),
+  ),
+});
+export type LearnLandCourse = typeof LearnLandCourse.Type;
+
+export const LearnLandDraft = Schema.Struct({
+  draftId: LearnDraftId,
+  ...LearnLandPlaceFields,
+  /** What the tutor has laid out so far. */
+  island: Schema.optional(Schema.Struct(LearnIslandFields)),
+});
+export type LearnLandDraft = typeof LearnLandDraft.Type;
+
+/** Not live answers at once from what was saved last; live reads every course first. */
+export const LearnGetLandInput = Schema.Struct({ live: Schema.Boolean });
+export type LearnGetLandInput = typeof LearnGetLandInput.Type;
+
+/** The map of all courses. Copies are left out: only the library lists them. */
+export const LearnLand = Schema.Struct({
+  courses: Schema.Array(LearnLandCourse),
+  drafts: Schema.Array(LearnLandDraft),
+  /** Ideas that courses share, and pairs of lessons that may be the same idea. */
+  ideas: NonNegativeInt,
+  suggestions: NonNegativeInt,
+  /** Where the next course will stand. */
+  next: Schema.Struct(LearnLandPlaceFields),
+});
+export type LearnLand = typeof LearnLand.Type;
+
 const MAX_IDEA_LESSONS = 1_000;
 
 /** Names a lesson. The id finds it after a rename; a lesson can be without one. */

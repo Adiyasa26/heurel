@@ -1,8 +1,15 @@
+import { LearnShell, useLearnPanel } from "./LearnShell";
+import { LearnPanel } from "./LearnPanel";
+import { LearnCorner } from "./LearnCorner";
+import { useLearnHome } from "./useLearnHome";
+import { useLearnHomeLists } from "./useLearnHomeLists";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { LearnDraft } from "@heurel/contracts/learn";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { ArrowLeftIcon } from "lucide-react";
+import { LearnMakingContext } from "./LearnMakingScene";
+import { LearnMakingHead, LearnMakingPanel } from "./LearnMakingPanel";
+import { useLearnMaking } from "./useLearnMaking";
 import { use, useState } from "react";
 import { HiddenThreadContext } from "../chat/backgroundThread";
 import { Button } from "../ui/button";
@@ -13,13 +20,6 @@ import {
   type LearnActivityTarget,
 } from "./LearnCourseGeneration";
 import { LearnCourseWizard } from "./LearnCourseWizard";
-import { WorkspaceBreadcrumbItem, WorkspaceBreadcrumbText } from "../WorkspaceBreadcrumb";
-import { LearnLibraryCrumb } from "./LearnLibraryCrumb";
-import {
-  LearnBreadcrumbButton,
-  LearnBreadcrumbSeparator,
-  LearnPageHeader,
-} from "./LearnPageHeader";
 import { observeResize } from "~/lib/observeResize";
 import { randomUUID } from "~/lib/utils";
 import { LearnPlanningChatProvider } from "./LearnPlanningInChat";
@@ -33,11 +33,9 @@ const PANEL_MIN_PAGE_WIDTH = 900;
 export function LearnPlanningView({
   search,
   environmentId,
-  hasSidebar,
 }: {
   search: LearnStudioSearch;
   environmentId: EnvironmentId;
-  hasSidebar: boolean;
 }) {
   const gt = useGT();
   const studio = use(LearnLibraryContext);
@@ -90,87 +88,110 @@ export function LearnPlanningView({
       : saved;
   const title = learnDraftDisplayTitle(listed, gt`New course`);
   return (
-    <div ref={measure} className="flex min-h-0 min-w-0 flex-1 flex-col bg-background surface-grain">
-      <LearnPageHeader
-        data-testid="learn-planning-header"
-        hasSidebar={hasSidebar}
-        breadcrumb={
-          <>
-            <LearnLibraryCrumb />
-            <LearnBreadcrumbSeparator />
-            {isActivityPage ? (
-              <>
-                <WorkspaceBreadcrumbItem className="min-w-0 shrink @max-[30rem]/learn-heading:hidden">
-                  <LearnBreadcrumbButton onClick={closeActivity}>{title}</LearnBreadcrumbButton>
-                </WorkspaceBreadcrumbItem>
-                <LearnBreadcrumbSeparator className="@max-[30rem]/learn-heading:hidden" />
-                <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
-                  <WorkspaceBreadcrumbText>
-                    <T>Creation activity</T>
-                  </WorkspaceBreadcrumbText>
-                </WorkspaceBreadcrumbItem>
-              </>
-            ) : (
-              <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
-                <WorkspaceBreadcrumbText>{title}</WorkspaceBreadcrumbText>
-              </WorkspaceBreadcrumbItem>
-            )}
-          </>
-        }
-        actions={
-          isActivityPage && (
-            <Button size="sm" variant="ghost-muted" onClick={closeActivity}>
-              <ArrowLeftIcon aria-hidden="true" />
+    <PlanningShell studio={studio} draft={saved ?? null} title={title}>
+      <div
+        ref={measure}
+        className="learn-planning relative flex min-h-0 min-w-0 flex-1 flex-col"
+        data-activity={isActivityPage || undefined}
+      >
+        {isActivityPage && (
+          <div className="flex justify-end px-3 py-1">
+            <Button size="sm" onClick={closeActivity}>
               <T>Back to course</T>
             </Button>
-          )
-        }
-      />
-      <LearnActivityContext value={activityHost}>
-        {search.draft && !saved ? (
-          <div className="m-auto grid justify-items-center gap-4">
-            {saved === undefined && !error ? (
-              <Spinner />
-            ) : (
-              <>
-                <p role="alert">{error ?? <T>This course draft is no longer available.</T>}</p>
-                <Button onClick={studio.home}>
-                  <T>Back to Library</T>
-                </Button>
-              </>
-            )}
           </div>
-        ) : saved?.proposal ? (
-          <LearnPlanningChatProvider
-            key={saved.id}
-            environmentId={environmentId}
-            draft={saved}
-            actions={studio.actions}
-            permissions={studio.permissions}
-            standalone
-          />
-        ) : (
-          <LearnCourseWizard
-            key={search.draft ?? freshId}
-            environmentId={environmentId}
-            draftId={search.draft ?? freshId}
-            draft={saved ?? null}
-            materialUpload={studio.materialUpload}
-            pageReader={studio.pageReader}
-            actions={studio.actions}
-            permissions={studio.permissions}
-            background={background}
-            onCreated={(next) => {
-              setCreated(next);
-              void navigate({
-                to: "/learn/new",
-                search: { env: environmentId, draft: next.id },
-                replace: true,
-              });
-            }}
-          />
         )}
-      </LearnActivityContext>
-    </div>
+        <LearnActivityContext value={activityHost}>
+          {search.draft && !saved ? (
+            <div className="m-auto grid justify-items-center gap-4">
+              {saved === undefined && !error ? (
+                <Spinner />
+              ) : (
+                <>
+                  <p role="alert">{error ?? <T>This course draft is no longer available.</T>}</p>
+                  <Button onClick={studio.home}>
+                    <T>Back to all courses</T>
+                  </Button>
+                </>
+              )}
+            </div>
+          ) : saved?.proposal ? (
+            <LearnPlanningChatProvider
+              key={saved.id}
+              environmentId={environmentId}
+              draft={saved}
+              actions={studio.actions}
+              permissions={studio.permissions}
+              standalone
+            />
+          ) : (
+            <LearnCourseWizard
+              key={search.draft ?? freshId}
+              environmentId={environmentId}
+              draftId={search.draft ?? freshId}
+              draft={saved ?? null}
+              materialUpload={studio.materialUpload}
+              pageReader={studio.pageReader}
+              actions={studio.actions}
+              permissions={studio.permissions}
+              background={background}
+              onCreated={(next) => {
+                setCreated(next);
+                void navigate({
+                  to: "/learn/new",
+                  search: { env: environmentId, draft: next.id },
+                  replace: true,
+                });
+              }}
+            />
+          )}
+        </LearnActivityContext>
+      </div>
+    </PlanningShell>
+  );
+}
+
+function PlanningShell({
+  studio,
+  draft,
+  title,
+  children,
+}: {
+  studio: NonNullable<React.ContextType<typeof LearnLibraryContext>>;
+  draft: LearnDraft | null;
+  title: string;
+  children: React.ReactNode;
+}) {
+  const home = useLearnHome(studio, false);
+  const panel = useLearnPanel();
+  const lists = useLearnHomeLists(studio, home, !!panel.tab || !!panel.query.trim());
+  const progress = useLearnMaking(studio.environmentId, draft);
+  const entry = home.entries.find((e) => e.kind === "draft" && e.island.draft.id === draft?.id);
+  return (
+    <LearnMakingContext value={{ land: home.land, progress }}>
+      <LearnShell
+        left={
+          <LearnPanel
+            panel={panel}
+            studio={studio}
+            lists={lists}
+            home={home}
+            draftId={draft?.id}
+            head={<LearnMakingHead title={title} home={studio.home} />}
+            body={
+              <LearnMakingPanel
+                studio={studio}
+                title={title}
+                draft={draft}
+                state={entry?.kind === "draft" ? entry.state : undefined}
+              />
+            }
+          />
+        }
+        corner={<LearnCorner environmentId={studio.environmentId} />}
+      >
+        {children}
+      </LearnShell>
+    </LearnMakingContext>
   );
 }

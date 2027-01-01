@@ -358,6 +358,7 @@ import * as LearnFreshnessService from "./learn/LearnFreshnessService.ts";
 import * as LearnKnowledge from "./learn/LearnKnowledge.ts";
 import * as LearnLibraryService from "./learn/LearnLibraryService.ts";
 import * as LearnMapIds from "./learn/LearnMapIds.ts";
+import { learnRegistryPathKey } from "./learn/LearnRegistryRepository.ts";
 import * as LearnNotesDraftService from "./learn/LearnNotesDraftService.ts";
 import * as LearnNoteService from "./learn/LearnNoteService.ts";
 import * as LearnPracticeReviewService from "./learn/LearnPracticeReviewService.ts";
@@ -3792,24 +3793,36 @@ const layerWsRpc = (
           [WS_METHODS.issueTrackersList]: () => issueTrackers.list,
           [WS_METHODS.issueTrackersConnect]: (input) => issueTrackers.connect(input),
           [WS_METHODS.issueTrackersBindProject]: (input) => issueTrackers.bindProject(input),
-          [WS_METHODS.learnGetTree]: (input) =>
-            // Opening a course changes its folder, which a session that only looks may not.
-            (currentSession.scopes.includes(AuthTerminalOperateScope)
-              ? learn.openCourse(input).pipe(
-                  // It is a resume, too: save what changed outside Heurel since last time.
-                  Effect.tap(() =>
-                    managedFolders.recordLearnCourseChanges({
-                      workspaceRoot: input.workspaceRoot,
-                      trigger: "resume",
-                      writeLessonIds: learnMapIds.write(input.workspaceRoot),
-                    }),
-                  ),
-                  Effect.tap(({ courseUid }) =>
-                    courseUid === undefined ? Effect.void : learnKnowledge.courseOpened(courseUid),
-                  ),
-                )
-              : learn.getTree(input)
-            ).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnGetTree]: Effect.fn("ws.learn.getTree")(function* (input) {
+            const key = learnRegistryPathKey(input.workspaceRoot);
+            // Opening a course changes its folder, which a session that only looks may not, and
+            // nobody may while a tutor still writes the course.
+            const isUnfinished = (yield* learnDrafts.list).some(
+              ({ destination, phase }) =>
+                phase !== "ready" &&
+                destination !== undefined &&
+                learnRegistryPathKey(destination.workspaceRoot) === key,
+            );
+            return yield* (
+              currentSession.scopes.includes(AuthTerminalOperateScope) && !isUnfinished
+                ? learn.openCourse(input).pipe(
+                    // It is a resume, too: save what changed outside Heurel since last time.
+                    Effect.tap(() =>
+                      managedFolders.recordLearnCourseChanges({
+                        workspaceRoot: input.workspaceRoot,
+                        trigger: "resume",
+                        writeLessonIds: learnMapIds.write(input.workspaceRoot),
+                      }),
+                    ),
+                    Effect.tap(({ courseUid }) =>
+                      courseUid === undefined
+                        ? Effect.void
+                        : learnKnowledge.courseOpened(courseUid),
+                    ),
+                  )
+                : learn.getTree(input)
+            ).pipe(Effect.mapError(toLearnRpcError));
+          }),
           [WS_METHODS.learnReadNode]: (input) =>
             learn.readNode(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnProposePatch]: (input) =>
@@ -3891,6 +3904,8 @@ const layerWsRpc = (
             learnIntake.generateWarmup(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnGetKnowledge]: (input) =>
             learnKnowledge.get(input).pipe(Effect.mapError(toLearnRpcError)),
+          [WS_METHODS.learnGetLand]: (input) =>
+            learnKnowledge.getLand(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnGetKnownIdeas]: (input) =>
             learnKnowledge.getKnownIdeas(input).pipe(Effect.mapError(toLearnRpcError)),
           [WS_METHODS.learnSubmitKnownIdeas]: (input) =>
