@@ -31,6 +31,10 @@ import type {
   LearnGetPretestInput,
   LearnGetPretestResult,
   LearnGetTreeInput,
+  LearnGetKnownIdeasInput,
+  LearnGetKnownIdeasResult,
+  LearnSubmitKnownIdeasInput,
+  LearnSubmitKnownIdeasResult,
   LearnGetUnlockCheckInput,
   LearnGetUnlockCheckResult,
   LearnLearnerProfile,
@@ -266,6 +270,14 @@ const learnEnvironment = {
   redoCluster: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:redoCluster",
     tag: WS_METHODS.learnRedoCluster,
+  }),
+  getKnownIdeas: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:getKnownIdeas",
+    tag: WS_METHODS.learnGetKnownIdeas,
+  }),
+  submitKnownIdeas: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:learn:submitKnownIdeas",
+    tag: WS_METHODS.learnSubmitKnownIdeas,
   }),
   getUnlockCheck: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:getUnlockCheck",
@@ -745,6 +757,7 @@ export interface LearnStudioPermissions extends LearnPermissions {
   readonly canRemoveJournalEntry: boolean;
   readonly canTestOutCluster: boolean;
   readonly canRedoCluster: boolean;
+  readonly canSubmitKnownIdeas: boolean;
   readonly canGetUnlockCheck: boolean;
   readonly canUnlockByCheck: boolean;
   readonly canGetPretest: boolean;
@@ -811,6 +824,9 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
   const canGetUnlockCheck = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const canUnlockByCheck = useAtomValue(
     learnEnvironment.unlockByCheck.permissionAtom(environmentId),
+  );
+  const canSubmitKnownIdeas = useAtomValue(
+    learnEnvironment.submitKnownIdeas.permissionAtom(environmentId),
   );
   const canGetPretest = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const canSubmitPretest = useAtomValue(
@@ -887,6 +903,7 @@ export function useLearnPermissions(environmentId: EnvironmentId | null): LearnS
     canRemoveJournalEntry,
     canTestOutCluster,
     canRedoCluster,
+    canSubmitKnownIdeas,
     canGetUnlockCheck,
     canUnlockByCheck,
     canGetPretest,
@@ -1123,6 +1140,12 @@ export interface LearnStudioRpcClient extends LearnRpcClient {
   readonly redoCluster: (
     input: LearnRedoClusterInput,
   ) => Promise<LearnCallResult<LearnTreeSnapshot>>;
+  readonly getKnownIdeas: (
+    input: LearnGetKnownIdeasInput,
+  ) => Promise<LearnCallResult<LearnGetKnownIdeasResult>>;
+  readonly submitKnownIdeas: (
+    input: LearnSubmitKnownIdeasInput,
+  ) => Promise<LearnCallResult<LearnSubmitKnownIdeasResult>>;
   readonly getUnlockCheck: (
     input: LearnGetUnlockCheckInput,
   ) => Promise<LearnCallResult<LearnGetUnlockCheckResult>>;
@@ -1516,6 +1539,10 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
     reportFailure: false,
   });
   const runRedoCluster = useAtomCommand(learnEnvironment.redoCluster, {
+    reportFailure: false,
+  });
+  const runGetKnownIdeas = useAtomCommand(learnEnvironment.getKnownIdeas, { reportFailure: false });
+  const runSubmitKnownIdeas = useAtomCommand(learnEnvironment.submitKnownIdeas, {
     reportFailure: false,
   });
   const runGetUnlockCheck = useAtomCommand(learnEnvironment.getUnlockCheck, {
@@ -1972,6 +1999,22 @@ export function useLearnRpcClient(environmentId: EnvironmentId | null): LearnStu
         m,
         await runDismissFreshness({ environmentId, input }),
         m(msg("Failed to save your choice.")),
+      );
+    },
+    getKnownIdeas: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runGetKnownIdeas({ environmentId, input }),
+        m(msg("Failed to look for this idea in your other courses.")),
+      );
+    },
+    submitKnownIdeas: async (input) => {
+      if (environmentId === null) return requireEnvironment();
+      return toLearnCallResult(
+        m,
+        await runSubmitKnownIdeas({ environmentId, input }),
+        m(msg("Failed to check your answers.")),
       );
     },
     getUnlockCheck: async (input) => {
