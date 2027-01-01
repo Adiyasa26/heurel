@@ -6,13 +6,15 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import type { LearnKnownIdeaCheck } from "@heurel/contracts/learn";
+import { type LearnKnownIdeaCheck, LearnDraft } from "@heurel/contracts/learn";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
+import * as LearnDraftRepository from "./LearnDraftRepository.ts";
 import * as LearnKnowledge from "./LearnKnowledge.ts";
 import * as LearnKnowledgeStore from "./LearnKnowledgeStore.ts";
 import * as LearnLibraryService from "./LearnLibraryService.ts";
@@ -21,6 +23,7 @@ import * as LearnService from "./LearnService.ts";
 
 const SECRET = "marmalade";
 const AT = "2026-12-30T10:00:00.000Z";
+const decodeDraft = Schema.decodeUnknownSync(LearnDraft);
 
 const temporaryFolder = Effect.acquireRelease(
   Effect.sync(() =>
@@ -210,7 +213,7 @@ const makeLayer = (
   LearnKnowledge.layer.pipe(
     Layer.provide(layerLibrary),
     Layer.provideMerge(Layer.merge(LearnService.layer, LearnKnowledgeStore.layer)),
-    Layer.provideMerge(LearnRegistryRepository.layer),
+    Layer.provideMerge(Layer.merge(LearnRegistryRepository.layer, LearnDraftRepository.layer)),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), home)),
     Layer.provide(files),
     Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
@@ -644,5 +647,102 @@ describe("LearnKnowledge", () => {
       });
       expect(yield* course.offerFor("late")).toBeUndefined();
     }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "keeps every island where it is, from the first draft of a course to its last lesson",
+    () =>
+      Effect.gen(function* () {
+        const folder = yield* temporaryFolder;
+        const home = NodePath.join(folder, "home");
+        const rootOf = (id: string) => NodePath.join(folder, id);
+        for (const id of ["first", "second", "drafted"]) writeCourse(rootOf(id), id);
+        writeText(rootOf("first"), ".heurel-learn/progress/first.json", progressWithSecrets);
+        const draftOf = (id: string, phase: string, courseUid?: string) =>
+          decodeDraft({
+            id,
+            revision: 1,
+            phase,
+            sources: [],
+            linkedCourses: [],
+            ...(courseUid === undefined
+              ? {}
+              : {
+                  destination: {
+                    courseUid,
+                    courseId: courseUid,
+                    projectId: "project",
+                    workspaceRoot: rootOf(courseUid),
+                  },
+                }),
+            createdAt: "2026-12-31T10:00:00.000Z",
+            updatedAt: AT,
+          });
+        const spot = (one: { readonly x: number; readonly y: number; readonly color: number }) => ({
+          x: one.x,
+          y: one.y,
+          color: one.color,
+        });
+
+        const before = yield* Effect.gen(function* () {
+          const knowledge = yield* LearnKnowledge.LearnKnowledge;
+          const drafts = yield* LearnDraftRepository.LearnDraftRepository;
+          yield* register("first", rootOf("first"));
+          yield* register("second", rootOf("second"));
+          const alone = yield* knowledge.getLand({ live: true });
+          expect(alone.courses[0]).toMatchObject({
+            title: "Course first",
+            island: { done: [1], mistakes: [1], links: [0, 1], written: 2, next: 0 },
+          });
+
+          // The server registers a course while its tutor still writes it.
+          yield* register("drafted", rootOf("drafted"));
+          yield* drafts.put(draftOf("draft", "generating", "drafted"));
+          yield* drafts.put(draftOf("idea", "drafting"));
+          const writing = yield* knowledge.getLand({ live: true });
+          expect(writing.courses).toEqual(alone.courses);
+          expect(writing.drafts.map(({ draftId }) => draftId)).toEqual(["draft", "idea"]);
+          expect(spot(writing.drafts[0]!)).toEqual(alone.next);
+          expect(writing.drafts[0]!.island?.places).toHaveLength(4);
+          expect(JSON.stringify(writing)).not.toContain(SECRET);
+          yield* drafts.put(draftOf("draft", "ready", "drafted"));
+          return writing;
+        }).pipe(Effect.provide(makeLayer(home)));
+
+        // A restart in between, and the course has got one more lesson.
+        const tree = JSON.parse(
+          NodeFS.readFileSync(NodePath.join(rootOf("first"), "course/tree.json"), "utf8"),
+        );
+        tree.nodes.unshift({ slug: "start", title: "Start", kind: "article" });
+        writeText(rootOf("first"), "course/tree.json", JSON.stringify(tree));
+        yield* Effect.gen(function* () {
+          const knowledge = yield* LearnKnowledge.LearnKnowledge;
+          const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
+          const saved = yield* knowledge.getLand({ live: false });
+          const ready = saved.courses.find(({ courseUid }) => courseUid === "drafted")!;
+          expect(spot(ready)).toEqual(spot(before.drafts[0]!));
+          expect(saved.drafts.map(spot)).toEqual([spot(before.drafts[1]!)]);
+
+          const grown = yield* knowledge.getLand({ live: true });
+          const first = grown.courses.find(({ courseUid }) => courseUid === "first")!;
+          expect(spot(first)).toEqual(spot(before.courses[0]!));
+          expect(first.island!.places.slice(2)).toEqual(before.courses[0]!.island!.places);
+          expect(first.island!.listKey).not.toBe(before.courses[0]!.island!.listKey);
+          expect(spot(grown.courses.find(({ courseUid }) => courseUid === "drafted")!)).toEqual(
+            spot(ready),
+          );
+
+          yield* registry.modify((entries) =>
+            Effect.succeed({
+              next: entries.filter(({ courseUid }) => courseUid !== "second"),
+              result: undefined,
+            }),
+          );
+          const left = yield* knowledge.getLand({ live: true });
+          expect(left.courses.map(spot)).toEqual(
+            grown.courses.filter(({ courseUid }) => courseUid !== "second").map(spot),
+          );
+        }).pipe(Effect.provide(makeLayer(home)));
+      }).pipe(Effect.scoped),
   );
 });

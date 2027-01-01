@@ -1,4 +1,5 @@
 import type {
+  LearnDraft,
   LearnGetKnowledgeInput,
   LearnGetKnownIdeasInput,
   LearnGetKnownIdeasResult,
@@ -7,11 +8,14 @@ import type {
   LearnJoinIdeasInput,
   LearnKeepIdeasApartInput,
   LearnKnowledge as LearnKnowledgeAnswer,
+  LearnGetLandInput,
   LearnKnowledgeCourse,
+  LearnLand,
   LearnSeparateIdeaInput,
   LearnSubmitKnownIdeasInput,
   LearnSubmitKnownIdeasResult,
 } from "@heurel/contracts/learn";
+import { learnLessonListKey } from "@heurel/shared/learnIsland";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -19,6 +23,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 
+import * as LearnDraftRepository from "./LearnDraftRepository.ts";
 import type { LearnError } from "./LearnErrors.ts";
 import {
   areJoined,
@@ -33,6 +38,7 @@ import {
 } from "./learnIdeas.ts";
 import * as LearnKnowledgeStore from "./LearnKnowledgeStore.ts";
 import * as LearnLibraryService from "./LearnLibraryService.ts";
+import * as LearnPlacesRepository from "./LearnPlacesRepository.ts";
 import * as LearnRegistryRepository from "./LearnRegistryRepository.ts";
 import * as LearnService from "./LearnService.ts";
 
@@ -48,6 +54,8 @@ export class LearnKnowledge extends Context.Service<
     readonly get: (
       input: LearnGetKnowledgeInput,
     ) => Effect.Effect<LearnKnowledgeAnswer, LearnError>;
+    /** The map of all courses. Gives each new course and draft its place on it. */
+    readonly getLand: (input: LearnGetLandInput) => Effect.Effect<LearnLand, LearnError>;
     /** Brings one course up to date in the background, so opening it never waits. */
     readonly courseOpened: (courseUid: string) => Effect.Effect<void>;
     /** These change what the learner decided, and never a result. */
@@ -107,6 +115,22 @@ const toRef = ({ courseUid, lessonId, nodeSlug }: LearnGetKnownIdeasInput) => ({
   slug: nodeSlug,
 });
 
+/** As short as it can be: a learner can have fifty courses of fifty lessons. */
+const toLandIsland = (
+  facts: LearnKnowledgeStore.LearnIslandFacts,
+  place: LearnPlacesRepository.LearnPlace,
+) => {
+  const chapters = [...new Set(facts.lessons.map(({ chapter }) => chapter))];
+  return {
+    listKey: learnLessonListKey(facts.lessons.slice(0, facts.authored).map(({ slug }) => slug)),
+    places: (place.lessons ?? []).flatMap(({ x, y }) => [x, y]),
+    chapterOf: facts.lessons.map(({ chapter }) => chapters.indexOf(chapter)),
+    main: facts.main,
+    links: facts.links.flat(),
+    written: facts.written,
+  };
+};
+
 /** The oldest first, so a course keeps its place whatever happens to the others. */
 const inOrder = (courses: ReadonlyArray<LearnKnowledgeCourse>) =>
   courses.toSorted(
@@ -119,6 +143,8 @@ const make = Effect.gen(function* () {
   const registry = yield* LearnRegistryRepository.LearnRegistryRepository;
   const store = yield* LearnKnowledgeStore.LearnKnowledgeStore;
   const random = yield* SecureRandom.SecureRandom;
+  const drafts = yield* LearnDraftRepository.LearnDraftRepository;
+  const places = yield* LearnPlacesRepository.LearnPlacesRepository;
   const serviceScope = yield* Effect.scope;
 
   const toCourse = (
@@ -142,7 +168,7 @@ const make = Effect.gen(function* () {
         lessons: [],
       };
     }
-    const { version: _version, ...picture } = entry;
+    const { version: _version, island: _island, ...picture } = entry;
     return { ...picture, ...registered };
   };
 
@@ -311,6 +337,153 @@ const make = Effect.gen(function* () {
     };
   });
 
+  /** What tutors have laid out so far, by draft. Read again by each live answer. */
+  const outlines = new Map<string, LearnKnowledgeStore.LearnIslandFacts>();
+
+  const readOutlines = Effect.fn("LearnKnowledge.readOutlines")(function* (
+    unfinished: ReadonlyArray<LearnDraft>,
+  ) {
+    const left = new Set<string>(unfinished.map((draft) => draft.id));
+    for (const id of outlines.keys()) if (!left.has(id)) outlines.delete(id);
+    yield* Effect.forEach(
+      unfinished,
+      ({ destination, id }) =>
+        destination === undefined
+          ? Effect.void
+          : learn.readKnowledge({ workspaceRoot: destination.workspaceRoot }).pipe(
+              Effect.tap(({ courseUid, island }) =>
+                Effect.sync(() => {
+                  const isOther = courseUid !== undefined && courseUid !== destination.courseUid;
+                  if (!isOther && island.lessons.length > 0) outlines.set(id, island);
+                }),
+              ),
+              // Nothing is there until the tutor has written the outline.
+              Effect.ignore,
+            ),
+      { concurrency: COURSES_AT_ONCE },
+    );
+  });
+
+  const getLand: LearnKnowledge["Service"]["getLand"] = Effect.fn("LearnKnowledge.getLand")(
+    function* ({ live }) {
+      const liveCourses = live ? yield* refreshedCourses : undefined;
+      if (live) {
+        yield* readOutlines((yield* drafts.list).filter((draft) => draft.phase !== "ready"));
+      }
+      const registered = yield* registry.list;
+      const allDrafts = yield* drafts.list;
+      const unfinished = allDrafts.filter((draft) => draft.phase !== "ready");
+      const pending = new Set<string>(
+        unfinished.flatMap(({ destination }) =>
+          destination === undefined ? [] : [destination.courseUid],
+        ),
+      );
+      const writtenFrom = new Map<string, string>(
+        allDrafts.flatMap(({ destination, id, phase }) =>
+          phase === "ready" && destination !== undefined ? [[destination.courseUid, id]] : [],
+        ),
+      );
+      // Only a live answer knows the courses that were never read, and which ones are copies.
+      const known = new Map(liveCourses?.map((course) => [course.courseUid, course]));
+      const courses = (yield* Effect.forEach(
+        registered,
+        Effect.fnUntraced(function* (entry) {
+          const { courseUid } = entry;
+          if (pending.has(courseUid)) return [];
+          const picture = yield* store.getCourse(courseUid);
+          if (picture === undefined && !known.has(courseUid) && !writtenFrom.has(courseUid)) {
+            return [];
+          }
+          const course =
+            known.get(courseUid) ??
+            toCourse(entry, picture, picture === undefined ? "unreadable" : undefined);
+          return [{ course, facts: picture?.island }];
+        }),
+        { concurrency: 8 },
+      )).flat();
+
+      const owners = [
+        ...courses.map(({ course: { courseUid, createdAt } }) => ({
+          key: courseUid,
+          formerKey: writtenFrom.get(courseUid),
+          createdAt,
+        })),
+        ...unfinished.map(({ createdAt, id }) => ({ key: id, createdAt })),
+      ].toSorted((a, b) => a.createdAt.localeCompare(b.createdAt) || a.key.localeCompare(b.key));
+      yield* places.settle(
+        owners,
+        live
+          ? new Set([
+              ...registered.map(({ courseUid }) => courseUid),
+              ...allDrafts.map(({ id }) => id),
+            ])
+          : undefined,
+      );
+      const islands = [
+        ...courses.map(({ course, facts }) => ({ key: course.courseUid as string, facts })),
+        ...unfinished.map(({ id }) => ({ key: id as string, facts: outlines.get(id) })),
+      ].flatMap(({ facts, key }) =>
+        facts === undefined
+          ? []
+          : [
+              {
+                key,
+                lessons: facts.lessons.map(({ chapter, lessonId, slug }, index) => ({
+                  id: slug,
+                  lessonId,
+                  chapter,
+                  main: facts.main.includes(index),
+                })),
+                links: facts.links.map(
+                  ([from, to]) => [facts.lessons[from]!.slug, facts.lessons[to]!.slug] as const,
+                ),
+              },
+            ],
+      );
+      const byKey = yield* places.settleLessons(islands);
+      const at = ({ color, x, y }: LearnPlacesRepository.LearnPlace) => ({ color, x, y });
+      return {
+        courses: courses.flatMap(({ course, facts }) => {
+          const place = byKey.get(course.courseUid);
+          if (place === undefined) return [];
+          return [
+            {
+              courseUid: course.courseUid,
+              title: course.title,
+              source: course.source,
+              isArchived: course.isArchived,
+              ...at(place),
+              ...(facts === undefined
+                ? {}
+                : {
+                    island: {
+                      ...toLandIsland(facts, place),
+                      done: facts.done,
+                      next: facts.next,
+                      reviews: facts.reviews,
+                      mistakes: facts.mistakes,
+                    },
+                  }),
+            },
+          ];
+        }),
+        drafts: unfinished.flatMap(({ id }) => {
+          const place = byKey.get(id);
+          const facts = outlines.get(id);
+          if (place === undefined) return [];
+          return [
+            {
+              draftId: id,
+              ...at(place),
+              ...(facts === undefined ? {} : { island: toLandIsland(facts, place) }),
+            },
+          ];
+        }),
+        next: yield* places.next,
+      };
+    },
+  );
+
   /** From the saved pictures, which are what the learner saw. */
   const changeIdeas = (
     change: (
@@ -419,6 +592,7 @@ const make = Effect.gen(function* () {
 
   return LearnKnowledge.of({
     get,
+    getLand,
     getKnownIdeas,
     submitKnownIdeas,
     courseOpened: refreshInBackground,
@@ -429,5 +603,12 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(LearnKnowledge, make).pipe(
-  Layer.provide(Layer.mergeAll(LearnRegistryRepository.layer, LearnKnowledgeStore.layer)),
+  Layer.provide(
+    Layer.mergeAll(
+      LearnDraftRepository.layer,
+      LearnPlacesRepository.layer,
+      LearnRegistryRepository.layer,
+      LearnKnowledgeStore.layer,
+    ),
+  ),
 );

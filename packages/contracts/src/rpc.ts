@@ -653,6 +653,8 @@ import {
   LearnCompareCourseSourcesInput,
   LearnCompareCourseSourcesResult,
   LearnGetKnowledgeInput,
+  LearnGetLandInput,
+  LearnLand,
   LearnIdeaChange,
   LearnJoinIdeasInput,
   LearnKeepIdeasApartInput,
@@ -987,6 +989,7 @@ export const WS_METHODS = {
   learnGenerateWarmup: "learn.generateWarmup",
   learnListLibrary: "learn.listLibrary",
   learnGetKnowledge: "learn.getKnowledge",
+  learnGetLand: "learn.getLand",
   learnJoinIdeas: "learn.joinIdeas",
   learnKeepApart: "learn.keepApart",
   learnSeparateIdea: "learn.separateIdea",
@@ -2212,6 +2215,12 @@ const WsLearnPlanIntakeRpc = Rpc.make(WS_METHODS.learnPlanIntake, {
 const WsLearnGenerateWarmupRpc = Rpc.make(WS_METHODS.learnGenerateWarmup, {
   payload: LearnGenerateWarmupInput,
   success: LearnGenerateWarmupResult,
+  error: LearnRpcFailure,
+});
+
+const WsLearnGetLandRpc = Rpc.make(WS_METHODS.learnGetLand, {
+  payload: LearnGetLandInput,
+  success: LearnLand,
   error: LearnRpcFailure,
 });
 
@@ -3705,6 +3714,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsLearnGenerateWarmupRpc,
   WsLearnListLibraryRpc,
   WsLearnGetKnowledgeRpc,
+  WsLearnGetLandRpc,
   WsLearnJoinIdeasRpc,
   WsLearnKeepApartRpc,
   WsLearnSeparateIdeaRpc,

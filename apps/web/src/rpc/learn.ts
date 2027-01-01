@@ -328,6 +328,11 @@ const learnEnvironment = {
     tag: WS_METHODS.learnListLibrary,
     staleTimeMs: 10_000,
   }),
+  landQuery: createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+    label: "environment-data:learn:getLand",
+    tag: WS_METHODS.learnGetLand,
+    staleTimeMs: 10_000,
+  }),
   listLibrary: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:learn:listLibrary",
     tag: WS_METHODS.learnListLibrary,

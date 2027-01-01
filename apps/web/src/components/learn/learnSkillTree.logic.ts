@@ -8,6 +8,7 @@ import {
   type LearnTreeSnapshot,
 } from "@heurel/contracts/learn";
 import { normalizeProjectPathForComparison } from "@heurel/shared/path";
+import { layoutLearnIsland, learnIslandOf, type LearnMapPoint } from "@heurel/shared/learnIsland";
 import {
   buildLearnRouteSlugs,
   collectLearnTransitivePrerequisites,
@@ -30,12 +31,7 @@ import {
 } from "d3-force";
 import { curveBumpY, line } from "d3-shape";
 
-import {
-  layoutLearnIsland,
-  LEARN_ISLAND_SHORE,
-  LEARN_MAP_UNIT,
-  type LearnMapPoint,
-} from "./learnMapIslands.logic";
+import { LEARN_ISLAND_SHORE, LEARN_MAP_UNIT } from "./learnMapIslands.logic";
 import type { LearnSkillTreeFilter } from "~/learnStudioStore";
 
 /**
@@ -1142,15 +1138,10 @@ function layoutGraph(
   relationships: ReadonlyArray<LearnKnowledgeRelationship>,
   previousPositions: ReadonlyMap<string, LearnSkillTreePoint> | undefined,
 ): LearnSkillTreeGeometry {
-  const chapters = new Set<string>();
-  const sized = nodes.map((node) => {
-    const chapter = node.cluster ?? "";
-    const opensChapter = node.cluster !== undefined && !chapters.has(chapter);
-    chapters.add(chapter);
-    const role = resolveLearnNodeRole(node);
-    const main = opensChapter || node.landmark === true || role === "capstone";
-    const size = main ? GRAPH_MAIN_TOKEN_SIZE : GRAPH_TOKEN_SIZE;
-    return { node, chapter, main, role, size };
+  const island = learnIslandOf(nodes);
+  const sized = nodes.map((node, index) => {
+    const size = island.lessons[index]!.main ? GRAPH_MAIN_TOKEN_SIZE : GRAPH_TOKEN_SIZE;
+    return { node, role: resolveLearnNodeRole(node), size };
   });
   const rawEdges: RawGraphEdge[] = [];
   for (const node of nodes) {
@@ -1180,11 +1171,7 @@ function layoutGraph(
       });
     }
   }
-  const units = layoutLearnIsland(
-    sized.map(({ node, chapter, main }) => ({ id: node.slug, chapter, main })),
-    rawEdges.filter((edge) => edge.relationship === undefined).map(({ from, to }) => [from, to]),
-    previous,
-  );
+  const units = layoutLearnIsland(island.lessons, island.links, previous);
   const kept =
     previous !== undefined &&
     [...previous].some(([slug, point]) => {
