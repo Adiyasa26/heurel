@@ -34,6 +34,8 @@ export interface LearnHomeMapElements {
   readonly map: HTMLElement;
   readonly world: HTMLElement;
   readonly flags: HTMLElement;
+  /** Covers the map while it is dragged. A new cursor on the map itself would restyle every island. */
+  readonly grip: HTMLElement;
   readonly overview: HTMLElement;
   readonly overviewCanvas: HTMLCanvasElement;
   readonly overviewFrame: HTMLElement;
@@ -46,8 +48,8 @@ export interface LearnHomeMapElements {
 type Level = "far" | "middle" | "near" | "close";
 
 interface Placed {
-  readonly item: LearnHomeItem;
-  readonly halfHeight: number;
+  item: LearnHomeItem;
+  halfHeight: number;
   readonly island: HTMLElement;
   readonly picture: HTMLImageElement | null;
   readonly name: HTMLElement | null;
@@ -62,6 +64,7 @@ interface Flag {
   readonly width: number;
   readonly awayWidth: number;
   isAway: boolean | undefined;
+  placedWidth?: number;
 }
 
 const MAX_ZOOM = 1.95;
@@ -78,6 +81,23 @@ const clamp = (value: number, low: number, high: number) => Math.max(low, Math.m
 /** Where the learner left each map, until the app closes. */
 const leftAt = new Map<string, LearnHomeView>();
 
+/** The course to resume, from last time: the library says which one it is only after the map is there. */
+const startStorageKey = (environmentId: string) => `heurel:learn:home-start:${environmentId}`;
+const readStart = (environmentId: string) => {
+  try {
+    return window.localStorage.getItem(startStorageKey(environmentId)) ?? undefined;
+  } catch {
+    return undefined;
+  }
+};
+const saveStart = (environmentId: string, key: string) => {
+  try {
+    window.localStorage.setItem(startStorageKey(environmentId), key);
+  } catch {
+    // Without storage the map opens on its first course until the library answers.
+  }
+};
+
 export const isSparseLearnHome = (islands: number): boolean => islands <= SPARSE;
 
 export function createLearnHomeMap(
@@ -85,18 +105,22 @@ export function createLearnHomeMap(
   elements: LearnHomeMapElements,
   onPick: (key: string) => void,
 ) {
-  const { flags: flagLayer, map, overview, overviewCanvas, overviewFrame, world } = elements;
+  const { flags: flagLayer, grip, map, overview, overviewCanvas, overviewFrame, world } = elements;
   const controller = new AbortController();
   const { signal } = controller;
   let placed: Placed[] = [];
   let flags: Flag[] = [];
-  let startKey: string | undefined;
+  let startKey = readStart(environmentId);
   let covers: LearnTerrainBox[] = [];
   let width = map.clientWidth;
   let height = map.clientHeight;
+  let overviewRight = 58;
+  let overviewBottom = 12;
   let bounds = { left: 0, top: 0, right: 0, bottom: 0 };
   let camera = { x: 0, y: 0, zoom: 1 };
   let hasView = false;
+  // The saved islands can arrive before the library tells us which course to resume.
+  let followStart = !leftAt.has(environmentId);
   let level: Level | undefined;
   let nameScale = 0;
   let frame = 0;
@@ -197,7 +221,7 @@ export function createLearnHomeMap(
           box,
         ),
       );
-    let wide = flag.width;
+    let wide = Math.min(flag.width, width - 22);
     let left = x - wide / 2;
     let top = y - one.halfHeight * 0.89 * zoom - 34;
     const isAway =
@@ -212,14 +236,14 @@ export function createLearnHomeMap(
       !isFree(left, top, wide, 3);
     if (isAway) {
       wide = Math.min(flag.awayWidth, width - 22);
-      left = clamp(left, 12, width - wide - 12);
+      left = clamp(x - wide / 2, 12, width - wide - 12);
       top = clamp(top, 12, height - 44);
       if (x < 60) left = 12;
       else if (x > width - 60) left = width - wide - 12;
       else if (y > height - 14) top = height - 44;
       else if (y < 18) top = 12;
       const wanted = { left, top };
-      const inner = Math.min(left, width - 70 - wide);
+      const inner = Math.min(left, width - overviewRight - 12 - wide);
       search: for (let away = 0; away < height; away += 7) {
         for (const tryTop of [wanted.top - away, wanted.top + away]) {
           if (tryTop < 8 || tryTop > height - 39) continue;
@@ -232,7 +256,8 @@ export function createLearnHomeMap(
         }
       }
     }
-    if (flag.isAway !== isAway) {
+    if (flag.isAway !== isAway || flag.placedWidth !== wide) {
+      flag.placedWidth = wide;
       flag.isAway = isAway;
       flag.element.toggleAttribute("data-away", isAway);
       flag.element.style.width = `${wide}px`;
@@ -246,15 +271,18 @@ export function createLearnHomeMap(
     const { zoom } = camera;
     const sparse = isSparse();
     const names: LearnTerrainBox[] = [];
+    const unpainted: { one: Placed; away: number }[] = [];
     for (const one of placed) {
       const x = one.item.x * zoom + camera.x;
       const y = one.item.y * zoom + camera.y;
       if (x < -190 || x > width + 190 || y < -235 || y > height + 190) continue;
       const isNew = one.pictureKey === "";
-      loadPicture(one);
+      if (isNew) unpainted.push({ one, away: Math.hypot(x - width / 2, y - height / 2) });
+      else loadPicture(one);
       if (level === "far" || !one.name) continue;
       const top = y + (one.halfHeight - 1) * zoom;
-      const half = (sparse ? 104 : level === "middle" ? 68 : 90) * zoom * nameScale;
+      const half =
+        (level === "middle" ? 68 : sparse ? (width < 890 ? 82 : 104) : 90) * zoom * nameScale;
       const box: LearnTerrainBox = [
         x - half,
         top,
@@ -275,12 +303,14 @@ export function createLearnHomeMap(
       }
       if (!isHidden) names.push(box);
     }
+    for (const { one } of unpainted.sort((a, b) => a.away - b.away)) loadPicture(one);
   };
 
   const placeOverviewFrame = () => {
     const { zoom } = camera;
     const isNeeded =
       height > 430 &&
+      width > 2 * (mini.width + overviewRight) &&
       placed.length > 1 &&
       (landWidth() * zoom > width + 3 || landHeight() * zoom > height + 5);
     if (overview.hidden === isNeeded) overview.hidden = !isNeeded;
@@ -308,7 +338,12 @@ export function createLearnHomeMap(
     placeOverviewFrame();
     const taken = [...covers];
     if (!overview.hidden) {
-      taken.push([width - mini.width - 70, height - mini.height - 24, width, height]);
+      taken.push([
+        width - mini.width - overviewRight - 12,
+        height - mini.height - overviewBottom - 12,
+        width,
+        height,
+      ]);
     }
     for (const flag of flags) placeFlag(flag, taken);
     placeNames(isResting, taken);
@@ -318,6 +353,7 @@ export function createLearnHomeMap(
     rest = setTimeout(() => paint(true), REST_MS);
   };
   const redraw = () => {
+    followStart = false;
     if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
@@ -339,6 +375,7 @@ export function createLearnHomeMap(
   const goTo = (key: string, options: { readonly focus?: boolean } = {}) => {
     const one = find(key);
     if (!one) return;
+    followStart = false;
     focused = key;
     show(centered(one.item, Math.max(startZoom(), camera.zoom)));
     if (options.focus) focusIsland(one);
@@ -375,6 +412,9 @@ export function createLearnHomeMap(
     width = map.clientWidth;
     height = map.clientHeight;
     const origin = map.getBoundingClientRect();
+    const style = getComputedStyle(overview);
+    overviewRight = Number.parseFloat(style.right);
+    overviewBottom = Number.parseFloat(style.bottom);
     covers = [...elements.covers()].map((element) => {
       const box = element.getBoundingClientRect();
       return [
@@ -434,11 +474,31 @@ export function createLearnHomeMap(
     }
   };
 
+  const measureFlags = () => {
+    const elementsOfFlags = [...flagLayer.querySelectorAll<HTMLElement>("[data-flag]")];
+    for (const element of elementsOfFlags) {
+      element.style.width = "";
+      element.removeAttribute("data-away");
+    }
+    const widths = elementsOfFlags.map((element) => element.offsetWidth);
+    for (const element of elementsOfFlags) element.setAttribute("data-away", "");
+    flags = elementsOfFlags.map((element, index) => ({
+      key: element.dataset.flag!,
+      element,
+      width: Math.min(242, widths[index]! + 12),
+      awayWidth: Math.min(282, element.offsetWidth + 12),
+      isAway: undefined,
+    }));
+  };
+
   const resize = () => {
     const before = { width, height };
-    const wasAtStart = hasView && showsAllAtStart();
+    const wasAtStart =
+      hasView && showsAllAtStart() && (width !== map.clientWidth || height !== map.clientHeight);
+    const beforeRight = overviewRight;
     measure();
     if (width === 0 || placed.length === 0) return;
+    if (overviewRight !== beforeRight) measureFlags();
     drawOverview();
     if (!hasView) {
       hasView = true;
@@ -498,10 +558,10 @@ export function createLearnHomeMap(
         return;
       if (!hasMoved) {
         hasMoved = true;
-        map.dataset.dragging = "";
+        grip.hidden = false;
       }
       for (const id of pointers.keys()) {
-        if (!map.hasPointerCapture(id)) map.setPointerCapture(id);
+        if (!grip.hasPointerCapture(id)) grip.setPointerCapture(id);
       }
       const { view } = drag;
       const zoom = clamp(
@@ -523,7 +583,7 @@ export function createLearnHomeMap(
   const endPointer = (event: PointerEvent) => {
     if (!pointers.delete(event.pointerId)) return;
     startDrag();
-    if (pointers.size === 0) delete map.dataset.dragging;
+    if (pointers.size === 0) grip.hidden = true;
   };
   map.addEventListener("pointerup", endPointer, { signal });
   map.addEventListener("pointercancel", endPointer, { signal });
@@ -567,6 +627,7 @@ export function createLearnHomeMap(
       const target = event.target as HTMLElement;
       const one = placed.find(({ island }) => island.contains(target));
       if (!one) return;
+      followStart = false;
       focused = one.item.key;
       if (target.matches(":focus-visible") && !isInView(one, 92, 126)) goTo(one.item.key);
     },
@@ -607,12 +668,19 @@ export function createLearnHomeMap(
       if (!element) return;
       const key = element.dataset.flag!;
       // A flag at the edge first brings its island.
-      if (element.hasAttribute("data-away")) goTo(key, { focus: true });
+      const one = find(key);
+      const target = one && centered(one.item, camera.zoom);
+      if (
+        element.hasAttribute("data-away") &&
+        target &&
+        (camera.x !== target.x || camera.y !== target.y)
+      )
+        goTo(key, { focus: true });
       else onPick(key);
     },
     { signal },
   );
-  const stopResize = observeResize(map, resize);
+  const stopResize = observeResize([map, ...elements.covers()], resize);
 
   return {
     /** After React drew `items`. `start` is the island that the map opens on. */
@@ -628,6 +696,11 @@ export function createLearnHomeMap(
         const island = islands.get(item.key);
         if (!island) return [];
         const old = before.get(island);
+        if (old) {
+          old.item = item;
+          old.halfHeight = item.frame.height / 2;
+          return [old];
+        }
         return [
           {
             item,
@@ -635,12 +708,16 @@ export function createLearnHomeMap(
             halfHeight: item.frame.height / 2,
             picture: island.querySelector<HTMLImageElement>('img[data-map="picture"]'),
             name: island.querySelector<HTMLElement>('[data-map="name"]'),
-            pictureKey: old?.pictureKey ?? "",
-            isNameHidden: old?.isNameHidden ?? false,
+            pictureKey: "",
+            isNameHidden: false,
           },
         ];
       });
-      startKey = start;
+      const resumeArrived = followStart && start !== undefined && start !== startKey;
+      if (start !== undefined && start !== startKey) {
+        startKey = start;
+        saveStart(environmentId, start);
+      }
       if (placed.length === 0) return;
       const xs = placed.map(({ item }) => item.x);
       const ys = placed.map(({ item }) => item.y);
@@ -651,26 +728,14 @@ export function createLearnHomeMap(
         bottom: Math.max(...ys),
       };
       world.toggleAttribute("data-sparse", isSparse());
-      const elementsOfFlags = [...flagLayer.querySelectorAll<HTMLElement>("[data-flag]")];
-      for (const element of elementsOfFlags) {
-        element.style.width = "";
-        element.removeAttribute("data-away");
-      }
-      const widths = elementsOfFlags.map((element) => element.offsetWidth);
-      for (const element of elementsOfFlags) element.setAttribute("data-away", "");
-      flags = elementsOfFlags.map((element, index) => ({
-        key: element.dataset.flag!,
-        element,
-        width: widths[index]!,
-        awayWidth: element.offsetWidth,
-        isAway: undefined,
-      }));
+      measureFlags();
       nameScale = 0;
       level = undefined;
       measure();
       if (width === 0) return;
       drawOverview();
-      if (hasView) paint(true);
+      if (hasView && resumeArrived && !showsAllAtStart()) show(startView());
+      else if (hasView) paint(true);
       else {
         hasView = true;
         show(leftAt.get(environmentId) ?? startView());
@@ -682,7 +747,10 @@ export function createLearnHomeMap(
       paint(true);
     },
     zoomBy,
-    showAll: () => show(centered(middle(), wholeZoom())),
+    showAll() {
+      followStart = false;
+      show(centered(middle(), wholeZoom()));
+    },
     showFullSize: () => zoomBy(1 / camera.zoom),
     showStart() {
       const start = startKey ?? placed[0]?.item.key;

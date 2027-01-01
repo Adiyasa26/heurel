@@ -2921,6 +2921,9 @@ export type LearnGetLandInput = typeof LearnGetLandInput.Type;
 export const LearnLand = Schema.Struct({
   courses: Schema.Array(LearnLandCourse),
   drafts: Schema.Array(LearnLandDraft),
+  /** Ideas that courses share, and pairs of lessons that may be the same idea. */
+  ideas: NonNegativeInt,
+  suggestions: NonNegativeInt,
   /** Where the next course will stand. */
   next: Schema.Struct(LearnLandPlaceFields),
 });

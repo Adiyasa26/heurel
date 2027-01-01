@@ -69,6 +69,7 @@ function Library({
       ...studio.permissions,
       canRenameCourse: true,
       canUpdateShelf: true,
+      canChangeIdeas: true,
       canDeleteDraft: true,
     },
     actions: {

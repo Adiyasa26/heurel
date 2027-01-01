@@ -440,7 +440,13 @@ const make = Effect.gen(function* () {
       );
       const byKey = yield* places.settleLessons(islands);
       const at = ({ color, x, y }: LearnPlacesRepository.LearnPlace) => ({ color, x, y });
+      const shared = learnIdeasAnswer(
+        (yield* store.links).links,
+        yield* ideaCourses(courses.map(({ course }) => course)),
+      );
       return {
+        ideas: shared.ideas.length,
+        suggestions: shared.suggestions.length,
         courses: courses.flatMap(({ course, facts }) => {
           const place = byKey.get(course.courseUid);
           if (place === undefined) return [];

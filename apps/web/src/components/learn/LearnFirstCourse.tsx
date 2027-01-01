@@ -2,13 +2,11 @@ import type { LearnDraft } from "@heurel/contracts/learn";
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { randomUUID } from "~/lib/utils";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { Button } from "../ui/button";
-import { LearnShelfPlank } from "./LearnBookSpine";
 import { LEARN_LINE_CLASS } from "./LearnCreationLine";
-import { LearnPaperStack } from "./LearnPaperStack";
 import { learnRequestError, type useLearnLibrary } from "./useLearnLibrary";
 import { useLearnTutorChoice } from "./useLearnTutorChoice";
 
@@ -36,9 +34,11 @@ function useLearnStarters() {
 /** The library before its first course: ask for a topic, and the tutor plans the course with it. */
 export function LearnFirstCourse({
   studio,
+  picture,
   text,
   onText,
 }: {
+  readonly picture: ReactNode;
   readonly studio: ReturnType<typeof useLearnLibrary>;
   /** Held by the page, which keeps showing this while the line says something. */
   readonly text: string;
@@ -111,46 +111,8 @@ export function LearnFirstCourse({
   };
 
   return (
-    <section className="@container/first m-auto flex w-full max-w-3xl flex-col items-center gap-5 px-6 pt-6 pb-14 text-center">
-      <div aria-hidden="true" className="w-full">
-        <div className="relative flex h-68 items-end justify-center">
-          <div className="w-[14.7rem]">
-            <LearnPaperStack
-              seed="first-course"
-              title={topic || gt`New course`}
-              status={null}
-              size="desk"
-            />
-          </div>
-          <div className="absolute start-[calc(50%+8.2rem)] bottom-0 flex h-full items-end gap-3.5 @max-[42rem]/first:hidden">
-            <div className="learn-binding-sign w-28">
-              <span>
-                <T>these pages become your first book</T>
-              </span>
-              <svg viewBox="0 0 80 34" fill="none" className="rtl:-scale-x-100">
-                <path d="M3 9c17 17 42 21 68 10" />
-                <path d="M59 14l13 4.500-7 12" />
-              </svg>
-            </div>
-            <svg
-              viewBox="0 0 64 268"
-              width="64"
-              height="268"
-              fill="none"
-              className="block overflow-visible text-foreground/78"
-            >
-              <path
-                d="M2 266V8a6 6 0 0 1 6-6H56a6 6 0 0 1 6 6V266"
-                stroke="currentColor"
-                strokeWidth="2.7"
-                strokeLinecap="round"
-                strokeDasharray=".01 7.6"
-              />
-            </svg>
-          </div>
-        </div>
-        <LearnShelfPlank />
-      </div>
+    <section className="m-auto flex w-full max-w-3xl flex-col items-center gap-5 px-6 py-6 text-center">
+      {picture}
       <div className="mt-1 grid gap-2">
         <h1
           data-slot="learn-welcome-title"

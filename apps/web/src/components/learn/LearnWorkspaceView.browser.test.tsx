@@ -157,6 +157,7 @@ vi.mock(import("../../rpc/learn"), async (original) => {
       canRecordCourseOpened: false,
       canSeparateDuplicateCourse: false,
       canUpdateShelf: false,
+      canChangeIdeas: false,
       canRenameCourse: false,
       canDeleteCourse: false,
       canRegenerateTitle: false,

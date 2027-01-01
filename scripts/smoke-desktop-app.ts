@@ -109,9 +109,7 @@ try {
     context.pages()[0] ?? (await context.waitForEvent("page", { timeout: STEP_TIMEOUT_MS }));
   try {
     step = "waiting for Heurel's Learn start page";
-    await page
-      .locator('[data-testid="learn-library-header"]')
-      .waitFor({ timeout: STEP_TIMEOUT_MS });
+    await page.locator('[data-slot="learn-home"]').waitFor({ timeout: STEP_TIMEOUT_MS });
     await page
       .locator('[data-slot="learn-welcome-title"]', { hasText: LEARN_START_HEADING })
       .waitFor({ timeout: STEP_TIMEOUT_MS });

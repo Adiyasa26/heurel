@@ -124,5 +124,5 @@ export function paintLearnIslandOnce(job: LearnIslandJob): Promise<string | unde
 
 /** Starts the painters while the page still waits for its data. */
 export const warmLearnIslandPictures = (): void => {
-  if (!isBlocked) hire();
+  while (!isBlocked && hire());
 };

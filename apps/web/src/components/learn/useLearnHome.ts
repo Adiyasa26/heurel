@@ -17,7 +17,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useEffect } from "react";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { learnLandQuery } from "~/rpc/learn";
+import { learnKnowledgeQuery, learnLandQuery } from "~/rpc/learn";
 import { useServerConfigs } from "~/state/entities";
 import { environmentThreadShells } from "~/state/threads";
 import {
@@ -52,14 +52,15 @@ const readLiveAt = new Map<EnvironmentId, number>();
 const NO_LAND = Atom.make(AsyncResult.initial<LearnLand, never>());
 
 /** The map as saved, at once, and read again from every course in the background. */
-function useLearnLand(environmentId: EnvironmentId, isWriting: boolean) {
+function useLearnLand(environmentId: EnvironmentId, isWriting: boolean, hasLibrary: boolean) {
   const isSupported =
     useServerConfigs().get(environmentId)?.environment.capabilities.learnLand === true;
   const saved = learnLandQuery({ environmentId, input: { live: false } });
   const result = useAtomValue(isSupported ? saved : NO_LAND);
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- asks the server to read the courses again while the map is on screen
   useEffect(() => {
-    if (!isSupported) return;
+    // Both read every course, and together the library would take twice as long to show.
+    if (!isSupported || !hasLibrary) return;
     if (Date.now() - (readLiveAt.get(environmentId) ?? 0) < LIVE_EVERY_MS) return;
     return appAtomRegistry.subscribe(
       learnLandQuery({ environmentId, input: { live: true } }),
@@ -67,10 +68,11 @@ function useLearnLand(environmentId: EnvironmentId, isWriting: boolean) {
         if (!AsyncResult.isSuccess(live) || live.waiting) return;
         readLiveAt.set(environmentId, Date.now());
         appAtomRegistry.refresh(saved);
+        appAtomRegistry.refresh(learnKnowledgeQuery({ environmentId, input: { live: false } }));
       },
       { immediate: true },
     );
-  }, [environmentId, isSupported, saved]);
+  }, [environmentId, hasLibrary, isSupported, saved]);
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- a course's folder grows while a tutor writes it, and no event tells
   useEffect(() => {
     if (!isSupported || !isWriting) return;
@@ -151,6 +153,7 @@ export function useLearnHome(studio: Studio) {
   const { isSettled, land } = useLearnLand(
     environmentId,
     drafts.some((draft) => draft.phase === "generating"),
+    library !== null,
   );
   const inks = useLearnIslandInks();
   const islands = isSettled ? learnHomeIslands({ library, drafts, land }) : [];
@@ -220,6 +223,7 @@ export function useLearnHome(studio: Studio) {
     };
   });
   return {
+    land,
     entries,
     items,
     isSparse,

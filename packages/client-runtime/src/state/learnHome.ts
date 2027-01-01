@@ -4,7 +4,11 @@ import type {
   LearnLibraryCourse,
   LearnLibrarySnapshot,
 } from "@heurel/contracts/learn";
-import { type LearnLandPlace, nextLearnLandPlace } from "@heurel/shared/learnIsland";
+import {
+  learnLessonListKey,
+  type LearnLandPlace,
+  nextLearnLandPlace,
+} from "@heurel/shared/learnIsland";
 
 export type LearnLandCourse = LearnLand["courses"][number];
 export type LearnLandDraft = LearnLand["drafts"][number];
@@ -118,37 +122,58 @@ export function learnHomeIslands({
   return islands;
 }
 
-export interface LearnHomeLesson {
+export interface LearnHomeQueue {
   readonly courseUid: string;
-  /** The lesson's number in the course's list. */
-  readonly lesson: number;
+  /** Numbers in the course's lesson list, the longest waiting first. */
+  readonly lessons: ReadonlyArray<number>;
 }
 
-/** What waits for the learner over all courses, the longest waiting first. */
+const openLand = (island: LearnHomeIsland) =>
+  island.kind === "course" && !island.isMissing && !island.isUnreadable
+    ? island.land?.island
+    : undefined;
+
+/** The reviews that are due and the open mistakes of every course that can be opened. */
 export function learnHomeQueues(
   islands: ReadonlyArray<LearnHomeIsland>,
   now: string,
 ): {
-  readonly reviews: ReadonlyArray<LearnHomeLesson>;
-  readonly mistakes: ReadonlyArray<LearnHomeLesson>;
+  readonly reviews: ReadonlyArray<LearnHomeQueue>;
+  readonly mistakes: ReadonlyArray<LearnHomeQueue>;
 } {
-  const open = islands.flatMap((island) =>
-    island.kind === "course" && !island.isMissing && !island.isUnreadable && island.land?.island
-      ? [{ courseUid: island.key, land: island.land.island }]
-      : [],
-  );
   const at = Date.parse(now);
+  const queuesOf = (lessonsOf: (land: OpenLand) => ReadonlyArray<number>) =>
+    islands.flatMap((island) => {
+      const land = openLand(island);
+      const lessons = land ? lessonsOf(land) : [];
+      return lessons.length > 0 ? [{ courseUid: island.key, lessons }] : [];
+    });
   return {
-    reviews: open
-      .flatMap(({ courseUid, land }) =>
-        land.reviews
-          .filter(({ dueAt }) => Date.parse(dueAt) <= at)
-          .map(({ dueAt, lesson }) => ({ courseUid, lesson, dueAt })),
-      )
-      .sort((a, b) => a.dueAt.localeCompare(b.dueAt))
-      .map(({ courseUid, lesson }) => ({ courseUid, lesson })),
-    mistakes: open.flatMap(({ courseUid, land }) =>
-      land.mistakes.map((lesson) => ({ courseUid, lesson })),
+    reviews: queuesOf(({ reviews }) =>
+      reviews
+        .filter(({ dueAt }) => Date.parse(dueAt) <= at)
+        .sort((a, b) => a.dueAt.localeCompare(b.dueAt))
+        .map(({ lesson }) => lesson),
     ),
+    mistakes: queuesOf(({ mistakes }) => mistakes),
   };
+}
+
+type OpenLand = NonNullable<LearnLandCourse["island"]>;
+
+/**
+ * Finds a lesson's number on its island. Undefined when the island was drawn from another list of
+ * lessons: a line to a wrong lesson is worse than none.
+ */
+export function learnLandLesson(
+  land: OpenLand,
+  lessons: ReadonlyArray<{ readonly slug: string; readonly lessonId?: string | undefined }>,
+  wanted: { readonly slug: string; readonly lessonId?: string | undefined },
+): number | undefined {
+  if (learnLessonListKey(lessons.map(({ slug }) => slug)) !== land.listKey) return undefined;
+  const byId = wanted.lessonId
+    ? lessons.findIndex(({ lessonId }) => lessonId === wanted.lessonId)
+    : -1;
+  const index = byId >= 0 ? byId : lessons.findIndex(({ slug }) => slug === wanted.slug);
+  return index >= 0 ? index : undefined;
 }
