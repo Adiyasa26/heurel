@@ -5,6 +5,7 @@ import { type LearnIslandJob, paintLearnIslandPicture } from "./learnIslandPictu
 const DATABASE_NAME = "heurel:learn-island-pictures";
 const STORE_NAME = "pictures";
 const MAX_SAVED = 300;
+const SAVE_AFTER_MS = 500;
 
 const openStore = async (mode: IDBTransactionMode) =>
   (await database).transaction(STORE_NAME, mode);
@@ -31,14 +32,29 @@ async function readSaved(key: string): Promise<Blob | undefined> {
   });
 }
 
-async function save(key: string, picture: Blob) {
+const unsaved = new Map<string, Blob>();
+let saving: ReturnType<typeof setTimeout> | undefined;
+
+/** Together and later: a read waits for every write before it, which took longer than painting. */
+function saveLater(key: string, picture: Blob) {
   if (import.meta.env.DEV) return;
-  const store = (await openStore("readwrite")).objectStore(STORE_NAME);
-  const count = store.count();
-  count.addEventListener("success", () => {
-    if (count.result >= MAX_SAVED) store.clear();
-    store.put(picture, key);
-  });
+  unsaved.set(key, picture);
+  clearTimeout(saving);
+  saving = setTimeout(() => {
+    const pictures = [...unsaved];
+    unsaved.clear();
+    void openStore("readwrite").then(
+      (transaction) => {
+        const objects = transaction.objectStore(STORE_NAME);
+        const count = objects.count();
+        count.addEventListener("success", () => {
+          if (count.result >= MAX_SAVED) objects.clear();
+          for (const [id, blob] of pictures) objects.put(blob, id);
+        });
+      },
+      () => undefined,
+    );
+  }, SAVE_AFTER_MS);
 }
 
 const answer = (picture?: Blob) => self.postMessage({ picture }, { transfer: [] });
@@ -51,7 +67,7 @@ self.addEventListener("message", ({ data }: MessageEvent<LearnIslandJob>) => {
       if (saved) return answer(saved);
       const picture = await paintLearnIslandPicture(data);
       answer(picture);
-      await save(key, picture).catch(() => undefined);
+      saveLater(key, picture);
     })
     .catch(() => answer());
 });
