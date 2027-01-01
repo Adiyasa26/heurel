@@ -1,4 +1,4 @@
-import { CommandId, EnvironmentId, ThreadId } from "@heurel/contracts/baseSchemas";
+import { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
   LearnDraft,
   LearnLibraryCourse,
@@ -12,7 +12,6 @@ import type { LearnCallResult, LearnLibraryRpcClient } from "../../rpc/learn";
 import { act, render } from "../../../test/render";
 import { LearnLibraryContext, useLearnLibrary, useLearnShelf } from "./useLearnLibrary";
 import { LearnCourseRows } from "./LearnCourseRows";
-import { LearnLibraryCollection } from "./LearnLibraryCollection";
 import { undoLatestThreadAction } from "~/hooks/showThreadUndoNotice";
 import { groupCourses } from "./learnLibrary.logic";
 import { useLearnHome } from "./useLearnHome";
@@ -39,16 +38,16 @@ const unsent: LearnDraft = {
   linkedCourses: [],
 };
 function Rows({ studio }: { studio: ReturnType<typeof useLearnLibrary> }) {
-  return <LearnCourseRows studio={studio} home={useLearnHome(studio)} query="" archived={false} />;
+  return (
+    <LearnCourseRows studio={studio} home={useLearnHome(studio, true)} query="" archived={false} />
+  );
 }
 function Library({
   rename,
   updateShelf,
   drafts = [],
   draftActions,
-  sidebar,
 }: {
-  sidebar?: boolean;
   drafts?: LearnDraft[];
   draftActions?: Pick<LearnLibraryRpcClient, "deleteDraft" | "ensureDraft">;
   rename?: (input: LearnRenameCourseInput) => void;
@@ -87,11 +86,7 @@ function Library({
   };
   return (
     <LearnLibraryContext value={value}>
-      {sidebar ? (
-        <LearnLibraryCollection query="" activeWorkspaceRoot={null} activeDraftId={null} />
-      ) : (
-        <Rows studio={value} />
-      )}
+      <Rows studio={value} />
     </LearnLibraryContext>
   );
 }
@@ -109,16 +104,16 @@ it("renames the selected course through its context menu and refuses an empty na
     expect(rename).toHaveBeenCalledWith({ courseUid: "Music", title: "Jazz" }),
   );
 });
-it("discards an unsent draft at once from its close button or right-click, with undo", async () => {
+it("discards an unsent draft at once from its menu, with undo", async () => {
   const deleteDraft = vi.fn(async () => ({ ok: true, data: undefined }) as never);
   const ensureDraft = vi.fn(async () => ({ ok: true, data: unsent }) as const);
   await using screen = await render(
-    <Library sidebar drafts={[unsent]} draftActions={{ deleteDraft, ensureDraft }} />,
+    <Library drafts={[unsent]} draftActions={{ deleteDraft, ensureDraft }} />,
   );
-  await expect
-    .element(screen.getByRole("button", { name: "Options for i want to learn pottery" }))
-    .not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Discard i want to learn pottery" }));
+  await userEvent.click(
+    screen.getByRole("button", { name: "Options for i want to learn pottery" }),
+  );
+  await userEvent.click(page.getByRole("menuitem", { name: "Discard draft" }));
   await vi.waitFor(() => expect(deleteDraft).toHaveBeenCalledWith({ draftId: "unsent" }));
   await vi.waitFor(() => expect(undoLatestThreadAction()).toBe(true));
   await vi.waitFor(() =>
@@ -127,87 +122,6 @@ it("discards an unsent draft at once from its close button or right-click, with 
       unsentTopic: "i want to learn pottery",
     }),
   );
-
-  await userEvent.click(screen.getByRole("button", { name: "i want to learn pottery, draft" }), {
-    button: "right",
-  });
-  await expect.poll(() => page.getByRole("menuitem").elements().length).toBe(1);
-  await userEvent.click(page.getByRole("menuitem", { name: "Discard draft" }));
-  await vi.waitFor(() => expect(deleteDraft).toHaveBeenCalledTimes(2));
-});
-it("opens and closes the sidebar's drawers by click or pull, leaving each ajar and the empty ones out of sight", async () => {
-  localStorage.clear();
-  const drafts = [unsent];
-  await using screen = await render(
-    <div style={{ width: 240 }}>
-      <Library sidebar drafts={drafts} />
-    </div>,
-  );
-  const front = (name: RegExp) => screen.getByRole("button", { name });
-  const height = (name: RegExp) =>
-    document.getElementById(front(name).element().getAttribute("aria-controls")!)!.offsetHeight;
-  await expect.element(front(/^Drafts/)).toHaveAttribute("aria-expanded", "true");
-  await expect.element(front(/^In progress/)).not.toBeInTheDocument();
-  await userEvent.click(front(/^Drafts/));
-  await userEvent.click(front(/^Courses/));
-  await expect.poll(() => height(/^Drafts/)).toBe(27);
-  await expect.poll(() => height(/^Courses/)).toBeLessThan(40);
-  expect(height(/^Courses/)).toBeGreaterThan(20);
-  await screen.rerender(
-    <div style={{ width: 240 }}>
-      <Library
-        sidebar
-        drafts={[
-          ...drafts,
-          { ...unsent, id: "busy", unsentTopic: undefined, phase: "generating" },
-          {
-            ...unsent,
-            id: "paused",
-            title: "Pottery",
-            unsentTopic: undefined,
-            lastAttempt: {
-              attemptId: "first",
-              attemptNumber: 1,
-              revision: 2,
-              threadId: ThreadId.make("tutor"),
-              commandId: CommandId.make("create"),
-              startedAt: unsent.createdAt,
-              pausedAt: unsent.updatedAt,
-              outcome: "interrupted",
-            },
-          },
-        ]}
-      />
-    </div>,
-  );
-  await expect.element(front(/^In progress\s*2$/)).toBeVisible();
-  await expect.element(screen.getByText("Paused")).toBeVisible();
-  await userEvent.click(front(/^In progress/));
-  await userEvent.hover(front(/^Courses/));
-  await expect.poll(() => height(/^In progress/)).toBe(27);
-
-  const pull = (by: number) => {
-    const button = front(/^Courses/).element();
-    const { left, bottom } = button.getBoundingClientRect();
-    const at = (clientY: number) => ({
-      bubbles: true,
-      pointerId: 1,
-      pointerType: "mouse",
-      clientX: left + 9,
-      clientY,
-    });
-    using _capture = vi.spyOn(button, "setPointerCapture").mockImplementation(() => {});
-    button.dispatchEvent(new PointerEvent("pointerdown", at(bottom - 9)));
-    button.dispatchEvent(new PointerEvent("pointermove", at(bottom - 9 + by)));
-    button.dispatchEvent(new PointerEvent("pointerup", at(bottom - 9 + by)));
-    button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-  };
-  await act(() => pull(12));
-  await expect.element(front(/^Courses/)).toHaveAttribute("aria-expanded", "false");
-  await act(() => pull(60));
-  await expect.element(front(/^Courses/)).toHaveAttribute("aria-expanded", "true");
-  await expect.poll(() => height(/^Courses/)).toBeGreaterThan(80);
-  localStorage.clear();
 });
 it("reorders by keyboard without opening a course and reports a refused arrangement", async () => {
   const pending = Promise.withResolvers<LearnCallResult<LearnShelf>>();
