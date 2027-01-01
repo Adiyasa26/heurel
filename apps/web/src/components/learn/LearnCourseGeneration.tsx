@@ -30,9 +30,9 @@ import { useOpenThreadFamily } from "~/hooks/useOpenThreadFamily";
 import { AgentElapsed } from "../chat/AgentElapsed";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { LearnBindingScene } from "./LearnBindingScene";
+import { LearnMakingScene } from "./LearnMakingScene";
 import { LearnCreationLine, LearnCreationStatus, lostTutorConnection } from "./LearnCreationLine";
-import { learnDraftName } from "./learnLibrary.logic";
+
 import { useLearnAgent } from "./useLearnAgent";
 
 // Markdown renders planning cards in lightweight reading windows. Load the chat only for activity.
@@ -48,7 +48,7 @@ export interface LearnActivityTarget {
   readonly requestId?: number | undefined;
 }
 
-/** The activity of a course's creation on a page whose own header names it. */
+/** The activity of a course's creation on the course page. */
 export interface LearnActivityHost {
   readonly opened: LearnActivityTarget | null;
   /** Beside the page. Without room for that, or once expanded, it takes the page's place. */
@@ -104,7 +104,7 @@ function OpenCourse({
         })
       }
     >
-      <T>Open course</T>
+      <T>Start learning</T>
     </Button>
   );
 }
@@ -261,7 +261,7 @@ function CreationNote({ children }: { children: ReactNode }) {
   return <p className="text-sm text-muted-foreground">{children}</p>;
 }
 
-/** The page of a course that is being made: its books, how it goes, and its activity beside them. */
+/** The page of a course that is being made: its island, progress and activity. */
 export function LearnCourseGeneration({
   environmentId,
   draft,
@@ -434,14 +434,14 @@ export function LearnCourseGeneration({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <section className="flex min-w-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both p-6">
-        <div className="m-auto flex w-full flex-col items-center gap-5 text-center">
-          <LearnBindingScene
-            seed={draft.id}
-            bookSeed={destination?.courseUid ?? draft.id}
-            title={learnDraftName(draft)}
-            agent={agentFor(draft.modelSelection)}
-            courses={draft.linkedCourses}
+      <section className="learn-workshop">
+        <div className="learn-making">
+          <LearnMakingScene
+            draft={draft}
+            onPlan={() => {
+              close();
+              onReturn();
+            }}
             status={
               status === "ready" || status === "stopped"
                 ? status
@@ -449,19 +449,18 @@ export function LearnCourseGeneration({
                   ? "approval"
                   : attention?.kind === "user_input"
                     ? "question"
-                    : status === "paused"
-                      ? "paused"
-                      : status === "generating" || isStarting
-                        ? "working"
-                        : "failed"
+                    : isLimited
+                      ? "limit"
+                      : status === "paused"
+                        ? "paused"
+                        : status === "generating" || isStarting
+                          ? "working"
+                          : "failed"
             }
           />
           <div className="grid max-w-xl gap-2 wrap-anywhere">
             <div role="status">
-              <h1
-                data-slot="learn-welcome-title"
-                className="font-serif text-2xl font-semibold tracking-tight"
-              >
+              <h1 data-slot="learn-welcome-title" className="learn-making-title">
                 {status === "ready" ? (
                   <T>Your course is ready</T>
                 ) : attention?.kind === "approval" ? (
@@ -481,7 +480,11 @@ export function LearnCourseGeneration({
                 )}
               </h1>
             </div>
-            {status === "generating" && !attention ? (
+            {status === "ready" ? (
+              <CreationNote>
+                <T>Find your new island on the map, or start your first lesson.</T>
+              </CreationNote>
+            ) : status === "generating" && !attention ? (
               <CreationNote>
                 <T>You can leave this page. Your tutor keeps writing.</T>
               </CreationNote>
@@ -518,7 +521,7 @@ export function LearnCourseGeneration({
                 onClick={() => void navigate({ to: "/learn", search: { env: environmentId } })}
               >
                 <ArrowLeftIcon aria-hidden="true" />
-                <T>Back to Library</T>
+                <T>Back to all courses</T>
               </Button>
               <Button
                 size="sm"
@@ -537,7 +540,7 @@ export function LearnCourseGeneration({
       {isOpen && (
         <aside
           aria-label={gt`Creation activity`}
-          className="flex min-h-0 w-100 shrink-0 flex-col border-s"
+          className="flex min-h-0 w-100 max-w-[45%] shrink-0 flex-col border-s bg-background pt-(--workspace-topbar-height)"
         >
           <header className="flex h-10 shrink-0 items-center gap-1 border-b ps-3 pe-1.5 text-sm">
             {agentFor(draft.modelSelection)?.icon}

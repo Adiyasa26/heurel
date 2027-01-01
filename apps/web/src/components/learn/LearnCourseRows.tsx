@@ -90,16 +90,22 @@ export function LearnCourseRows({
   query,
   archived,
   draftId,
+  onLink,
 }: Pick<LearnPanelProps, "home" | "studio" | "draftId"> & {
+  readonly onLink?: () => void;
   readonly query: string;
   readonly archived: boolean;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
   const [missing, setMissing] = useState<string | null>(null);
-  const { controls, feedback, setError } = useLearnVolumeMenu(studio, (item) => {
-    if ("id" in item && item.id === draftId) void studio.home();
-  });
+  const { controls, feedback, setError } = useLearnVolumeMenu(
+    studio,
+    (item) => {
+      if ("id" in item && item.id === draftId) void studio.home();
+    },
+    onLink,
+  );
   const { permissions: p, groups, shelf } = studio;
   const pins = new Set(shelf?.pinned);
   const found = new Map(

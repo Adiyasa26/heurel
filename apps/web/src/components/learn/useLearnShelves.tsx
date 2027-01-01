@@ -9,7 +9,7 @@ import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { LearnDraft, LearnLibraryCourse } from "@heurel/contracts/learn";
 import { useGT } from "gt-react";
 import { useChildThreadInputs, useQuietThreadShell } from "~/state/entities";
-import { LearnBook, type LearnBookCoverAction, type LearnBookStatusTag } from "./LearnBookSpine";
+import { LearnBook, type LearnBookStatusTag } from "./LearnBookSpine";
 import { LearnDraftFolder } from "./LearnDraftFolder";
 import type { ShelfItem } from "./LearnShelfDrag";
 import {
@@ -19,11 +19,7 @@ import {
   shelfKey,
   sortLearnShelf,
 } from "./learnLibrary.logic";
-import {
-  courseWriting,
-  isReadableLearnCourse,
-  type CurrentLearnCourse,
-} from "./learnCurrentCourse";
+import { courseWriting, isReadableLearnCourse } from "./learnCurrentCourse";
 import { useLearnAgent } from "./useLearnAgent";
 import { learnRequestError, type useLearnLibrary } from "./useLearnLibrary";
 import { useLearnVolumeMenu } from "./useLearnVolumeMenu";
@@ -39,9 +35,6 @@ function LearnLibraryCourseBook({
   subtitle,
   disabled,
   active,
-  size,
-  cover,
-  tagged,
   onClick,
 }: {
   readonly environmentId: EnvironmentId;
@@ -51,9 +44,6 @@ function LearnLibraryCourseBook({
   readonly subtitle: string | undefined;
   readonly disabled: boolean;
   readonly active: boolean;
-  readonly size: "case" | "compact";
-  readonly cover: LearnBookCoverAction | undefined;
-  readonly tagged: boolean;
   readonly onClick: () => void;
 }) {
   const gt = useGT();
@@ -90,9 +80,6 @@ function LearnLibraryCourseBook({
       fresh={isNewLearnCourse(course)}
       statusTag={statusTag}
       active={active}
-      size={size}
-      cover={cover}
-      tagged={tagged}
       onClick={onClick}
     />
   );
@@ -103,14 +90,10 @@ export function useLearnShelves(
   studio: Studio,
   {
     query,
-    size,
-    current,
     isActive = () => false,
     onOpen,
   }: {
     readonly query: string;
-    readonly size: "case" | "compact";
-    readonly current?: CurrentLearnCourse | null;
     readonly isActive?: (item: LearnVolume) => boolean;
     readonly onOpen?: (() => void) | undefined;
   },
@@ -138,9 +121,6 @@ export function useLearnShelves(
     return course.nextNodeTitle ? gt`Next up · ${{ lesson: course.nextNodeTitle }}` : course.goal;
   };
 
-  const isCurrent = (item: LearnVolume) => !!current && item === current.course;
-  const isTagged = (item: LearnVolume) =>
-    "courseUid" in item && (!!courseWriting(studio.writing, item) || isNewLearnCourse(item));
   const volume = (item: LearnVolume): ShelfItem => {
     const seed = shelfKey(item);
     const title = "id" in item ? draftTitle(item) : item.title;
@@ -157,7 +137,6 @@ export function useLearnShelves(
             environmentId={studio.environmentId}
             draft={item}
             active={isActive(item)}
-            orientation={size === "case" ? "shelf" : "compact"}
             agent={agentFor(item.modelSelection)}
             onClick={() => {
               onOpen?.();
@@ -173,13 +152,9 @@ export function useLearnShelves(
             subtitle={courseNote(item)}
             disabled={!isReadableLearnCourse(item)}
             active={isActive(item)}
-            size={size}
-            cover={isCurrent(item) ? current! : undefined}
-            tagged={isTagged(item)}
             onClick={() => {
               onOpen?.();
-              if (isCurrent(item)) current!.open();
-              else void studio.openCourse(item);
+              void studio.openCourse(item);
             }}
           />
         ),
@@ -194,8 +169,6 @@ export function useLearnShelves(
     archivedCourses: filterLibrary(studio.groups.archived, query),
     archivedDrafts: filterLibrary(studio.archivedDrafts, query, draftTitle),
     volume,
-    isCurrent,
-    isTagged,
     feedback,
     dragging: {
       disabled: !!query.trim() || !studio.permissions.canUpdateShelf || !!studio.arranging,

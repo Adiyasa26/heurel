@@ -1,17 +1,15 @@
 import {
   learnDraftTopicForDisplay,
   learnPlanMatches,
-  learnTopicStarter,
 } from "@heurel/client-runtime/learn-topic-text";
 import { learnDraftMaterials } from "@heurel/shared/learnMaterials";
-import { useLearnTopic, type TopicMaterialClient } from "./useLearnTopic";
+import { type TopicMaterialClient } from "./useLearnTopic";
 import type {
   LearnCourseSize,
   LearnDraft,
   LearnDraftWizardStep,
   LearnDraftWizardTool,
   LearnDraftToolFamiliarity,
-  LearnMaterial,
 } from "@heurel/contracts/learn";
 import { part, plural, T, useGT } from "gt-react";
 import {
@@ -26,18 +24,15 @@ import { type KeyboardEvent, type ReactNode, useState } from "react";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { LearnBindingScene } from "./LearnBindingScene";
+import { LearnMakingScene } from "./LearnMakingScene";
+import { LearnTopicStep } from "./LearnTopicStep";
 import { LearnCoursePreview, courseEstimates } from "./LearnCoursePreview";
 import type { WizardPatch, WizardStep } from "./LearnCourseWizard";
-import type { LearnPaperStackProps } from "./LearnPaperStack";
-import { LearnFileDialog } from "./LearnFileView";
-import { learnMaterialFile, type LearnOpenFile } from "./learnPane.logic";
-import { LearnTopicComposer } from "./LearnTopicComposer";
-import { type BriefRow, LearnBriefSheet, LearnShelfCloseUp } from "./LearnWizardStage";
+
+import { type BriefRow, LearnBriefSheet } from "./LearnWizardStage";
 import { learnDraftName } from "./learnLibrary.logic";
 
-type DeskProps = {
-  seed: string;
+export type DeskProps = {
   editing: boolean;
   setEditing: (editing: boolean) => void;
   material: TopicMaterialClient | null;
@@ -53,7 +48,7 @@ type DeskProps = {
   readOnly: boolean;
   planning: boolean;
   picker: ReactNode;
-  agent: LearnPaperStackProps["agent"];
+  agent: { label: string } | undefined;
   error: string | null;
   planFailed: boolean;
   onRetry: () => void;
@@ -129,55 +124,69 @@ function PaperCard({
   );
 }
 
-export function LearnWizardDesk({
-  seed,
-  editing,
-  setEditing,
-  material,
+export function LearnWizardDesk(props: DeskProps) {
+  const gt = useGT();
+  const { steps, index, visited, busy, readOnly, planning, onMove, editing } = props;
+  const count = steps.length;
+  const current = index + 1;
+  const stepNames: Record<WizardStep["kind"], string> = {
+    topic: gt`Topic`,
+    "depth-pace": gt`Depth & pace`,
+    "choice-cards": gt`About you`,
+    "tool-pick": gt`Practice tool`,
+    "tool-familiarity": gt`Experience`,
+    "tool-installed": gt`Installation`,
+    ready: gt`Final review`,
+  };
+  const progress = (
+    <div className="learn-wizard-progress">
+      <span>{count === 1 ? gt`Step ${{ current }}` : gt`Step ${{ current }} of ${{ count }}`}</span>
+      <div className="flex">
+        {steps.map((item, i) => (
+          <SharedTooltipTrigger
+            key={item.kind === "choice-cards" ? "choice:" + item.question.stepId : item.kind}
+            label={item.kind === "choice-cards" ? item.question.question : stepNames[item.kind]}
+            render={
+              <button
+                type="button"
+                aria-label={gt`Step ${{ number: i + 1 }}`}
+                disabled={busy || readOnly || planning || editing || i > visited}
+                data-visited={i <= visited}
+                aria-current={i === index ? "step" : undefined}
+                onClick={() => onMove(i)}
+              />
+            }
+          />
+        ))}
+      </div>
+    </div>
+  );
+  if (props.step.kind === "topic") return <LearnTopicStep {...props} progress={progress} />;
+  return <LearnPlanSteps {...props} progress={progress} stepNames={stepNames} />;
+}
+
+function LearnPlanSteps({
   draft,
   topic,
-  sent,
   step,
   steps,
   index,
-  visited,
+  progress,
+  stepNames,
   busy,
   readOnly,
-  planning,
-  picker,
   agent,
   error,
-  planFailed,
-  onRetry,
-  onType,
   onMove,
   onSave,
   onGenerate,
   onStatus,
   onEditAboutYou,
-}: DeskProps) {
+}: DeskProps & { progress: ReactNode; stepNames: Record<WizardStep["kind"], string> }) {
   const gt = useGT();
   const brief = draft?.brief;
   const displayTopic = (draft && learnDraftTopicForDisplay(draft)) ?? topic;
-  const initial = material ? (draft?.topicText ?? topic) : readOnly ? displayTopic : topic;
-  const state = useLearnTopic(material, draft, initial, sent, onType);
-  const { value: goal, edit } = state;
   const items = draft ? learnDraftMaterials(draft) : [];
-  const [file, setFile] = useState<LearnOpenFile | null>(null);
-  const openFile = async (item: LearnMaterial) => {
-    if (!material) return;
-    const owner = { _tag: "Draft", draftId: material.draftId } as const;
-    const opened = learnMaterialFile(material.environmentId, owner, item);
-    setFile(opened);
-    if (!item.page) return;
-    // A draft names only a page's site; its address comes with the list.
-    const list = await material.actions.listMaterials({ owner });
-    const page = list.ok
-      ? list.data.materials.find(({ sourceId }) => sourceId === item.sourceId)?.page
-      : undefined;
-    if (page) setFile((current) => (current === opened ? { ...opened, page } : current));
-  };
-  const [sending, setSending] = useState(false);
   const [draftDepth, setDraftDepth] = useState<LearnCourseSize | null>(null);
   const [draftHours, setDraftHours] = useState<number | null>(null);
   const depth = draftDepth ?? brief?.depth ?? "standard";
@@ -241,17 +250,6 @@ export function LearnWizardDesk({
   const isTool = pick || step.kind === "tool-familiarity" || step.kind === "tool-installed";
   const currentPlan = !!draft && learnPlanMatches(draft, topic);
   const named = currentPlan ? learnDraftName(draft) : null;
-  const composing = step.kind === "topic" && (!sent || editing || planFailed);
-  const naming = step.kind === "topic" && (planning || sending);
-  const stepNames: Record<WizardStep["kind"], string> = {
-    topic: gt`Topic`,
-    "depth-pace": gt`Depth & pace`,
-    "choice-cards": gt`About you`,
-    "tool-pick": gt`Practice tool`,
-    "tool-familiarity": gt`Experience`,
-    "tool-installed": gt`Installation`,
-    ready: gt`Final review`,
-  };
   const rows: BriefRow[] = steps.flatMap((item, i) => {
     const row = (label: string, value: string) => [
       { key: `${item.kind}:${label}`, label, value, index: i },
@@ -302,28 +300,6 @@ export function LearnWizardDesk({
   let helper: string;
   let fields: ReactNode;
   let patch: WizardPatch | null = null;
-  const unchanged =
-    sent &&
-    edit.topic === topic &&
-    edit.topicText === (material ? draft?.topicText : undefined) &&
-    currentPlan &&
-    state.items.length === edit.attached.length;
-  const send = async () => {
-    if (!state.ready || sending || busy) return;
-    setSending(true);
-    const saved =
-      (await state.removeBeforeSend()) &&
-      (await onSave({
-        topic: edit.topic,
-        ...(edit.topicText ? { topicText: edit.topicText } : {}),
-        brief: { goal: edit.topic, ...(sent ? { ready: false } : {}) },
-      }));
-    setSending(false);
-    if (saved) {
-      onRetry();
-      setEditing(false);
-    }
-  };
   const submitOnEnter = (event: KeyboardEvent) => {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
@@ -331,71 +307,8 @@ export function LearnWizardDesk({
     }
   };
   switch (step.kind) {
-    case "topic": {
-      heading = gt`What would you like to learn?`;
-      helper = gt`Name a subject, a skill or something you want to make.`;
-      const starters = [
-        gt`Rust backend APIs`,
-        gt`Figma for UI design`,
-        gt`Financial modeling in Excel`,
-        gt`Conversational Spanish`,
-      ];
-      fields = (
-        <>
-          <LearnTopicComposer
-            label={heading}
-            state={state}
-            material={material}
-            // A server that cannot read pages cannot show a draft's files either.
-            openFile={material?.pageReader ? (item) => void openFile(item) : undefined}
-            tutor={agent?.label ?? gt`your tutor`}
-            sent={sent}
-            unchanged={unchanged}
-            mode={naming ? "loading" : composing ? "editing" : "locked"}
-            resend={planFailed}
-            readOnly={readOnly}
-            picker={picker}
-            onSend={() => void send()}
-            onEdit={() => setEditing(true)}
-            onKeep={() => {
-              void state.keep().then((kept) => {
-                if (kept) setEditing(false);
-              });
-            }}
-          />
-          {composing && !naming && !readOnly ? (
-            planFailed ? (
-              <p role="alert" className="text-sm text-destructive">
-                <T>Your tutor didn’t answer. Send your topic again.</T>
-              </p>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {starters.map((label) => (
-                  <button
-                    type="button"
-                    className="learn-wizard-chip"
-                    key={label}
-                    aria-pressed={goal === label}
-                    onClick={() => state.change(learnTopicStarter(label, goal))}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )
-          ) : (
-            <p role="status" className="text-sm text-muted-foreground">
-              {naming ? (
-                <T>Your tutor is naming your course and preparing a few questions.</T>
-              ) : named ? (
-                gt`Your tutor named it “${{ title: named }}”.`
-              ) : null}
-            </p>
-          )}
-        </>
-      );
-      break;
-    }
+    case "topic":
+      return null;
     case "depth-pace": {
       heading = gt`How deep should we go?`;
       helper = gt`Choose a pace and see how your course takes shape.`;
@@ -571,7 +484,7 @@ export function LearnWizardDesk({
       ));
       break;
     case "ready":
-      heading = gt`Ready to bind your course`;
+      heading = gt`Ready to create your course`;
       helper = readOnly ? gt`Your learning brief` : gt`Select any answer to make a change.`;
       fields = (
         <>
@@ -624,8 +537,7 @@ export function LearnWizardDesk({
       }}
     />
   );
-  const count = steps.length;
-  const current = index + 1;
+
   const skipPatch =
     step.kind === "choice-cards"
       ? { wizardAnswers: [{ stepId: step.question.stepId, skipped: true }] }
@@ -637,15 +549,13 @@ export function LearnWizardDesk({
           <div className="learn-wizard-page">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="learn-wizard-eyebrow">
-                {step.kind === "topic"
-                  ? gt`Your subject`
-                  : step.kind === "depth-pace"
-                    ? gt`Depth & pace`
-                    : isTool
-                      ? gt`Your workspace`
-                      : ready
-                        ? gt`Final review`
-                        : gt`Your learning brief`}
+                {step.kind === "depth-pace"
+                  ? gt`Depth & pace`
+                  : isTool
+                    ? gt`Your workspace`
+                    : ready
+                      ? gt`Final review`
+                      : gt`Your learning brief`}
               </div>
               {onEditAboutYou ? (
                 <button
@@ -670,13 +580,9 @@ export function LearnWizardDesk({
                   </T>
                 </p>
               )}
-            {step.kind === "topic" ? (
-              <div className="mt-6 grid min-w-0 gap-4">{fields}</div>
-            ) : (
-              <fieldset disabled={disabled} className="mt-6 grid min-w-0 gap-4">
-                {fields}
-              </fieldset>
-            )}
+            <fieldset disabled={disabled} className="mt-6 grid min-w-0 gap-4">
+              {fields}
+            </fieldset>
             {readOnly && !onStatus && (
               <p className="mt-4 text-sm text-muted-foreground">
                 <T>This connection can’t edit course drafts.</T>
@@ -699,33 +605,7 @@ export function LearnWizardDesk({
                 </Button>
               )}
             </div>
-            <div className="learn-wizard-progress">
-              <span>
-                {count === 1 ? gt`Step ${{ current }}` : gt`Step ${{ current }} of ${{ count }}`}
-              </span>
-              <div className="flex">
-                {steps.map((item, i) => (
-                  <SharedTooltipTrigger
-                    key={
-                      item.kind === "choice-cards" ? "choice:" + item.question.stepId : item.kind
-                    }
-                    label={
-                      item.kind === "choice-cards" ? item.question.question : stepNames[item.kind]
-                    }
-                    render={
-                      <button
-                        type="button"
-                        aria-label={gt`Step ${{ number: i + 1 }}`}
-                        disabled={busy || readOnly || planning || composing || i > visited}
-                        data-visited={i <= visited}
-                        aria-current={i === index ? "step" : undefined}
-                        onClick={() => onMove(i)}
-                      />
-                    }
-                  />
-                ))}
-              </div>
-            </div>
+            {progress}
             <div className="flex flex-wrap items-center justify-end gap-1">
               {skippable && (
                 <Button variant="ghost" disabled={disabled} onClick={() => void onSave(skipPatch)}>
@@ -745,12 +625,9 @@ export function LearnWizardDesk({
                 )
               ) : (
                 <Button
-                  disabled={
-                    step.kind === "topic" ? composing || naming || count === 1 : disabled || !patch
-                  }
+                  disabled={disabled || !patch}
                   onClick={() => {
-                    if (step.kind === "topic") onMove(index + 1);
-                    else if (patch) void onSave(patch);
+                    if (patch) void onSave(patch);
                   }}
                 >
                   <T>Continue</T>
@@ -762,24 +639,7 @@ export function LearnWizardDesk({
         </footer>
       </section>
       <aside aria-label={gt`Course preview`} className="learn-wizard-stage" data-step={step.kind}>
-        {step.kind === "topic" ? (
-          <LearnShelfCloseUp
-            seed={seed}
-            title={
-              naming
-                ? null
-                : (named ??
-                  (sent ? null : learnDraftName(draft)) ??
-                  learnDraftTopicForDisplay({ topicText: goal }) ??
-                  items[0]?.name ??
-                  null)
-            }
-            materialCount={edit.attached.length}
-            status={sent ? "draft" : draft ? "unsent" : null}
-            naming={naming}
-            agent={agent}
-          />
-        ) : step.kind === "depth-pace" ? (
+        {step.kind === "depth-pace" ? (
           course
         ) : ready && preview ? (
           <>
@@ -791,13 +651,7 @@ export function LearnWizardDesk({
           </>
         ) : ready ? (
           <div className="learn-wizard-finish">
-            <LearnBindingScene
-              seed={seed}
-              bookSeed={draft?.destination?.courseUid ?? seed}
-              title={named ?? learnDraftName(draft)}
-              agent={agent}
-              status="working"
-            />
+            <LearnMakingScene draft={draft} compact />
             <p className="text-sm text-muted-foreground">
               {gt`~${{ count: estimate.steps }} steps`} · {duration} · {pace}
             </p>
@@ -821,7 +675,6 @@ export function LearnWizardDesk({
           />
         )}
       </aside>
-      {file && <LearnFileDialog file={file} onClose={() => setFile(null)} />}
     </div>
   );
 }

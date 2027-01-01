@@ -39,7 +39,8 @@ type Action =
   | "archive"
   | "delete"
   | "separate"
-  | "results";
+  | "results"
+  | "link";
 type Edit = { item: Volume; title: string; kind: "delete" | "rename" };
 function volumeLink(env: string, item: Volume) {
   const url = new URL(
@@ -56,7 +57,11 @@ function volumeLink(env: string, item: Volume) {
   return url.href;
 }
 
-export function useLearnVolumeMenu(studio: Studio, onDeleted?: (item: Volume) => void) {
+export function useLearnVolumeMenu(
+  studio: Studio,
+  onDeleted?: (item: Volume) => void,
+  onLink?: () => void,
+) {
   const gt = useGT();
   const { actions, permissions: p, refresh } = studio;
   const [edit, setEdit] = useState<Edit | null>(null);
@@ -168,6 +173,12 @@ export function useLearnVolumeMenu(studio: Studio, onDeleted?: (item: Volume) =>
             course.issue !== undefined ||
             course.resultsIssue === "newer-app",
         });
+      if (onLink && course && !archived && (studio.library?.courses.length ?? 0) > 1)
+        entries.push({
+          id: "link",
+          label: gt`Link a lesson to another course`,
+          disabled: pending || !p.canChangeIdeas || course.issue !== undefined,
+        });
       entries.push({
         id: "archive",
         label: archived
@@ -206,6 +217,9 @@ export function useLearnVolumeMenu(studio: Studio, onDeleted?: (item: Volume) =>
             () => toastManager.add({ type: "success", title: gt`Link copied` }),
             () => setError(gt`Could not copy the link`),
           );
+          return;
+        case "link":
+          onLink?.();
           return;
         case "results":
           setResultsOf(course);
@@ -283,6 +297,8 @@ export function useLearnVolumeMenu(studio: Studio, onDeleted?: (item: Volume) =>
   };
   return {
     controls,
+    /** Asks first, and offers to remove the folder of a course that was partly made. */
+    askDelete: (item: LearnDraft, title: string) => setEdit({ item, title, kind: "delete" }),
     setError,
     feedback: (
       <>

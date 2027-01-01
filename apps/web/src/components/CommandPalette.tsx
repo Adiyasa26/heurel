@@ -1985,8 +1985,18 @@ function OpenCommandPaletteDialog(props: {
   actionItems.push({
     kind: "action",
     value: "action:learn",
-    searchTerms: ["learn", "course", "study", "tutorial", "tree", "lesson", "heurel learn"],
-    title: gt`Library`,
+    searchTerms: [
+      "learn",
+      "course",
+      "study",
+      "tutorial",
+      "tree",
+      "lesson",
+      "library",
+      "map",
+      "heurel learn",
+    ],
+    title: gt`All courses`,
     icon: <BookOpenIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
       await navigateToLibrary(libraryEnv ?? undefined);

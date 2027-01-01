@@ -227,7 +227,7 @@ function HomeMap({
   return (
     <>
       <h1 data-slot="learn-welcome-title" className="sr-only">
-        <T>Library</T>
+        <T>All courses</T>
       </h1>
       <div ref={root} className="absolute inset-0 cursor-grab touch-none overflow-clip select-none">
         <div

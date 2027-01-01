@@ -438,7 +438,6 @@ export function LearnCourseWizard({
         step.kind === "choice-cards" ? step.question.stepId : step.kind,
         !!supportsMaterial,
       ])}
-      seed={draftId}
       editing={editing}
       setEditing={setEditing}
       material={

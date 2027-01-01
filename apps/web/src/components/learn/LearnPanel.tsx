@@ -10,7 +10,7 @@ import {
   ShieldQuestionIcon,
   XIcon,
 } from "lucide-react";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { shortcutLabelForCommand } from "~/keybindings";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { HeurelLogo } from "../HeurelLogo";
@@ -32,16 +32,20 @@ export interface LearnPanelProps {
   readonly panel: LearnPanelState;
   readonly home: LearnHome;
   readonly lists: LearnHomeLists;
+  readonly head?: ReactNode;
+  readonly body?: ReactNode;
   readonly draftId?: string | undefined;
 }
 export function LearnPanel(props: LearnPanelProps) {
   const { studio, home, panel, lists } = props;
   const gt = useGT();
-  const { open, toggle, input, query, text, tab } = panel;
+  const { open, toggle, input: inputRef, query, text, tab } = panel;
   const keys = useAtomValue(primaryServerKeybindingsAtom);
   const shortcut = shortcutLabelForCommand(keys, "sidebar.toggle");
   const label = open ? gt`Close course panel` : gt`Show your courses`;
   const body = useRef<HTMLDivElement>(null);
+  const [searching, setSearching] = useState(false);
+  const custom = props.head !== undefined && !(open && searching);
   const waiting = home.entries.some(
     (e) =>
       e.kind !== "free" &&
@@ -54,6 +58,7 @@ export function LearnPanel(props: LearnPanelProps) {
   const Arrow = open ? ChevronUpIcon : ChevronDownIcon;
   const words = query.trim();
   const library = open && !words && !tab;
+  if (!open && searching) setSearching(false);
   const move = (event: KeyboardEvent) => {
     if (
       event.defaultPrevented ||
@@ -65,7 +70,7 @@ export function LearnPanel(props: LearnPanelProps) {
     const target = event.target;
     if (
       !(target instanceof HTMLElement) ||
-      (target !== input.current && !target.matches("[data-result]"))
+      (target !== inputRef.current && !target.matches("[data-result]"))
     )
       return;
     const results = Array.from(
@@ -78,7 +83,7 @@ export function LearnPanel(props: LearnPanelProps) {
       results[0]?.click();
     } else {
       const next = index + (event.key === "ArrowDown" ? 1 : -1);
-      (index < 0 && next < 0 ? results.at(-1) : (results[next] ?? input.current))?.focus();
+      (index < 0 && next < 0 ? results.at(-1) : (results[next] ?? inputRef.current))?.focus();
     }
     event.preventDefault();
   };
@@ -96,32 +101,56 @@ export function LearnPanel(props: LearnPanelProps) {
         >
           <HeurelLogo className="size-[24px] rounded-md" />
         </button>
-        <input
-          ref={input}
-          role="combobox"
-          aria-label={gt`Search courses and lessons`}
-          aria-expanded={open}
-          aria-controls="learn-panel-body"
-          aria-haspopup="dialog"
-          placeholder={gt`Search`}
-          autoComplete="off"
-          spellCheck={false}
-          maxLength={300}
-          dir="auto"
-          className="min-w-0 flex-1 bg-transparent px-2.25 text-sm outline-none placeholder:text-muted-foreground"
-          value={text}
-          onChange={(e) => panel.search(e.currentTarget.value)}
-        />
+        {custom ? (
+          props.head
+        ) : (
+          <input
+            ref={(node) => {
+              inputRef.current = node;
+              if (node && searching) node.focus();
+            }}
+            role="combobox"
+            aria-label={gt`Search courses and lessons`}
+            aria-expanded={open}
+            aria-controls="learn-panel-body"
+            aria-haspopup="dialog"
+            placeholder={gt`Search`}
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={300}
+            dir="auto"
+            className="min-w-0 flex-1 bg-transparent px-2.25 text-sm outline-none placeholder:text-muted-foreground"
+            value={text}
+            onChange={(e) => panel.search(e.currentTarget.value)}
+          />
+        )}
         <Button
           size="icon-sm"
           variant="ghost-muted"
-          aria-label={text ? gt`Clear search` : gt`Search`}
+          aria-label={
+            custom
+              ? gt`Search`
+              : text
+                ? gt`Clear search`
+                : props.head
+                  ? gt`Close search`
+                  : gt`Search`
+          }
           onClick={() => {
+            if (custom) {
+              setSearching(true);
+              panel.show();
+              return;
+            }
+            if (props.head && !text) {
+              setSearching(false);
+              return;
+            }
             panel.search("");
-            input.current?.focus();
+            inputRef.current?.focus();
           }}
         >
-          {text ? <XIcon /> : <SearchIcon />}
+          {text || (!custom && props.head) ? <XIcon /> : <SearchIcon />}
         </Button>
         <span className="relative">
           <SharedTooltipTrigger
@@ -153,7 +182,16 @@ export function LearnPanel(props: LearnPanelProps) {
         className="flex min-h-0 flex-col"
       >
         <div inert={!library} className="learn-panel-body">
-          <Library studio={studio} home={home} draftId={props.draftId} />
+          {custom ? (
+            open && props.body
+          ) : (
+            <Library
+              studio={studio}
+              home={home}
+              draftId={props.draftId}
+              onLink={panel.linkLessons}
+            />
+          )}
         </div>
         {open && !library && (
           <div key={words ? "search" : tab} ref={body} className="learn-panel-body">
@@ -169,7 +207,9 @@ export function LearnPanel(props: LearnPanelProps) {
   );
 }
 
-function Library(props: Pick<LearnPanelProps, "studio" | "home" | "draftId">) {
+function Library(
+  props: Pick<LearnPanelProps, "studio" | "home" | "draftId"> & { readonly onLink: () => void },
+) {
   const { studio, home } = props;
   const gt = useGT();
   const [archived, setArchived] = useState(false);
@@ -261,6 +301,7 @@ function SearchResults(props: LearnPanelProps) {
         draftId={props.draftId}
         query={words}
         archived={false}
+        onLink={panel.linkLessons}
       />
       <h3 className="learn-panel-label">
         <T>Lessons</T>

@@ -147,12 +147,12 @@ function sketchOf({ island }: LearnHomeEntry): LearnIslandSketch {
 }
 
 /** Everything on the map of all courses, ready to be drawn and moved. */
-export function useLearnHome(studio: Studio) {
+export function useLearnHome(studio: Studio, refreshWriting = true) {
   const { drafts, environmentId, library, writing } = studio;
   const current = useCurrentLearnCourse(studio) ?? undefined;
   const { isSettled, land } = useLearnLand(
     environmentId,
-    drafts.some((draft) => draft.phase === "generating"),
+    refreshWriting && drafts.some((draft) => draft.phase === "generating"),
     library !== null,
   );
   const inks = useLearnIslandInks();

@@ -1531,7 +1531,6 @@ describe("LearnWorkspaceView", () => {
               <LearnStudioSidebar activeWorkspaceRoot={null} />
               <LearnPlanningView
                 environmentId={ENVIRONMENT}
-                hasSidebar
                 search={saved ? { draft: draft.id } : {}}
               />
             </SidebarProvider>
@@ -1540,10 +1539,9 @@ describe("LearnWorkspaceView", () => {
       );
     }
     await using screen = await render(<Planner />, { router: "/learn/new" });
-    const header = screen.getByTestId("learn-planning-header");
-    const group = header.getByRole("group", { name: "Library" });
-    const home = group.getByRole("button", { name: "Library" });
-    const add = group.getByRole("button", { name: "New course" });
+    const header = screen.getByRole("button", { name: /All courses, / });
+    const home = header;
+    const add = screen.getByRole("button", { name: "New course" }).first();
     await expect.element(header.getByText("New course")).toBeVisible();
     await expect
       .element(screen.getByRole("heading", { level: 1 }))
@@ -1562,7 +1560,7 @@ describe("LearnWorkspaceView", () => {
     await expect.element(header.getByText("Reading music")).toBeVisible();
     await expect
       .element(screen.getByRole("heading", { level: 1 }))
-      .toHaveTextContent("Ready to bind your course");
+      .toHaveTextContent("Ready to create your course");
     await userEvent.click(add);
     await expect.poll(() => screen.router?.state.location.search).toEqual({ env: ENVIRONMENT });
     await userEvent.click(home);

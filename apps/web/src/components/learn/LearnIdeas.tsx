@@ -70,7 +70,13 @@ function IdeaAction({
   );
 }
 
-function LinkLessons({ lists }: { readonly lists: LearnHomeLists }) {
+function LinkLessons({
+  lists,
+  isOpen,
+}: {
+  readonly lists: LearnHomeLists;
+  readonly isOpen: boolean;
+}) {
   const gt = useGT();
   const [pair, setPair] = useState<readonly (LearnHomeLessonRow | null)[]>([null, null]);
   const [queries, setQueries] = useState(["", ""]);
@@ -86,7 +92,7 @@ function LinkLessons({ lists }: { readonly lists: LearnHomeLists }) {
       : [],
   );
   return (
-    <details className="p-2">
+    <details className="p-2" open={isOpen}>
       <summary className="cursor-pointer font-semibold">
         <T>Link two lessons</T>
       </summary>
@@ -245,7 +251,7 @@ export function LearnIdeas({
           <T>Show more</T>
         </Button>
       )}
-      {canEdit && <LinkLessons lists={lists} />}
+      {canEdit && <LinkLessons lists={lists} isOpen={panel.isLinking} />}
     </>
   );
 }

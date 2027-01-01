@@ -35,7 +35,7 @@ function Collection({
       ? item.id === activeDraftId
       : isSameLearnWorkspaceRoot(item.workspaceRoot, activeWorkspaceRoot);
   const { drafts, courses, archivedCourses, archivedDrafts, volume, feedback, dragging } =
-    useLearnShelves(studio, { query, size: "compact", isActive: active, onOpen });
+    useLearnShelves(studio, { query, isActive: active, onOpen });
   const pile = (rows: readonly LearnVolume[]) => {
     const items = rows.map(volume);
     return (

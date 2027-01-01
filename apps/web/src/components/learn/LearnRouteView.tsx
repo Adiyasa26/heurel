@@ -97,17 +97,14 @@ function Studio({
   const home = isLearnLibraryHome(search);
   return (
     <LearnLibraryContext value={studio}>
-      {home || search.planning ? null : (
-        <LearnStudioSidebar
-          activeWorkspaceRoot={search.planning || pending ? null : (workspaceRoot ?? null)}
-          activeDraftId={search.planning ? (search.draft ?? null) : (pending?.id ?? null)}
-        />
+      {home || search.planning || pending ? null : (
+        <LearnStudioSidebar activeWorkspaceRoot={workspaceRoot ?? null} activeDraftId={null} />
       )}
       <SidebarInset className="flex h-dvh min-h-0 flex-col overflow-hidden" inert={background}>
         <HiddenThreadContext value={background ?? false}>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {search.planning ? (
-              <LearnPlanningView search={search} environmentId={environmentId} hasSidebar={false} />
+              <LearnPlanningView search={search} environmentId={environmentId} />
             ) : home ? (
               <LearnLibraryView />
             ) : pending ? (
@@ -115,7 +112,6 @@ function Studio({
                 key={pending.id}
                 search={{ env: environmentId, draft: pending.id }}
                 environmentId={environmentId}
-                hasSidebar
               />
             ) : workspaceRoot && (studio.library || studio.failed) ? (
               <LearnWorkspaceView
@@ -138,7 +134,7 @@ function Studio({
                   <>
                     <T>This course is unavailable in this library.</T>
                     <Button onClick={studio.home}>
-                      <T>Back to Library</T>
+                      <T>Back to all courses</T>
                     </Button>
                   </>
                 )}

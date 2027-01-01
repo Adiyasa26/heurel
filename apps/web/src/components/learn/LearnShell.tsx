@@ -11,19 +11,14 @@ export function LearnShell({
   middle,
   corner,
   children,
-  overlay = false,
 }: {
   readonly left: ReactNode;
   readonly middle?: ReactNode;
   readonly corner: ReactNode;
   readonly children?: ReactNode;
-  readonly overlay?: boolean;
 }) {
   return (
-    <div
-      data-slot={overlay ? "learn-overlay" : "learn-home"}
-      className="relative isolate flex min-h-0 flex-1 overflow-clip"
-    >
+    <div data-slot="learn-home" className="relative isolate flex min-h-0 flex-1 overflow-clip">
       <div className="learn-shell" data-desktop={isElectron || undefined}>
         {isElectron && (
           <div className="drag-region pointer-events-auto absolute inset-x-0 top-0 h-(--workspace-topbar-height)" />
@@ -62,6 +57,7 @@ export function useLearnPanel() {
   const query = useDeferredValue(text);
   const [tab, setTab] = useState<LearnHomeTab | null>(null);
   const [idea, setIdea] = useState<string | null>(null);
+  const [isLinking, setLinking] = useState(false);
   const origin = useRef<HTMLElement | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -84,6 +80,11 @@ export function useLearnPanel() {
     } else trigger.current?.focus();
     setTab(next);
     setIdea(null);
+    setLinking(false);
+  };
+  const linkLessons = () => {
+    choose("ideas");
+    setLinking(true);
   };
   const toggle = useStableCallback(() => {
     if (!open) {
@@ -150,6 +151,8 @@ export function useLearnPanel() {
     idea,
     setIdea,
     choose,
+    isLinking,
+    linkLessons,
     toggle,
     show,
     input,
