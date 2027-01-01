@@ -30,6 +30,15 @@ interface Placed {
   readonly fixed: boolean;
 }
 
+/** Whether enough lessons have a place already for the others to join them. */
+export function keepsLearnIsland(
+  lessons: ReadonlyArray<LearnIslandLesson>,
+  previous: ReadonlyMap<string, LearnMapPoint>,
+): boolean {
+  const known = lessons.filter((lesson) => previous.has(lesson.id)).length;
+  return known > 0 && known * 2 >= lessons.length;
+}
+
 /**
  * Centers for one course's lessons, in map units: chapters sit around the middle, their lessons
  * close together. The result depends on the lesson list alone, never on the window or on results.
@@ -41,7 +50,7 @@ export function layoutLearnIsland(
   previous?: ReadonlyMap<string, LearnMapPoint>,
 ): ReadonlyMap<string, LearnMapPoint> {
   const known = previous ? lessons.filter((lesson) => previous.has(lesson.id)).length : 0;
-  const warm = known * 2 >= lessons.length && known > 0;
+  const warm = previous !== undefined && keepsLearnIsland(lessons, previous);
 
   const chapterSizes = new Map<string, number>();
   for (const { chapter } of lessons) {
@@ -155,6 +164,22 @@ export function layoutLearnIsland(
     }
   }
   return new Map(lessons.map((lesson, index) => [lesson.id, placed[index]!]));
+}
+
+/** Courses of the same size would look alike, so every island is turned its own way, once. */
+export function turnLearnIsland(
+  points: ReadonlyMap<string, LearnMapPoint>,
+  turn: number,
+): ReadonlyMap<string, LearnMapPoint> {
+  const across = Math.cos(turn * GOLDEN_ANGLE);
+  const down = Math.sin(turn * GOLDEN_ANGLE);
+  const side = turn % 2 === 0 ? 1 : -1;
+  return new Map(
+    [...points].map(([id, { x, y }]) => [
+      id,
+      { x: side * (x * across - y * down), y: x * down + y * across },
+    ]),
+  );
 }
 
 type LearnIslandNode = LearnRouteNode & {

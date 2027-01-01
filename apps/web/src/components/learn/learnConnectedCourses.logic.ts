@@ -6,6 +6,7 @@ import type {
   LearnConnectedLesson,
   LearnTreeNodeSummary,
 } from "@heurel/contracts/learn";
+import type { LearnMapPoint } from "@heurel/shared/learnIsland";
 import {
   LEARN_SKILL_TREE_MAX_SCALE,
   LEARN_SKILL_TREE_MIN_SCALE,
@@ -25,7 +26,6 @@ import {
   LEARN_CLOSED_ISLAND_RADIUS,
   LEARN_ISLAND_SHORE,
   type LearnIslandArrangement,
-  type LearnMapPoint,
   placeLearnIslands,
 } from "./learnMapIslands.logic";
 

@@ -88,7 +88,7 @@ export function withAlpha(color: string, alpha: number): string {
 export const boxesTouch = (a: LearnTerrainBox, b: LearnTerrainBox) =>
   a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
 
-interface HeightGrid {
+export interface HeightGrid {
   readonly values: Float32Array;
   readonly columns: number;
   readonly rows: number;
@@ -100,7 +100,7 @@ interface HeightGrid {
 type Loop = ReadonlyArray<readonly [x: number, y: number]>;
 
 /** The closed lines where a grid of heights crosses `level`, as marching squares find them. */
-function traceLevel(grid: HeightGrid, level: number, minArea: number): Loop[] {
+export function traceLevel(grid: HeightGrid, level: number, minArea: number): Loop[] {
   const { values, columns, rows, step } = grid;
   const width = columns + 1;
   // Every crossing sits on one cell side and joins exactly two others.
@@ -164,7 +164,7 @@ function traceLevel(grid: HeightGrid, level: number, minArea: number): Loop[] {
   return loops;
 }
 
-function smoothPath(loops: ReadonlyArray<Loop>, every: number): Path2D {
+export function smoothPath(loops: ReadonlyArray<Loop>, every: number): Path2D {
   const path = new Path2D();
   for (const loop of loops) {
     const points = every > 1 ? loop.filter((_, index) => index % every === 0) : loop;
@@ -213,10 +213,21 @@ function landPoints(island: LearnTerrainIsland): (readonly [number, number])[] {
   return [...points, ...FILLED_MIDDLE.map(([dx, dy]) => [x + dx, y + dy] as const)];
 }
 
-const COAST_LEVELS = [1.27, 1.02, 0.8] as const;
+export const COAST_LEVELS = [1.27, 1.02, 0.8] as const;
 const HILL_LEVELS = [0.55, 0.95, 1.35, 1.75] as const;
 
-function islandGrids(island: LearnTerrainIsland, withHills: boolean) {
+type AddHeights = (
+  values: Float32Array,
+  point: readonly [x: number, y: number],
+  reach: number,
+  weight: (squared: number) => number,
+) => void;
+
+/** How far every spot is from the lessons and links of an island, and a way to raise land on it. */
+export function surveyIsland(island: LearnTerrainIsland): {
+  readonly coast: HeightGrid;
+  readonly add: AddHeights;
+} {
   const points = landPoints(island);
   for (const [from, to] of island.links) {
     const a = island.lessons[from]!;
@@ -232,13 +243,7 @@ function islandGrids(island: LearnTerrainIsland, withHills: boolean) {
   const rows = Math.ceil((Math.max(...ys) + 1.8 - y) / step);
   const width = columns + 1;
   const coast = new Float32Array(width * (rows + 1));
-  const hill = new Float32Array(withHills ? coast.length : 0);
-  const add = (
-    values: Float32Array,
-    [px, py]: readonly [number, number],
-    reach: number,
-    weight: (squared: number) => number,
-  ) => {
+  const add: AddHeights = (values, [px, py], reach, weight) => {
     const left = Math.max(0, Math.ceil((px - reach - x) / step));
     const right = Math.min(columns, Math.floor((px + reach - x) / step));
     const top = Math.max(0, Math.ceil((py - reach - y) / step));
@@ -253,20 +258,24 @@ function islandGrids(island: LearnTerrainIsland, withHills: boolean) {
     }
   };
   for (const point of points) add(coast, point, 2.2, (d) => Math.exp(-5.5 * Math.sqrt(d)));
-  if (withHills) {
-    for (const [lx, ly, raised] of island.lessons)
-      if (raised) add(hill, [lx, ly], 2.1, (d) => Math.exp(-d / 0.56));
-  }
   for (let index = 0; index < coast.length; index += 1) {
     const sum = coast[index]!;
-    const distance = sum ? -Math.log(sum) / 5.5 + 0.16 : 9;
-    coast[index] = distance;
-    // A hill never reaches the shore, so a finished course keeps a beach.
-    if (withHills)
-      hill[index] = -Math.min(hill[index]!, 0.55 + (0.7 - distance) * (distance > 0.7 ? 3 : 7));
+    coast[index] = sum ? -Math.log(sum) / 5.5 + 0.16 : 9;
   }
-  const grid = { columns, rows, x, y, step };
-  return { coast: { ...grid, values: coast }, hill: { ...grid, values: hill } };
+  return { coast: { values: coast, columns, rows, x, y, step }, add };
+}
+
+function islandGrids(island: LearnTerrainIsland) {
+  const { add, coast } = surveyIsland(island);
+  const values = new Float32Array(coast.values.length);
+  for (const [lx, ly, raised] of island.lessons)
+    if (raised) add(values, [lx, ly], 2.1, (d) => Math.exp(-d / 0.56));
+  for (let index = 0; index < values.length; index += 1) {
+    const distance = coast.values[index]!;
+    // A hill never reaches the shore, so a finished course keeps a beach.
+    values[index] = -Math.min(values[index]!, 0.55 + (0.7 - distance) * (distance > 0.7 ? 3 : 7));
+  }
+  return { coast, hill: { ...coast, values } };
 }
 
 export interface LearnIslandCoast {
@@ -288,7 +297,7 @@ export function traceLearnIslandCoast(island: LearnTerrainIsland): LearnIslandCo
   const key = JSON.stringify([island.closed, island.lessons.map(([x, y]) => [x, y]), island.links]);
   const known = coasts.get(key);
   if (known) return known;
-  const rim = traceLevel(islandGrids(island, false).coast, COAST_LEVELS[0], 2).flat();
+  const rim = traceLevel(surveyIsland(island).coast, COAST_LEVELS[0], 2).flat();
   const coast = { rim, box: boxOf(rim) };
   coasts.set(key, coast);
   if (coasts.size > 32) coasts.delete(coasts.keys().next().value!);
@@ -344,7 +353,7 @@ export interface PreparedTerrain {
 /** Everything about a scene that stays the same at every zoom. Ground squares are made on demand. */
 export function prepareLearnTerrain(scene: LearnTerrainScene): PreparedTerrain {
   const islands = scene.islands.map((island): PreparedIsland => {
-    const { coast, hill } = islandGrids(island, true);
+    const { coast, hill } = islandGrids(island);
     const levels = COAST_LEVELS.map((level) => traceLevel(coast, level, 2));
     const rim = levels[0]!.flat();
     return {

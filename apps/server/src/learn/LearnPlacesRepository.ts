@@ -2,8 +2,10 @@ import {
   LEARN_LAND_COLORS,
   type LearnIslandLesson,
   type LearnLandPlace,
+  keepsLearnIsland,
   layoutLearnIsland,
   nextLearnLandPlace,
+  turnLearnIsland,
 } from "@heurel/shared/learnIsland";
 import { writeFileStringAtomically } from "@heurel/shared/atomicWrite";
 import * as Context from "effect/Context";
@@ -101,6 +103,7 @@ const placeLessons = (
   saved: ReadonlyArray<SavedLesson>,
   lessons: ReadonlyArray<LearnPlacedLesson>,
   links: Parameters<typeof layoutLearnIsland>[1],
+  turn: number,
 ): ReadonlyArray<SavedLesson> => {
   const bySlug = new Map(saved.map((lesson) => [lesson.slug, lesson]));
   const byId = new Map(
@@ -112,7 +115,8 @@ const placeLessons = (
       return before === undefined ? [] : [[id, { x: before.x / UNIT, y: before.y / UNIT }]];
     }),
   );
-  const points = layoutLearnIsland(lessons, links, previous);
+  const laidOut = layoutLearnIsland(lessons, links, previous);
+  const points = keepsLearnIsland(lessons, previous) ? laidOut : turnLearnIsland(laidOut, turn);
   return lessons.map(({ id, lessonId }) => {
     const { x, y } = points.get(id)!;
     return {
@@ -226,10 +230,14 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const byKey = new Map(current.map((place) => [place.key, place]));
         let changed = false;
+        const turns = new Map(current.map(({ key }, index) => [key, index]));
         for (const { key, lessons, links } of islands) {
           const place = byKey.get(key);
           if (place === undefined || isSameList(place.lessons ?? [], lessons)) continue;
-          byKey.set(key, { ...place, lessons: placeLessons(place.lessons ?? [], lessons, links) });
+          byKey.set(key, {
+            ...place,
+            lessons: placeLessons(place.lessons ?? [], lessons, links, turns.get(key)!),
+          });
           changed = true;
           // A layout takes milliseconds, and the same thread answers the chats.
           yield* Effect.yieldNow;
