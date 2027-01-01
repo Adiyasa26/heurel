@@ -575,7 +575,9 @@ export function LearnCourseMaterials({
       trigger={
         <Button variant="ghost" size="compact">
           <PlusIcon />
-          <T>Add</T>
+          <span className="text-xs">
+            <T>Add</T>
+          </span>
         </Button>
       }
       onFiles={add}

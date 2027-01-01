@@ -23,9 +23,6 @@ import {
   learnMapResultMark,
   layoutLearnSkillTree,
   layoutLearnSkillTreeGeometry,
-  LEARN_SKILL_LABEL_GAP,
-  LEARN_SKILL_LANDMARK_SIZE,
-  LEARN_SKILL_TOKEN_SIZE,
   LEARN_SKILL_TREE_CUE_SCALE,
   LEARN_SKILL_TREE_FOCUS_MAX_SCALE,
   LEARN_SKILL_TREE_FOCUS_MIN_SCALE,
@@ -35,10 +32,8 @@ import {
   learnNodeVisual,
   learnPathSuggestions,
   learnRetrievabilityPercent,
-  learnSkillTokenSize,
   learnSkillTreeLod,
   learnSkillTreeOpenRegion,
-  learnSkillTreeRouteRegion,
   matchesLearnSkillTreeFilter,
   nearestLearnMapNode,
   nearestLearnSkillNode,
@@ -86,55 +81,6 @@ function tree(nodes: ReadonlyArray<LearnTreeNodeSummary>): LearnTreeSnapshot {
 }
 
 describe("layoutLearnSkillTree", () => {
-  it("settles named groups without changing positions during route focus or progress updates", () => {
-    const clusters = [
-      { id: "model", title: "Model", color: "amber" },
-      { id: "finish", title: "Finish", color: "blue" },
-    ] as const;
-    const nodes = Array.from({ length: 32 }, (_, i) =>
-      node(String(i), {
-        cluster: i < 12 ? "model" : "finish",
-        prerequisites: i === 0 ? [] : [String(i - 1)],
-      }),
-    );
-    const geometry = layoutLearnSkillTreeGeometry(nodes, clusters);
-    expect(geometry.groups).toHaveLength(2);
-    expect(geometry.edges).toHaveLength(31);
-    const moved = layoutLearnSkillTreeGeometry(
-      nodes.map((entry) => ({ ...entry, status: "owned" })),
-      clusters,
-    );
-    const route = layoutLearnSkillTree(nodes, "4", { routeGoalSlug: "17" }, geometry);
-    const coords = ({ x, y }: { x: number; y: number }) => [x, y];
-    expect(route.nodes.map(coords)).toEqual(geometry.nodes.map(coords));
-    expect(moved.nodes.map(coords)).toEqual(geometry.nodes.map(coords));
-    for (const [i, a] of geometry.nodes.entries()) {
-      for (const b of geometry.nodes.slice(i + 1)) {
-        expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(190);
-      }
-    }
-  });
-
-  it("ranks each node below its deepest prerequisite, top to bottom", () => {
-    const layout = layoutLearnSkillTree(
-      [
-        node("viewport"),
-        node("extrude"),
-        node("bevel", { prerequisites: ["viewport", "modifiers"] }),
-        node("modifiers", { parentSlug: "extrude" }),
-      ],
-      null,
-    );
-    const at = (slug: string) => layout.nodes.find((entry) => entry.node.slug === slug)!;
-    // A late foundation sits just above what needs it instead of at the top.
-    expect(
-      [at("extrude"), at("viewport"), at("modifiers"), at("bevel")].map((e) => e.tier),
-    ).toEqual([0, 1, 1, 2]);
-    expect(at("modifiers").y).toBeGreaterThan(at("extrude").y);
-    expect(at("bevel").y).toBeGreaterThan(at("modifiers").y);
-    expect(at("bevel").x + at("bevel").width).toBeLessThan(layout.width);
-  });
-
   it("honours a pinned tier and survives prerequisite cycles", () => {
     const layout = layoutLearnSkillTree(
       [
@@ -147,7 +93,7 @@ describe("layoutLearnSkillTree", () => {
     expect(layout.nodes).toHaveLength(3);
     const tierOf = (slug: string) => layout.nodes.find((entry) => entry.node.slug === slug)!.tier;
     expect(tierOf("c")).toBeGreaterThan(Math.max(tierOf("a"), tierOf("b")));
-    for (const edge of layout.edges) expect(edge.path).toMatch(/^M[\d.-]+,[\d.-]+C/);
+    for (const edge of layout.edges) expect(edge.path).toMatch(/^M[\d.-]+,[\d.-]+Q/);
   });
 
   it("highlights edges touching the selection", () => {
@@ -163,13 +109,6 @@ describe("layoutLearnSkillTree", () => {
     expect(edge("boolean")).toMatchObject({ highlighted: false });
     expect(edge("uv")).toMatchObject({ highlighted: true });
     expect(edge("uv").path.startsWith("M")).toBe(true);
-  });
-
-  it("sizes landmarks and the capstone a step up from every other token", () => {
-    expect(learnSkillTokenSize({ role: "core" })).toBe(LEARN_SKILL_TOKEN_SIZE);
-    expect(learnSkillTokenSize({ landmark: true })).toBe(LEARN_SKILL_LANDMARK_SIZE);
-    expect(learnSkillTokenSize({ role: "capstone" })).toBe(LEARN_SKILL_LANDMARK_SIZE);
-    expect([LEARN_SKILL_TOKEN_SIZE, LEARN_SKILL_LANDMARK_SIZE]).toEqual([44, 52]);
   });
 });
 
@@ -454,8 +393,12 @@ describe("skill tree view", () => {
       expect(entry.y).toBeGreaterThanOrEqual(region.y);
       expect(entry.y + entry.size).toBeLessThanOrEqual(region.y + region.height);
     }
-    const locked = layout.nodes.find((entry) => entry.node.slug === "step-5")!;
-    expect(locked.y).toBeGreaterThan(region.y + region.height);
+    expect(region).toEqual(
+      learnSkillTreeOpenRegion({
+        ...layout,
+        nodes: layout.nodes.filter((entry) => entry.node.status !== "locked"),
+      }),
+    );
 
     const viewport = { width: 1200, height: 800 };
     const inset = { left: 150, right: 320 };
@@ -500,23 +443,6 @@ describe("skill tree view", () => {
 
     const finished = { ...layout, upNextSlug: null };
     expect(refocusLearnSkillTree(finished, null, viewport, inset)).toBeNull();
-  });
-
-  it("skips a selection outside the active route when refocusing", () => {
-    const viewport = { width: 1200, height: 800 };
-    const inset = { left: 150, right: 320 };
-    const layout = layoutLearnSkillTree(
-      [node("side"), node("start"), node("goal", { status: "locked", prerequisites: ["start"] })],
-      null,
-      { routeGoalSlug: "goal" },
-    );
-    const start = layout.nodes.find((entry) => entry.node.slug === "start")!;
-    expect(refocusLearnSkillTree(layout, "side", viewport, inset)).toEqual(
-      centerLearnSkillTreeView(start, viewport, inset, 1),
-    );
-    expect(
-      refocusLearnSkillTree({ ...layout, upNextSlug: null }, "side", viewport, inset),
-    ).toBeNull();
   });
 
   it("pans a token into view only when it is off screen, keeping the zoom", () => {
@@ -578,208 +504,7 @@ function deepCourse(): ReadonlyArray<LearnTreeNodeSummary> {
   return nodes;
 }
 
-/** A straight chain of cluster landmarks, the biggest tokens: the tightest rank stack. */
-function landmarkChain(): ReadonlyArray<LearnTreeNodeSummary> {
-  return Array.from({ length: 24 }, (_, index) =>
-    node(`chapter-${index}`, {
-      title: `Chapter ${index} with a title long enough to wrap`,
-      cluster: `cluster-${index}`,
-      landmark: true,
-      prerequisites: index === 0 ? [] : [`chapter-${index - 1}`],
-    }),
-  );
-}
-
-type Box = {
-  readonly left: number;
-  readonly top: number;
-  readonly right: number;
-  readonly bottom: number;
-};
-
-/** Each node's token and label, as boxes in canvas space. */
-function footprints(layout: ReturnType<typeof layoutLearnSkillTree>) {
-  return layout.nodes.flatMap((entry) => {
-    const cx = entry.x + entry.size / 2;
-    const labelTop = entry.y + entry.size + LEARN_SKILL_LABEL_GAP;
-    const token: Box = {
-      left: entry.x,
-      top: entry.y,
-      right: entry.x + entry.size,
-      bottom: entry.y + entry.size,
-    };
-    const label: Box = {
-      left: cx - entry.labelWidth / 2,
-      top: labelTop,
-      right: cx + entry.labelWidth / 2,
-      bottom: labelTop + entry.labelHeight,
-    };
-    return [
-      { slug: entry.node.slug, box: token },
-      { slug: entry.node.slug, box: label },
-    ];
-  });
-}
-
-const overlaps = (a: Box, b: Box) =>
-  a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-
-describe.each([
-  ["the authoring pack's 19-node example", authoringExample()],
-  ["a 32-node, four-cluster course", deepCourse()],
-  ["a 24-step chain of cluster landmarks", landmarkChain()],
-] as const)("map layout on %s", (_name, course) => {
-  it("never overlaps tokens or labels, and threads long edges between them", () => {
-    expect(course.length).toBeGreaterThanOrEqual(19);
-    const layout = layoutLearnSkillTree(course, null);
-    const boxes = footprints(layout);
-    for (const [index, a] of boxes.entries()) {
-      expect(a.box.left).toBeGreaterThanOrEqual(0);
-      expect(a.box.top).toBeGreaterThanOrEqual(0);
-      expect(a.box.right).toBeLessThanOrEqual(layout.width);
-      expect(a.box.bottom).toBeLessThanOrEqual(layout.height);
-      for (const b of boxes.slice(index + 1)) {
-        if (a.slug === b.slug) continue;
-        expect(overlaps(a.box, b.box), `${a.slug} overlaps ${b.slug}`).toBe(false);
-      }
-    }
-    for (const edge of layout.edges) {
-      const inner = edge.points.slice(2, -1);
-      // Each rank a long edge crosses is one straight run from above its band to below it.
-      for (let index = 0; index < inner.length; index += 2) {
-        const top = inner[index]!;
-        const bottom = inner[index + 1]!;
-        expect(bottom.x).toBe(top.x);
-        expect(top.x).toBeGreaterThanOrEqual(0);
-        expect(top.x).toBeLessThanOrEqual(layout.width);
-        for (const { slug, box } of boxes) {
-          const crosses =
-            top.x > box.left && top.x < box.right && top.y < box.bottom && bottom.y > box.top;
-          expect(crosses, `${edge.id} runs through ${slug}`).toBe(false);
-        }
-      }
-    }
-  });
-
-  it("ranks prerequisites above, keeps clusters in one run per rank, and draws the same map", () => {
-    const layout = layoutLearnSkillTree(course, null);
-    const bySlug = new Map(layout.nodes.map((entry) => [entry.node.slug, entry]));
-    for (const edge of layout.edges) {
-      const from = bySlug.get(edge.from)!;
-      const to = bySlug.get(edge.to)!;
-      expect(to.tier, edge.id).toBeGreaterThan(from.tier);
-      // A straight drop past its own label, a straight run through each rank between, then the step.
-      expect(edge.points).toHaveLength(2 * (to.tier - from.tier - 1) + 3);
-      expect(edge.points[0]).toEqual({ x: from.x + from.size / 2, y: from.y + from.size });
-      expect(edge.points[1]!.x).toBe(edge.points[0]!.x);
-      expect(edge.points.at(-1)).toEqual({ x: to.x + to.size / 2, y: to.y });
-      for (const [index, point] of edge.points.slice(1).entries()) {
-        expect(point.y).toBeGreaterThan(edge.points[index]!.y);
-      }
-      expect(edge.path).toMatch(/^M[\d.-]+,[\d.-]+(C[\d.,-]+)+$/);
-    }
-    const tiers = new Set(layout.nodes.map((entry) => entry.tier));
-    for (const tier of tiers) {
-      const rank = layout.nodes.filter((entry) => entry.tier === tier);
-      const clusters = rank
-        .toSorted((left, right) => left.x - right.x)
-        .map((entry) => entry.node.cluster);
-      const runs = clusters.filter((cluster, index) => cluster !== clusters[index - 1]);
-      expect(new Set(runs).size, clusters.join(",")).toBe(runs.length);
-    }
-    expect(layoutLearnSkillTree(course, null)).toEqual(layout);
-    // Progress and selection never move a step: the map reads the same all course long.
-    const progressed = layoutLearnSkillTree(
-      course.map((entry) => ({ ...entry, status: "owned" as const })),
-      course[3]!.slug,
-    );
-    expect(progressed.nodes.map((entry) => [entry.x, entry.y])).toEqual(
-      layout.nodes.map((entry) => [entry.x, entry.y]),
-    );
-    expect(progressed.edges.map((edge) => edge.path)).toEqual(
-      layout.edges.map((edge) => edge.path),
-    );
-  });
-});
-
 describe("map layout", () => {
-  it("orders a crossed pair so their edges never cross", () => {
-    const layout = layoutLearnSkillTree(
-      [
-        node("a1"),
-        node("a2"),
-        node("b1", { prerequisites: ["a2"] }),
-        node("b2", { prerequisites: ["a1"] }),
-      ],
-      null,
-    );
-    const x = (slug: string) => layout.nodes.find((entry) => entry.node.slug === slug)!.x;
-    expect(Math.sign(x("a1") - x("a2"))).toBe(Math.sign(x("b2") - x("b1")));
-  });
-
-  it("keeps every position in route focus and frames the route in a smaller region", () => {
-    const course = authoringExample();
-    const full = layoutLearnSkillTree(course, null);
-    const routed = layoutLearnSkillTree(course, null, { routeGoalSlug: "lifetimes" });
-    expect(routed.routeSlugs).toEqual([
-      "ownership-map",
-      "moves",
-      "copy-types",
-      "fix-a-move",
-      "move-quiz",
-      "borrowing-map",
-      "shared-borrows",
-      "mutable-borrows",
-      "borrow-quiz",
-      "lifetimes",
-    ]);
-    expect(routed.nodes.map((entry) => [entry.x, entry.y])).toEqual(
-      full.nodes.map((entry) => [entry.x, entry.y]),
-    );
-    expect(routed.nodes.filter((entry) => entry.inRoute).map((entry) => entry.routeStep)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
-    ]);
-    const region = learnSkillTreeRouteRegion(routed)!;
-    expect(region.width * region.height).toBeLessThan(full.width * full.height);
-    for (const entry of routed.nodes.filter((candidate) => candidate.inRoute)) {
-      expect(entry.x).toBeGreaterThanOrEqual(region.x);
-      expect(entry.x + entry.size).toBeLessThanOrEqual(region.x + region.width);
-    }
-    expect(learnSkillTreeRouteRegion(full)).toBeUndefined();
-  });
-
-  it("draws the selection and route loud, the suggested and walked paths quieter, the rest faint", () => {
-    const read = "2026-01-01T00:00:00Z";
-    const dag = [
-      node("a", { kind: "article", hasCheck: false, status: "stub", readAt: read }),
-      node("b", { status: "owned", prerequisites: ["a"] }),
-      node("c", { status: "active", prerequisites: ["b"] }),
-      node("d", { role: "capstone", status: "locked", prerequisites: ["c"] }),
-      node("side", { role: "side", status: "active", prerequisites: ["b"] }),
-    ];
-    const emphasis = (layout: ReturnType<typeof layoutLearnSkillTree>) =>
-      Object.fromEntries(layout.edges.map((edge) => [edge.id, edge.emphasis]));
-    const idle = layoutLearnSkillTree(dag, null);
-    expect(idle.edges.find((edge) => edge.id === "a->b")?.walked).toBe(true);
-    expect(emphasis(idle)).toEqual({
-      "a->b": "normal",
-      "b->c": "normal",
-      "c->d": "normal",
-      "b->side": "faint",
-    });
-    expect(emphasis(layoutLearnSkillTree(dag, "c"))).toEqual({
-      "a->b": "strong",
-      "b->c": "strong",
-      "c->d": "strong",
-      "b->side": "faint",
-    });
-    expect(emphasis(layoutLearnSkillTree(dag, null, { routeGoalSlug: "side" }))).toMatchObject({
-      "a->b": "strong",
-      "b->side": "strong",
-    });
-    expect(idle.nodes.map((entry) => entry.done)).toEqual([true, true, false, false, false]);
-  });
-
   it("estimates a route at two minutes an article, three a quiz, and ten a practice", () => {
     expect(
       estimateLearnRouteMinutes([
@@ -792,43 +517,6 @@ describe("map layout", () => {
 });
 
 describe("route focus and Continue", () => {
-  it("keeps the whole tree in Route Mode and marks the route for dimming", () => {
-    const dag = [
-      node("a", { role: "core", status: "owned" }),
-      node("b", { role: "core", status: "active", prerequisites: ["a"] }),
-      node("c", { role: "core", status: "active", prerequisites: ["a"] }),
-      node("side-goal", { role: "side", status: "locked", prerequisites: ["b"] }),
-      node("cap", { role: "capstone", status: "locked", prerequisites: ["b", "c"] }),
-    ];
-    const routeLayout = layoutLearnSkillTree(dag, null, { routeGoalSlug: "side-goal" });
-    expect(routeLayout.routeSlugs).toEqual(["a", "b", "side-goal"]);
-    expect(
-      routeLayout.nodes.map((entry) => [entry.node.slug, entry.inRoute, entry.routeStep]),
-    ).toEqual([
-      ["a", true, 1],
-      ["b", true, 2],
-      ["c", false, undefined],
-      ["side-goal", true, 3],
-      ["cap", false, undefined],
-    ]);
-    const edge = (id: string) => routeLayout.edges.find((candidate) => candidate.id === id)!;
-    expect(edge("a->b")).toMatchObject({ inRoute: true, highlightKind: "prereq" });
-    expect(edge("b->cap")).toMatchObject({ inRoute: false });
-    expect(routeLayout.upNextSlug).toBe("b");
-
-    const finishedRoute = layoutLearnSkillTree(
-      dag.map((entry) => (entry.slug === "b" ? { ...entry, status: "owned" as const } : entry)),
-      null,
-      { routeGoalSlug: "b" },
-    );
-    expect(finishedRoute.routeSlugs).toEqual(["a", "b"]);
-    expect(finishedRoute.upNextSlug).toBeNull();
-
-    const fallbackLayout = layoutLearnSkillTree(dag, null, { routeGoalSlug: "missing" });
-    expect(fallbackLayout.routeSlugs).toEqual([]);
-    expect(fallbackLayout.nodes.every((entry) => entry.inRoute)).toBe(true);
-  });
-
   it("picks a semantic zoom tier from the scale", () => {
     expect(learnSkillTreeLod(LEARN_SKILL_TREE_OVERVIEW_SCALE - 0.01)).toBe("overview");
     expect(learnSkillTreeLod(1)).toBe("detail");
@@ -853,34 +541,6 @@ describe("route focus and Continue", () => {
     expect(nearestLearnSkillNode(stars, "center", "up")).toBe("up");
     expect(nearestLearnSkillNode(stars, "center", "left")).toBeNull();
     expect(nearestLearnSkillNode(stars, null, "down")).toBe("center");
-  });
-
-  it("highlights transitive prerequisite paths, direct unlocks, and idle spine edges", () => {
-    const dag = [
-      node("a", { role: "core", status: "owned" }),
-      node("b", { role: "core", status: "owned", prerequisites: ["a"] }),
-      node("c", { role: "core", status: "active", prerequisites: ["b"] }),
-      node("d", { role: "capstone", status: "locked", prerequisites: ["c"] }),
-      node("side", { role: "side", status: "active", prerequisites: ["b"] }),
-    ];
-    const selectedLayout = layoutLearnSkillTree(dag, "c");
-    expect([...selectedLayout.ancestorSlugs].toSorted()).toEqual(["a", "b"]);
-    const edgeKind = (id: string) =>
-      selectedLayout.edges.find((edge) => edge.id === id)?.highlightKind;
-    expect(edgeKind("a->b")).toBe("prereq");
-    expect(edgeKind("b->c")).toBe("prereq");
-    expect(edgeKind("c->d")).toBe("unlocks");
-    expect(edgeKind("b->side")).toBe("none");
-    expect(selectedLayout.edges.find((edge) => edge.id === "b->side")?.isSide).toBe(true);
-    expect(
-      selectedLayout.nodes.filter((entry) => entry.inSelectedRoute).map((entry) => entry.node.slug),
-    ).toEqual(["a", "b", "c"]);
-
-    const idleLayout = layoutLearnSkillTree(dag, null);
-    expect(idleLayout.edges.find((edge) => edge.id === "a->b")?.highlightKind).toBe("spine");
-    expect(idleLayout.edges.find((edge) => edge.id === "b->side")?.highlightKind).toBe("none");
-    expect(idleLayout.recommendedGoalSlug).toBe("d");
-    expect(idleLayout.upNextSlug).toBe("c");
   });
 
   it("names the same next step on the map as the pager names on the way out", () => {
@@ -910,14 +570,14 @@ describe("route focus and Continue", () => {
             ? { ...entry, status: "owned" as const }
             : { ...entry, readAt: read },
       );
-    for (const routeGoal of [null, "cli"]) {
+    {
       let nodes: ReadonlyArray<LearnTreeNodeSummary> = course;
       for (const from of ["moves", "fix-a-move", "borrows"]) {
         // The pager names its Continue before the learner leaves; the map shows it after.
-        const pager = learnContinueSlug({ nodes }, { routeGoal, from });
+        const pager = learnContinueSlug({ nodes }, { from });
         nodes = leave(nodes, from);
-        const map = layoutLearnSkillTree(nodes, null, { routeGoalSlug: routeGoal }).upNextSlug;
-        expect(map, `leaving ${from} on route ${routeGoal}`).toBe(pager);
+        const map = layoutLearnSkillTree(nodes, null).upNextSlug;
+        expect(map, `leaving ${from}`).toBe(pager);
       }
     }
     expect(layoutLearnSkillTree(course, null).upNextSlug).toBe("moves");
@@ -1092,17 +752,6 @@ describe("knowledge graph layout", () => {
     { from: "beta-6", to: "gamma-0", kind: "combines" },
   ];
 
-  it("keeps omitted legacy mode untouched by relationships", () => {
-    const course = deepCourse();
-    const legacyBaseline = layoutLearnSkillTree(course, "beta-2", { routeGoalSlug: "delta-7" });
-    const legacyWithGraphOptions = layoutLearnSkillTree(course, "beta-2", {
-      routeGoalSlug: "delta-7",
-      relationships: crossLinks,
-    });
-    expect(legacyWithGraphOptions).toEqual(legacyBaseline);
-    expect(legacyWithGraphOptions.edges.every((edge) => !("relationship" in edge))).toBe(true);
-  });
-
   it("lays out multi-cluster and single-cluster graphs organically without lessons on top of each other", () => {
     const multiCluster = deepCourse();
     const singleCluster = Array.from({ length: 14 }, (_, index) =>
@@ -1124,7 +773,6 @@ describe("knowledge graph layout", () => {
       [singleCluster, singleLinks],
     ] as const) {
       const layout = layoutLearnSkillTree(course, null, {
-        mode: "graph",
         relationships,
       });
       expect(layout.nodes).toHaveLength(course.length);
@@ -1157,12 +805,11 @@ describe("knowledge graph layout", () => {
           ),
         ).toBeDefined();
       }
-      expect(layoutLearnSkillTree(course, null, { mode: "graph", relationships })).toEqual(layout);
+      expect(layoutLearnSkillTree(course, null, { relationships })).toEqual(layout);
     }
 
     // Cluster attraction keeps nodes closer to their own cluster than to other clusters.
     const multiLayout = layoutLearnSkillTree(multiCluster, null, {
-      mode: "graph",
       relationships: crossLinks,
     });
     let intraSum = 0;
@@ -1188,7 +835,7 @@ describe("knowledge graph layout", () => {
     expect(intraSum / intraCount).toBeLessThan(interSum / interCount);
   });
 
-  it("never lets an active route filter or dominate graph mode, and highlights only selection and immediate neighbors", () => {
+  it("highlights only selection and immediate neighbors", () => {
     const dag = [
       node("a", { status: "owned" }),
       node("b", { status: "owned", prerequisites: ["a"] }),
@@ -1202,20 +849,11 @@ describe("knowledge graph layout", () => {
       { from: "c", to: "a", kind: "alternative" },
     ];
 
-    const idleWithRoute = layoutLearnSkillTree(dag, null, {
-      mode: "graph",
-      routeGoalSlug: "d",
-      routeSlugs: ["a", "b", "c", "d"],
+    const idle = layoutLearnSkillTree(dag, null, {
       relationships,
     });
-    expect(idleWithRoute.routeSlugs).toEqual([]);
-    expect(learnSkillTreeRouteRegion(idleWithRoute)).toBeUndefined();
     expect(
-      idleWithRoute.nodes.every((entry) => entry.inRoute && entry.routeStep === undefined),
-    ).toBe(true);
-    expect(idleWithRoute.edges.every((edge) => edge.inRoute)).toBe(true);
-    expect(
-      idleWithRoute.edges.every(
+      idle.edges.every(
         (edge) => !edge.highlighted && edge.highlightKind === "none" && edge.emphasis !== "strong",
       ),
     ).toBe(true);
@@ -1223,8 +861,6 @@ describe("knowledge graph layout", () => {
     // Selecting `c` highlights `c` and its immediate neighbors (`b`, `d`, `bridge`, `a` via direct link),
     // never 2-hop non-incident edges like `a->b` or `bridge->far`.
     const selected = layoutLearnSkillTree(dag, "c", {
-      mode: "graph",
-      routeGoalSlug: "d",
       relationships,
     });
     expect(
@@ -1268,7 +904,7 @@ describe("knowledge graph layout", () => {
     });
   });
 
-  it("never treats typed relationships as prerequisites or route order", () => {
+  it("never treats typed relationships as prerequisites", () => {
     const nodes = [
       node("foundations", { status: "owned" }),
       node("goal", { status: "active", prerequisites: ["foundations"] }),
@@ -1281,23 +917,11 @@ describe("knowledge graph layout", () => {
       { from: "peer", to: "foundations", kind: "combines" },
     ];
 
-    const pathWithRels = layoutLearnSkillTree(nodes, "goal", {
-      routeGoalSlug: "goal",
-      relationships,
-    });
-    expect(pathWithRels.routeSlugs).toEqual(["foundations", "goal"]);
-    expect([...pathWithRels.ancestorSlugs]).toEqual(["foundations"]);
-
     const graphWithRels = layoutLearnSkillTree(nodes, "goal", {
-      mode: "graph",
-      routeGoalSlug: "goal",
       relationships,
     });
-    expect([...graphWithRels.ancestorSlugs]).toEqual(["foundations"]);
     expect(graphWithRels.nodes.find((entry) => entry.node.slug === "goal")?.tier).toBe(1);
     expect(graphWithRels.nodes.find((entry) => entry.node.slug === "peer")?.tier).toBe(0);
-    expect([...graphWithRels.spineSlugs]).not.toContain("peer");
-    expect([...graphWithRels.spineSlugs]).not.toContain("alt");
   });
 
   it("never reflows on selection or progress changes and reuses cached geometry", () => {
@@ -1306,70 +930,38 @@ describe("knowledge graph layout", () => {
       { from: "moves", to: "shared-borrows", kind: "related" },
       { from: "copy-types", to: "lifetimes", kind: "alternative" },
     ];
-    const firstGeometry = layoutLearnSkillTreeGeometry(course, undefined, {
-      mode: "graph",
+    const firstGeometry = layoutLearnSkillTreeGeometry(course, {
       relationships,
     });
-    const sameRefGeometry = layoutLearnSkillTreeGeometry(course, undefined, {
-      mode: "graph",
+    const sameRefGeometry = layoutLearnSkillTreeGeometry(course, {
       relationships,
     });
     expect(sameRefGeometry).toBe(firstGeometry);
 
     const progressedNodes = course.map((entry) => ({ ...entry, status: "owned" as const }));
-    const progressedGeometry = layoutLearnSkillTreeGeometry(progressedNodes, undefined, {
-      mode: "graph",
+    const progressedGeometry = layoutLearnSkillTreeGeometry(progressedNodes, {
       relationships,
     });
     expect(progressedGeometry.edges).toBe(firstGeometry.edges);
 
-    const idle = layoutLearnSkillTree(course, null, { mode: "graph", relationships });
-    const selected = layoutLearnSkillTree(course, "moves", { mode: "graph", relationships });
+    const idle = layoutLearnSkillTree(course, null, { relationships });
+    const selected = layoutLearnSkillTree(course, "moves", { relationships });
     const progressed = layoutLearnSkillTree(progressedNodes, "lifetimes", {
-      mode: "graph",
       relationships,
-      routeGoalSlug: "lifetimes",
     });
     const coords = (layout: ReturnType<typeof layoutLearnSkillTree>) =>
       layout.nodes.map((entry) => [entry.x, entry.y]);
     expect(coords(selected)).toEqual(coords(idle));
     expect(coords(progressed)).toEqual(coords(idle));
     expect(selected.edges.map((edge) => edge.path)).toEqual(idle.edges.map((edge) => edge.path));
-
-    // Passing stale geometry from another mode recomputes the requested mode instead.
-    const legacyGeometry = layoutLearnSkillTreeGeometry(course);
-
-    expect(legacyGeometry.mode).toBeUndefined();
-
-    expect(firstGeometry.mode).toBe("graph");
-    for (const staleGeometry of [legacyGeometry]) {
-      const graphOverStale = layoutLearnSkillTree(
-        course,
-        null,
-        { mode: "graph", relationships },
-        staleGeometry,
-      );
-      expect(graphOverStale.edges.filter((edge) => edge.relationship !== undefined)).toHaveLength(
-        2,
-      );
-      expect(coords(graphOverStale)).toEqual(coords(idle));
-    }
-
-    const legacyBaseline = layoutLearnSkillTree(course, null);
-    for (const staleGeometry of [firstGeometry]) {
-      const legacyOverStale = layoutLearnSkillTree(course, null, undefined, staleGeometry);
-      expect(legacyOverStale.edges.every((edge) => edge.relationship === undefined)).toBe(true);
-      expect(coords(legacyOverStale)).toEqual(coords(legacyBaseline));
-    }
   });
 
   it("ignores bad endpoints, self-loops, and duplicates, and handles cycles and small graphs", () => {
-    const empty = layoutLearnSkillTree([], null, { mode: "graph" });
+    const empty = layoutLearnSkillTree([], null);
     expect(empty.nodes).toEqual([]);
     expect(empty.edges).toEqual([]);
 
     const single = layoutLearnSkillTree([node("solo")], "solo", {
-      mode: "graph",
       relationships: [{ from: "solo", to: "solo", kind: "related" }],
     });
     expect(single.nodes).toHaveLength(1);
@@ -1397,7 +989,6 @@ describe("knowledge graph layout", () => {
       { from: "c", to: "a", kind: "combines" },
     ];
     const layout = layoutLearnSkillTree(cyclicNodes, "a", {
-      mode: "graph",
       relationships: noisyRelationships,
     });
     expect(layout.nodes).toHaveLength(3);
@@ -1427,8 +1018,7 @@ describe("knowledge graph layout", () => {
 
   it("keeps every known lesson exactly in place when new ones arrive", () => {
     const baseCourse = deepCourse();
-    const before = layoutLearnSkillTreeGeometry(baseCourse, undefined, {
-      mode: "graph",
+    const before = layoutLearnSkillTreeGeometry(baseCourse, {
       relationships: crossLinks,
     });
     // Shift previous coordinates to verify warm start keeps the existing world origin.
@@ -1464,7 +1054,6 @@ describe("knowledge graph layout", () => {
       { from: "beta-extra-a", to: "gamma-1", kind: "related" },
     ];
     const after = layoutLearnSkillTree(expandedCourse, null, {
-      mode: "graph",
       relationships: expandedLinks,
       previousPositions,
     });
@@ -1504,12 +1093,10 @@ describe("knowledge graph layout", () => {
       readiness: "ready" as const,
     }));
 
-    const coldBefore = layoutLearnSkillTreeGeometry(initial, undefined, {
-      mode: "graph",
+    const coldBefore = layoutLearnSkillTreeGeometry(initial, {
       relationships: crossLinks,
     });
-    const coldAfter = layoutLearnSkillTreeGeometry(updated, undefined, {
-      mode: "graph",
+    const coldAfter = layoutLearnSkillTreeGeometry(updated, {
       relationships: crossLinks,
     });
     expect(coldAfter.edges).toBe(coldBefore.edges);
@@ -1520,13 +1107,11 @@ describe("knowledge graph layout", () => {
     const previousPositions = new Map(
       coldBefore.nodes.slice(0, -2).map((entry) => [entry.node.slug, { x: entry.x, y: entry.y }]),
     );
-    const warmBefore = layoutLearnSkillTreeGeometry(initial, undefined, {
-      mode: "graph",
+    const warmBefore = layoutLearnSkillTreeGeometry(initial, {
       relationships: crossLinks,
       previousPositions,
     });
-    const warmAfter = layoutLearnSkillTreeGeometry(updated, undefined, {
-      mode: "graph",
+    const warmAfter = layoutLearnSkillTreeGeometry(updated, {
       relationships: crossLinks,
       previousPositions,
     });
@@ -1567,16 +1152,11 @@ describe("learnPathSuggestions", () => {
       { goalSlug: "trait-quiz", clusterTitle: "Traits" },
     ]);
 
-    // Every suggestion's steps match buildLearnRouteSlugs and what Path mode renders for that goal.
+    // Every suggestion's steps match buildLearnRouteSlugs.
     for (const suggestion of suggestions) {
       const expected = buildLearnRouteSlugs(course.nodes, suggestion.goalSlug);
       expect(suggestion.steps).toEqual(expected);
       expect(suggestion.steps.at(-1)).toBe(suggestion.goalSlug);
-      const pathLayout = layoutLearnSkillTree(course.nodes, null, {
-        routeGoalSlug: suggestion.goalSlug,
-        recommendedGoal: course.recommendedGoal,
-      });
-      expect(pathLayout.routeSlugs).toEqual(suggestion.steps);
     }
 
     // Borrowing and Traits focus paths carry the Ownership prerequisite context.

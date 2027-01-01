@@ -15,6 +15,7 @@ export function LearnPathLesson({
   selected,
   next,
   fresh,
+  passedEarly,
   goal,
   inRoute,
   muted,
@@ -28,6 +29,7 @@ export function LearnPathLesson({
   selected: boolean;
   next: boolean;
   fresh: boolean;
+  passedEarly: boolean;
   goal: boolean;
   inRoute: boolean;
   muted: boolean;
@@ -69,17 +71,19 @@ export function LearnPathLesson({
               ? gt`Changed`
               : data.skipped
                 ? gt`Skipped`
-                : goal
-                  ? done
-                    ? gt`Goal reached`
-                    : gt`Your goal`
-                  : state === "helped"
-                    ? gt`Assisted`
-                    : done
-                      ? gt`Understood`
-                      : locked
-                        ? gt`Locked`
-                        : gt`Ready`;
+                : passedEarly
+                  ? gt`Passed alone`
+                  : goal
+                    ? done
+                      ? gt`Goal reached`
+                      : gt`Your goal`
+                    : state === "helped"
+                      ? gt`Assisted`
+                      : done
+                        ? gt`Understood`
+                        : locked
+                          ? gt`Locked`
+                          : gt`Ready`;
   const kicker = now
     ? gt`${{ start: fresh ? gt`Start here` : gt`Now` }} · ${{ type }}`
     : next

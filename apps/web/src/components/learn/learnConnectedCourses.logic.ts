@@ -244,8 +244,7 @@ function layoutConnectedPictureUncached(
   }));
   const lessonBySlug = new Map(picture.lessons.map((lesson) => [lesson.slug, lesson]));
 
-  const geometry = layoutLearnSkillTreeGeometry(summaries, picture.clusters, {
-    mode: "graph",
+  const geometry = layoutLearnSkillTreeGeometry(summaries, {
     relationships: picture.relationships,
     previousPositions,
   });

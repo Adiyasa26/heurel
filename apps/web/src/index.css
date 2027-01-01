@@ -4125,6 +4125,9 @@ code {
     &[data-moving] {
       visibility: visible;
       transition: opacity 440ms ease;
+      .learn-path-scroll {
+        mask-image: none;
+      }
       canvas {
         visibility: hidden;
       }
@@ -4138,6 +4141,7 @@ code {
     }
   }
   .learn-path-scroll {
+    scrollbar-gutter: stable;
     position: absolute;
     inset: max(52px, 3.25rem) 0 52px;
     overflow: hidden auto;

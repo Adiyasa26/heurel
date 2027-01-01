@@ -1423,7 +1423,7 @@ export function LearnCourseWritingStatus({
               disabled={primary.disabled}
               onClick={wrapClick(primary)}
             >
-              {primary.label}
+              <span className="text-xs">{primary.label}</span>
             </Button>
           )}
         </div>

@@ -172,7 +172,6 @@ export function createLearnPathFlight(canvas: HTMLCanvasElement) {
     stop: () => {
       if (current) end();
     },
-    isFlying: () => current !== null,
   };
 }
 

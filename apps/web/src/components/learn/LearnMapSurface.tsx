@@ -104,6 +104,7 @@ interface Props {
   size: { width: number; height: number };
   /** Room on the right that the details card covers. */
   readonly insetRight: number;
+  readonly graph: boolean;
   readonly flying: boolean;
   nodes: readonly SkillTokenNodeData[];
 
@@ -146,6 +147,7 @@ export function MapSurface({
   camera,
   size,
   insetRight,
+  graph,
   flying,
   nodes,
   land,
@@ -230,6 +232,7 @@ export function MapSurface({
 
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- synchronize the canvas, the lesson buttons and the course names with the camera
   useLayoutEffect(() => {
+    if (!graph && !flying) return;
     const element = canvas.current,
       buttons = layer.current,
       host = overlayHost.current;
@@ -415,7 +418,7 @@ export function MapSurface({
       clearTimeout(rest);
       redraw.current = () => {};
     };
-  }, [camera, size, insetRight, flying, nodes, land, islands, probe, overlay, palette]);
+  }, [camera, size, insetRight, graph, flying, nodes, land, islands, probe, overlay, palette]);
 
   const move = (next: Viewport) => {
     camera.move(next, 0);

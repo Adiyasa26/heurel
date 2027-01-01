@@ -959,6 +959,20 @@ describe("LearnSkillTreeCanvas", () => {
     expect(onSelectNode.mock.calls.flat()).toEqual(["modeling", "tips", "modeling", "basics"]);
   });
 
+  it("keeps the lesson in the middle at the same height when Path reflows", async () => {
+    await using _viewport = await widenViewport();
+    await using screen = await render(<Harness tree={ROLE_TREE} width={WIDE} />);
+    const lesson = cardOf("uv").querySelector("button")!;
+    lesson.scrollIntoView({ block: "center" });
+    const y = () => lesson.getBoundingClientRect().top + lesson.offsetHeight / 2;
+    const before = y();
+    await screen.rerender(<Harness tree={ROLE_TREE} width={400} />);
+    await expect
+      .poll(() => document.querySelector(".learn-path-scroll svg")?.clientWidth)
+      .toBeLessThanOrEqual(400);
+    expect(Math.abs(y() - before)).toBeLessThan(2);
+  });
+
   it("keeps Graph at the same place while following a goal or a saved route", async () => {
     await using _viewport = await widenViewport();
     using _motion = reduceMotion();
@@ -1116,7 +1130,7 @@ it("keeps large graphs accessible while drawing distant tokens on canvas", async
   expect((point.x - after.e) / after.a).toBeCloseTo((point.x - before.e) / before.a, 1);
   expect((point.y - after.f) / after.d).toBeCloseTo((point.y - before.f) / before.d, 1);
   expect(document.querySelectorAll("[data-map-node]").length).toBeLessThan(10);
-  const { nodes } = layoutLearnSkillTree(tree.nodes, null, { mode: "graph" });
+  const { nodes } = layoutLearnSkillTree(tree.nodes, null);
   const visible = nodes
     .map(({ node, x, y, size }) => ({
       slug: node.slug,
@@ -1169,6 +1183,9 @@ describe("LearnSkillTreeCanvas multi-course foundation", () => {
     await expect
       .poll(() => (document.activeElement as HTMLElement | null)?.dataset.nodeKey)
       .toBe("step-10");
+    await userEvent.keyboard("{ArrowRight}");
+    expect(document.activeElement).not.toBe(target);
+    expect(document.activeElement?.closest("[data-graph]")).not.toBeNull();
   });
 
   it("separates cameras by computer and folder", async () => {

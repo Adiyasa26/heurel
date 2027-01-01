@@ -613,6 +613,7 @@ export function LearnWorkspaceView({
   const [mapArrival, setMapArrival] = useState<{
     readonly slug: string;
     readonly unlocked: ReadonlyArray<string>;
+    readonly passed?: boolean;
     readonly forceFocus?: boolean | undefined;
   } | null>(null);
   const treeSeq = useRef(0);
@@ -666,17 +667,7 @@ export function LearnWorkspaceView({
   }, [requestedPlanned, lessonOpen, onViewChange]);
 
   const initialSlug = tree ? pickInitialLearnNodeSlug(tree, preferredSlug) : preferredSlug;
-  const activeSlug =
-    !lessonOpen && mapMode === "graph" && !graphSelected
-      ? null
-      : !lessonOpen &&
-          mapMode === "path" &&
-          !menuOpen &&
-          tree &&
-          mapSteps.length &&
-          (!initialSlug || !mapSteps.includes(initialSlug))
-        ? (learnContinueSlug({ nodes: tree.nodes }, { routeSlugs: mapSteps }) ?? mapSteps[0]!)
-        : initialSlug;
+  const activeSlug = !lessonOpen && mapMode === "graph" && !graphSelected ? null : initialSlug;
   const selected = tree?.nodes.find((node) => node.slug === activeSlug) ?? null;
   const selectedSlug = selected?.slug ?? null;
   // Leaving the requested node any way (map, pager, URL) drops the request, so returning later
@@ -796,7 +787,10 @@ export function LearnWorkspaceView({
     if (unlockFrom !== undefined && tree !== null && tree.courseId === next.courseId) {
       const skipped = skippedLearnSlugs(next);
       const slugs = diffLearnUnlocks(tree.nodes, next.nodes).filter((slug) => !skipped.has(slug));
-      if (slugs.length > 0) {
+      const passed =
+        next.nodes.some((node) => node.slug === unlockFrom && isLearnNodeDone(node)) &&
+        !tree.nodes.some((node) => node.slug === unlockFrom && isLearnNodeDone(node));
+      if (passed || slugs.length > 0) {
         setLastUnlock({ courseId: next.courseId, fromSlug: unlockFrom, slugs, shownOnMap: false });
       }
     }
@@ -933,7 +927,6 @@ export function LearnWorkspaceView({
     if (
       !lessonOpen &&
       nextView !== "lesson" &&
-      (mapMode === "graph" || mapSteps.includes(slug)) &&
       target !== undefined &&
       isLearnStepUnavailable(target) &&
       plannedRequestKey !== plannedKey
@@ -1694,7 +1687,7 @@ export function LearnWorkspaceView({
     setMapArrival(
       selectedSlug === null
         ? null
-        : { slug: selectedSlug, unlocked: fresh ? lastUnlock.slugs : [] },
+        : { slug: selectedSlug, passed: fresh, unlocked: fresh ? lastUnlock.slugs : [] },
     );
     setQuizOpenRequest(null);
     useLearnStudioStore.getState().setLessonOpen(false);
@@ -2394,7 +2387,9 @@ export function LearnWorkspaceView({
       event.preventDefault();
       setConnectedSelection(null);
       workspaceLayoutElement
-        ?.querySelector<HTMLElement>(`button[data-node-key="${CSS.escape(targetKey)}"]`)
+        ?.querySelector<HTMLElement>(
+          `[data-graph] button[data-node-key="${CSS.escape(targetKey)}"]`,
+        )
         ?.focus({ preventScroll: true });
       return;
     }
@@ -2914,7 +2909,7 @@ export function LearnWorkspaceView({
                   : selectedSlug;
                 return id
                   ? (workspaceLayoutElement?.querySelector<HTMLElement>(
-                      `button[data-node-key="${CSS.escape(id)}"]`,
+                      `${mapMode === "graph" ? "[data-graph]" : ".learn-path"} button[data-node-key="${CSS.escape(id)}"]`,
                     ) ?? null)
                   : null;
               }}

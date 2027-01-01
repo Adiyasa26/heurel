@@ -1602,7 +1602,12 @@ describe("LearnWorkspaceView", () => {
     await userEvent.click(page.getByRole("button", { name: "More", exact: true }));
     return page.getByRole("menuitem", { name: /Terminal/ });
   };
-  const showGraph = () => userEvent.click(workspaceHeader().getByRole("button", { name: "Graph" }));
+  const showGraph = async () => {
+    await userEvent.click(workspaceHeader().getByRole("button", { name: "Graph" }));
+    await expect
+      .element(page.getByTestId("learn-skill-tree-viewport"))
+      .not.toHaveAttribute("data-flying");
+  };
   const followRecommended = async () => {
     await goal();
     await userEvent.click(page.getByRole("button", { name: /Recommended path/ }));
@@ -5206,13 +5211,8 @@ describe("LearnWorkspaceView", () => {
     );
     await expect.element(details.getByRole("region", { name: "Path" })).not.toBeInTheDocument();
     await expect
-      .poll(
-        () =>
-          document
-            .querySelector(':is(.learn-path,[data-graph]):not([inert]) [data-slug="tips"]')
-            ?.closest<HTMLElement>('[data-testid="learn-skill-node"]')?.dataset.inRoute,
-      )
-      .toBe("true");
+      .poll(() => document.querySelector('[data-graph]:not([inert]) [data-slug="tips"]'))
+      .not.toBeNull();
   });
 
   it("sends quick route changes one at a time and shows only the latest saved tree", async () => {

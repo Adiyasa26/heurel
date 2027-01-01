@@ -14,7 +14,7 @@ import {
 } from "./learnMapLessonPaint";
 import type { LearnMapCamera } from "./LearnMapSurface";
 import { createLearnPathFlight } from "./learnPathFlight";
-import { measureLearnPath } from "./learnPathMeasure";
+import { clearLearnPathMeasurements, measureLearnPath } from "./learnPathMeasure";
 import type { LearnSkillTreeCanvasProps } from "./LearnSkillTreeCanvas";
 import type { SkillTokenNodeData } from "./LearnSkillTreeNode";
 import { LearnPathLesson } from "./LearnPathLesson";
@@ -44,6 +44,8 @@ type Props = Pick<LearnSkillTreeCanvasProps, "tree" | "arrival" | "writing" | "s
 function usePathPage(tree: Props["tree"], suggestion: boolean) {
   const scroll = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState<{
+    height: number;
+    ratio: number;
     palette: ReturnType<typeof readLearnIslandPalette>;
     layout: ReturnType<typeof measureLearnPath>;
   } | null>(null);
@@ -61,10 +63,15 @@ function usePathPage(tree: Props["tree"], suggestion: boolean) {
         scale: parseFloat(getComputedStyle(element.ownerDocument.documentElement).fontSize) / 16,
       };
       const layout = measureLearnPath(tree, Math.min(940, element.clientWidth), fonts, suggestion);
+      const height = element.clientHeight;
+      const ratio = element.ownerDocument.defaultView?.devicePixelRatio ?? 1;
       setPage((prev) =>
-        prev?.layout === layout && JSON.stringify(prev.palette) === JSON.stringify(palette)
+        prev?.layout === layout &&
+        prev.ratio === ratio &&
+        prev.height === height &&
+        JSON.stringify(prev.palette) === JSON.stringify(palette)
           ? prev
-          : { layout, palette },
+          : { layout, palette, ratio, height },
       );
     };
     resize();
@@ -74,11 +81,24 @@ function usePathPage(tree: Props["tree"], suggestion: boolean) {
       attributes: true,
       attributeFilter: ["class", "style", "data-theme"],
     });
-    element.ownerDocument.fonts.addEventListener("loadingdone", resize);
+    const fontsChanged = () => {
+      clearLearnPathMeasurements();
+      resize();
+    };
+    const view = element.ownerDocument.defaultView ?? window;
+    let resolution = view.matchMedia(`(resolution: ${view.devicePixelRatio}dppx)`);
+    const ratioChanged = () => {
+      resize();
+      resolution = view.matchMedia(`(resolution: ${view.devicePixelRatio}dppx)`);
+      resolution.addEventListener("change", ratioChanged, { once: true });
+    };
+    resolution.addEventListener("change", ratioChanged, { once: true });
+    element.ownerDocument.fonts.addEventListener("loadingdone", fontsChanged);
     return () => {
       unobserve();
       theme.disconnect();
-      element.ownerDocument.fonts.removeEventListener("loadingdone", resize);
+      resolution.removeEventListener("change", ratioChanged);
+      element.ownerDocument.fonts.removeEventListener("loadingdone", fontsChanged);
     };
   }, [tree, suggestion, scroll]);
   return { scroll, page };
@@ -128,7 +148,10 @@ export function LearnPathView({
   onSelect,
 }: Props) {
   const gt = useGT();
-  const { scroll, page } = usePathPage(tree, !!suggestion);
+  const { scroll, page } = usePathPage(
+    tree,
+    !tree.resultsIssue && tree.pendingSuggestions?.[0]?.op.op === "split",
+  );
   const column = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
   const back = useRef<HTMLButtonElement>(null);
@@ -173,9 +196,12 @@ export function LearnPathView({
       ?.querySelector<HTMLElement>(`[data-slug="${CSS.escape(slug)}"]`)
       ?.focus({ preventScroll: true });
   };
-  const routeKey = JSON.stringify(steps);
+  const routeKey = chosen ? (goal ?? JSON.stringify(steps)) : null;
   const last = useRef<{
-    routeKey: string;
+    graph: boolean;
+    offset: number;
+    middle: number;
+    routeKey: string | null;
     selected: string | null;
     layout: typeof layout;
     arrival: Props["arrival"];
@@ -191,27 +217,58 @@ export function LearnPathView({
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- restore native scroll once and reveal explicit route or keyboard jumps
   useLayoutEffect(() => {
     const element = scroll.current;
-    if (!element || !layout) return;
+    if (!element || !layout || !page) return;
+    // The viewport can resize before the new column is measured. Anchor once, across both changes.
+    if (element.clientHeight !== page.height || Math.min(element.clientWidth, 940) !== layout.width)
+      return;
     const previous = last.current;
     const saved = scrollPlaces.get(courseKey);
-    const directed = arrival?.forceFocus && previous?.arrival !== arrival;
-    if (directed) center(places.get(arrival.slug)?.y ?? 0);
-    else if (!previous && saved !== undefined) element.scrollTo(0, saved);
-    else if (!previous || previous.routeKey !== routeKey || previous.layout !== layout)
+    const padding = column.current?.offsetTop ?? 0;
+    const offset = element.offsetTop + padding;
+    const middle = page.height / 2 - padding;
+    const returning = arrival && previous?.arrival !== arrival;
+    if (returning && arrival.forceFocus) center(places.get(arrival.slug)?.y ?? 0);
+    else if (!previous) {
+      if (saved !== undefined) element.scrollTo(0, saved);
+      else center(homeY ?? 0);
+    } else if (
+      previous.routeKey !== routeKey &&
+      !graph &&
+      !previous.graph &&
+      previous.layout === layout
+    ) {
       center(homeY ?? 0);
-    else if (!graph && selected && previous.selected !== selected) {
-      const step = places.get(selected);
-      if (step && column.current) {
-        const y = step.y + column.current.offsetTop - element.scrollTop;
-        if (y < 36 || y > element.clientHeight - 36) center(step.y);
+    } else if (previous.layout && (previous.layout !== layout || previous.offset !== offset)) {
+      const top = saved ?? element.scrollTop;
+      const centerY = top + previous.middle;
+      let anchor: LearnPathPlace | undefined;
+      for (const place of previous.layout.places) {
+        if (
+          places.has(place.slug) &&
+          (!anchor || Math.abs(place.y - centerY) < Math.abs(anchor.y - centerY))
+        )
+          anchor = place;
       }
+      if (anchor)
+        element.scrollTo(0, top + offset - previous.offset + places.get(anchor.slug)!.y - anchor.y);
     }
-    last.current = { routeKey, selected, layout, arrival };
+    const target = returning
+      ? arrival.slug
+      : !graph && previous && !previous.graph && previous.selected !== selected
+        ? selected
+        : null;
+    const step = target && places.get(target);
+    if (step) {
+      const y = step.y + padding - element.scrollTop;
+      if (y < 36 || y > element.clientHeight - 36) center(step.y);
+    }
+    last.current = { routeKey, selected, layout, arrival, graph, offset, middle };
     update();
   }, [
     scroll,
     column,
     last,
+    page,
     layout,
     arrival,
     places,
@@ -232,7 +289,7 @@ export function LearnPathView({
       const step = places.get(canvas.dataset.picture!);
       if (!step) return;
       paintPicture(canvas, step, page.palette);
-      if (!played.current && !graph && arrival?.unlocked.length && step.slug === arrival.slug) {
+      if (!played.current && !graph && arrival?.passed && step.slug === arrival.slug) {
         played.current = true;
         if (!root.ownerDocument.defaultView?.matchMedia("(prefers-reduced-motion: reduce)").matches)
           canvas.animate(
@@ -319,6 +376,7 @@ export function LearnPathView({
       <div
         className="learn-path absolute inset-0 z-1"
         inert={graph || flying}
+        aria-hidden={graph || flying}
         data-away={graph || undefined}
         data-moving={flying || undefined}
       >
@@ -334,6 +392,7 @@ export function LearnPathView({
               event.currentTarget.querySelectorAll<HTMLButtonElement>("button[data-slug]"),
             );
             const i = buttons.indexOf(event.target as HTMLButtonElement);
+            if (i < 0) return;
             const slug = buttons[i + (forward ? 1 : -1)]?.dataset.slug;
             if (slug) {
               event.preventDefault();
@@ -409,18 +468,25 @@ export function LearnPathView({
               )}
               {layout.places.map((place) => {
                 const step = places.get(place.slug);
+                if (!step && (place.slug || !suggestion)) return null;
                 if (!step)
                   return (
                     <div
                       key={place.slug}
-                      className="absolute flex items-start gap-2"
+                      className="learn-path-cut absolute"
                       style={{
                         left: place.caption.left,
                         top: place.caption.top,
                         width: place.caption.right - place.caption.left,
                       }}
                     >
-                      <GraduationCapIcon className="size-5 shrink-0" />
+                      <GraduationCapIcon
+                        className="learn-path-cut absolute size-6 -translate-1/2"
+                        style={{
+                          left: place.x - place.caption.left,
+                          top: place.y - place.caption.top,
+                        }}
+                      />
                       {suggestion}
                     </div>
                   );
@@ -433,13 +499,17 @@ export function LearnPathView({
                     selected={selected === step.slug}
                     fresh={fresh}
                     next={step.slug === next}
+                    passedEarly={
+                      !!tree.capstoneChallenge?.completedAt &&
+                      tree.capstoneChallenge.capstoneSlug === step.slug
+                    }
                     goal={step.slug === goal}
                     inRoute={!route.size || route.has(step.slug)}
                     muted={chosen && !route.has(step.slug)}
                     writing={writing}
                     link={link}
                     onShared={onShared}
-                    needs={needs.map((slug) => bySlug.get(slug)!.entry.node)}
+                    needs={needs.flatMap((slug) => bySlug.get(slug)?.entry.node ?? [])}
                     jump={jump}
                   />
                 );

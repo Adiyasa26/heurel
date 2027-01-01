@@ -205,8 +205,7 @@ function graphTreeStructureKey(tree: LearnTreeSnapshot) {
 function layoutGraphView(tree: LearnTreeSnapshot, view: LearnGraphView): LearnGraphView {
   const geometryKey = graphTreeStructureKey(tree);
   if (view.geometryKey === geometryKey) return view;
-  const geometry = layoutLearnSkillTreeGeometry(tree.nodes, tree.clusters, {
-    mode: "graph",
+  const geometry = layoutLearnSkillTreeGeometry(tree.nodes, {
     relationships: tree.relationships,
     previousPositions: view.positions,
   });
@@ -300,6 +299,7 @@ export interface LearnSkillTreeCanvasProps {
   readonly arrival?: {
     readonly slug: string;
     readonly unlocked: ReadonlyArray<string>;
+    readonly passed?: boolean;
     readonly forceFocus?: boolean | undefined;
   } | null;
 }
@@ -378,11 +378,19 @@ export function LearnSkillTreeCanvas({
   const courseKey = learnCourseLocationKey(environmentId, tree.workspaceRoot, tree.courseId);
   const cameraKey = courseKey;
   const arrival = graph ? requestedArrival : null;
-  const [previous, setPrevious] = useState({ courseKey, graph });
+  const reveal = revealConnectedCourseRequest?.seq;
+  const [previous, setPrevious] = useState({ courseKey, graph, reveal });
   const [flying, setFlying] = useState(false);
-  if (previous.graph !== graph || previous.courseKey !== courseKey) {
-    setPrevious({ courseKey, graph });
-    setFlying(previous.courseKey === courseKey && cameraDuration() > 0);
+  if (previous.graph !== graph || previous.courseKey !== courseKey || previous.reveal !== reveal) {
+    setPrevious({ courseKey, graph, reveal });
+    const directed =
+      graph && (arrival?.forceFocus || selectedConnected || previous.reveal !== reveal);
+    setFlying(
+      previous.graph !== graph &&
+        previous.courseKey === courseKey &&
+        !directed &&
+        cameraDuration() > 0,
+    );
   }
   const [ownGraphView, setOwnGraphView] = useState(() => ({
     courseKey,
@@ -444,12 +452,7 @@ export function LearnSkillTreeCanvas({
   const [clusterFilter, setClusterFilter] = useState<string | null>(null);
   const [lens, setLens] = useState<LearnAnalogyLens>("fresh");
 
-  const layout = layoutLearnSkillTree(
-    tree.nodes,
-    graph ? selectedSlug : null,
-    { mode: "graph" },
-    geometry,
-  );
+  const layout = layoutLearnSkillTree(tree.nodes, graph ? selectedSlug : null, undefined, geometry);
   const steps = routeSlugs?.length
     ? routeSlugs
     : pathGoal
@@ -563,7 +566,7 @@ export function LearnSkillTreeCanvas({
 
       if (pending != null) {
         const entry = layout.nodes.find((candidate) => candidate.node.slug === pending.slug);
-        if (entry?.inRoute) {
+        if (entry) {
           const baseAsView = toView(base);
           const revealed = revealLearnSkillTreeNode(entry, baseAsView, viewportSize, inset);
           if (revealed !== baseAsView) {
@@ -1030,7 +1033,9 @@ export function LearnSkillTreeCanvas({
           bringIntoView(nextKey);
           if (focusedButton) {
             event.currentTarget
-              .querySelector<HTMLElement>(`button[data-node-key="${CSS.escape(nextKey)}"]`)
+              .querySelector<HTMLElement>(
+                `[data-graph] button[data-node-key="${CSS.escape(nextKey)}"]`,
+              )
               ?.focus({ preventScroll: true });
           }
         }
@@ -1050,7 +1055,7 @@ export function LearnSkillTreeCanvas({
       travelTo(next);
       if (focusedButton && next)
         event.currentTarget
-          .querySelector<HTMLElement>(`button[data-node-key="${CSS.escape(next)}"]`)
+          .querySelector<HTMLElement>(`[data-graph] button[data-node-key="${CSS.escape(next)}"]`)
           ?.focus({ preventScroll: true });
       return;
     }
@@ -1065,7 +1070,9 @@ export function LearnSkillTreeCanvas({
           const focusKey = activeConnectedKey;
           onSelectConnected?.(null);
           viewportRef.current
-            ?.querySelector<HTMLElement>(`button[data-node-key="${CSS.escape(focusKey)}"]`)
+            ?.querySelector<HTMLElement>(
+              `[data-graph] button[data-node-key="${CSS.escape(focusKey)}"]`,
+            )
             ?.focus({ preventScroll: true });
           return;
         }
@@ -1244,9 +1251,7 @@ export function LearnSkillTreeCanvas({
         labelHeight: cnode.labelHeight,
         role,
         done: cnode.result === "alone" || cnode.result === "helped",
-        onSpine: false,
         inSelectedRoute: false,
-        inRoute: true,
       };
       return {
         id,
@@ -1838,17 +1843,21 @@ export function LearnSkillTreeCanvas({
             suggestion={suggestion}
             shared={connectedArrangement?.buildsOnByOwnSlug}
             onShared={(link) => openCourseLesson(link.sourceId, link.slug, true)}
-            onWholeCourse={() =>
-              onRouteGoalChange ? onRouteGoalChange(null) : changeMode("graph")
-            }
+            onWholeCourse={() => {
+              viewportRef.current?.focus({ preventScroll: true });
+              if (onRouteGoalChange) onRouteGoalChange(null);
+              else changeMode("graph");
+            }}
             onSelect={onSelectNode}
           />
           <div
             inert={!graph || flying}
+            aria-hidden={!graph || flying}
             data-graph=""
             className={cn("absolute inset-0", !graph && !flying && "invisible")}
           >
             <MapSurface
+              graph={graph}
               camera={camera}
               size={viewportSize}
               insetRight={insetRight}

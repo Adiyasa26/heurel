@@ -260,7 +260,6 @@ export function SkillTokenNode({ data }: { data: SkillTokenNodeData }) {
     <div
       className="group/token pointer-events-auto relative"
       data-testid="learn-skill-node"
-      data-in-route={entry.inRoute}
       data-neighbor={data.neighbor || undefined}
       data-spotlight={data.spotlight || undefined}
       data-role={role}

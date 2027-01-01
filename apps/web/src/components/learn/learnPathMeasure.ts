@@ -88,6 +88,10 @@ function captionOf(title: string, { sans, serif, scale }: Fonts) {
 
 const kept = new Map<string, LearnPathLayout>();
 
+export function clearLearnPathMeasurements() {
+  kept.clear();
+}
+
 /** Where the lessons of a course stand on a page this wide. The same answer whatever is done. */
 export function measureLearnPath(
   tree: LearnTreeSnapshot,
