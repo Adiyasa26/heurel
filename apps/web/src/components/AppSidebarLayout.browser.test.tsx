@@ -65,10 +65,8 @@ async function renderedSidebar(path: string, modalPath?: string) {
 }
 
 describe("app sidebar mode", () => {
-  it("keeps the thread sidebar off Learn, with a toggle only where Learn has a sidebar of its own", async () => {
+  it("keeps the thread sidebar off Learn", async () => {
     const hidden = { label: null, threads: false, toggle: false };
-    // A course renders its own sidebar, so the shell keeps only the toggle.
-    const learnSidebar = { label: null, threads: false, toggle: true };
     const threadSidebar = { label: "Threads", threads: true, toggle: true };
 
     expect({
@@ -87,12 +85,12 @@ describe("app sidebar mode", () => {
     }).toEqual({
       index: hidden,
       library: hidden,
-      course: learnSidebar,
+      course: hidden,
       learnPlanning: hidden,
       heurel: threadSidebar,
       thread: threadSidebar,
       settingsFromLibrary: hidden,
-      settingsFromCourse: learnSidebar,
+      settingsFromCourse: hidden,
       settingsFromPlanning: hidden,
       usageFromIndex: hidden,
       settingsFromHeurel: threadSidebar,

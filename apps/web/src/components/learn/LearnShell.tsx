@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { SidebarThreadUndoNotice } from "../sidebar/SidebarThreadUndoNotice";
 import { isElectron } from "~/env";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -9,11 +9,13 @@ import type { LearnHomeTab } from "./useLearnHomeLists";
 export function LearnShell({
   left,
   middle,
+  middleRef,
   corner,
   children,
 }: {
   readonly left: ReactNode;
   readonly middle?: ReactNode;
+  readonly middleRef?: Ref<HTMLDivElement>;
   readonly corner: ReactNode;
   readonly children?: ReactNode;
 }) {
@@ -26,7 +28,7 @@ export function LearnShell({
         <div data-home-cover="" className="learn-left">
           {left}
         </div>
-        <div data-home-cover="" className="learn-middle">
+        <div ref={middleRef} data-home-cover="" className="learn-middle">
           {middle}
         </div>
         <div data-home-cover="" className="learn-corner">
@@ -86,15 +88,19 @@ export function useLearnPanel() {
     choose("ideas");
     setLinking(true);
   };
+  const clear = () => {
+    setQuery("");
+    setTab(null);
+    setIdea(null);
+    setLinking(false);
+  };
   const toggle = useStableCallback(() => {
     if (!open) {
       show();
       if (document.activeElement === document.body) input.current?.focus();
       return;
     }
-    setQuery("");
-    setTab(null);
-    setIdea(null);
+    clear();
     setOpen(false);
     try {
       sessionStorage.removeItem(sessionKey);
@@ -153,6 +159,7 @@ export function useLearnPanel() {
     choose,
     isLinking,
     linkLessons,
+    clear,
     toggle,
     show,
     input,

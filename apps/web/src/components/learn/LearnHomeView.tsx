@@ -1,14 +1,10 @@
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { LocateFixedIcon, MaximizeIcon, MinusIcon, PlusIcon } from "lucide-react";
-import { useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { isAppModalPage } from "../sidebar/mainAppLocation";
-import { LearnCorner } from "./LearnCorner";
-import { LearnPanel } from "./LearnPanel";
-import { LearnShell, useLearnPanel } from "./LearnShell";
-import { useLearnHomeLists } from "./useLearnHomeLists";
-import { LearnHomeTabs, LearnMapLabels, type LearnMapList } from "./LearnHomeLists";
+import { LearnMapLabels, type LearnMapList } from "./LearnHomeLists";
 
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -18,28 +14,20 @@ import { LearnFirstCourse } from "./LearnFirstCourse";
 import { LearnHomeFlag, LearnHomeIsland } from "./LearnHomeIsland";
 import { createLearnHomeMap, type LearnHomeMap, type LearnHomeItem } from "./learnHomeMap";
 import { paintLearnIslandOnce, warmLearnIslandPictures } from "./learnIslandPictures";
-import { useLearnHome, type LearnHome, type LearnHomeEntry } from "./useLearnHome";
+import type { LearnHome, LearnHomeEntry } from "./useLearnHome";
 import type { useLearnLibrary } from "./useLearnLibrary";
 
 type Studio = ReturnType<typeof useLearnLibrary>;
 
-export function LearnHomeView({ studio }: { readonly studio: Studio }) {
-  const home = useLearnHome(studio);
-  return <Home studio={studio} home={home} />;
-}
-
-function Home({ studio, home }: { readonly studio: Studio; readonly home: LearnHome }) {
-  const panel = useLearnPanel();
-  const lists = useLearnHomeLists(studio, home, !!panel.tab || !!panel.query.trim());
-  const tab = useDeferredValue(panel.query.trim() ? null : panel.tab);
-  const selected = useDeferredValue(panel.idea);
-  const list = tab
-    ? {
-        tab,
-        idea: lists.ideas.find((idea) => idea.id === selected),
-        waiting: tab === "ideas" ? undefined : lists.waiting[tab],
-      }
-    : null;
+export function LearnHomeView({
+  studio,
+  home,
+  list,
+}: {
+  readonly studio: Studio;
+  readonly home: LearnHome;
+  readonly list: LearnMapList | null;
+}) {
   const [topic, setTopic] = useState("");
   const { library, failed } = studio;
   const first = home.items.at(-1);
@@ -48,11 +36,7 @@ function Home({ studio, home }: { readonly studio: Studio; readonly home: LearnH
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- start the picture worker while the server reads the library
   useEffect(warmLearnIslandPictures, []);
   return (
-    <LearnShell
-      left={<LearnPanel studio={studio} panel={panel} home={home} lists={lists} />}
-      middle={<LearnHomeTabs lists={lists} panel={panel} />}
-      corner={<LearnCorner environmentId={studio.environmentId} />}
-    >
+    <>
       {!library && failed ? (
         <div className="m-auto grid justify-items-center gap-3">
           <T>Could not load your library.</T>
@@ -76,7 +60,7 @@ function Home({ studio, home }: { readonly studio: Studio; readonly home: LearnH
       ) : (
         <HomeMap studio={studio} home={home} list={list} />
       )}
-    </LearnShell>
+    </>
   );
 }
 

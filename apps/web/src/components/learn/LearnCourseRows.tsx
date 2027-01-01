@@ -20,7 +20,7 @@ import { learnCourseSketch } from "./learnIslandPaint";
 import type { LearnIslandJob } from "./learnIslandPicture";
 import type { LearnPanelProps } from "./LearnPanel";
 import { learnRequestError } from "./useLearnLibrary";
-import type { LearnVolume } from "./useLearnShelves";
+import type { LearnDraft, LearnLibraryCourse } from "@heurel/contracts/learn";
 import { useLearnVolumeMenu } from "./useLearnVolumeMenu";
 
 function Row({
@@ -123,7 +123,7 @@ export function LearnCourseRows({
     ...filterLibrary(studio.archivedDrafts, query, titleOfDraft),
     ...filterLibrary(groups.archived, query),
   ];
-  const volume = (item: LearnVolume): ShelfItem => {
+  const volume = (item: LearnDraft | LearnLibraryCourse): ShelfItem => {
     const seed = shelfKey(item);
     const draft = "id" in item;
     const title = draft ? titleOfDraft(item) : item.title;

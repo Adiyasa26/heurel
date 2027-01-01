@@ -457,9 +457,8 @@ vi.mock(import("./LearnTutorPane"), async () => {
 });
 
 import ChatMarkdown from "../ChatMarkdown";
-import { LearnLibraryView } from "./LearnLibraryView";
+import { LearnStudioFrame } from "./LearnStudioFrame";
 import { LearnPlanningView } from "./LearnPlanningView";
-import { LearnStudioSidebar } from "./LearnStudioNavigation";
 import { groupCourses } from "./learnLibrary.logic";
 import { LearnLibraryContext, useLearnLibrary } from "./useLearnLibrary";
 import { forgetLearnUnsavedAnswers } from "./useLearnUnsavedAnswers";
@@ -1413,7 +1412,7 @@ describe("LearnWorkspaceView", () => {
           }}
         >
           <SidebarProvider>
-            <LearnLibraryView />
+            <LearnStudioFrame course={null} />
           </SidebarProvider>
         </LearnLibraryContext>
       );
@@ -1481,7 +1480,7 @@ describe("LearnWorkspaceView", () => {
           }}
         >
           <SidebarProvider>
-            <LearnLibraryView />
+            <LearnStudioFrame course={null} />
           </SidebarProvider>
         </LearnLibraryContext>
       );
@@ -1532,7 +1531,6 @@ describe("LearnWorkspaceView", () => {
         >
           <SharedTooltipProvider>
             <SidebarProvider>
-              <LearnStudioSidebar activeWorkspaceRoot={null} />
               <LearnPlanningView
                 environmentId={ENVIRONMENT}
                 search={saved ? { draft: draft.id } : {}}
@@ -1551,12 +1549,9 @@ describe("LearnWorkspaceView", () => {
       .element(screen.getByRole("heading", { level: 1 }))
       .toHaveTextContent("What would you like to learn?");
     await expect.element(home).toBeVisible();
-    const sidebar = screen.getByRole("navigation", { name: "Learning studio" });
-    await userEvent.fill(sidebar.getByRole("searchbox"), "Reading");
-    await expect
-      .element(sidebar.getByRole("button", { name: "Reading music, draft" }))
-      .toBeVisible();
-    await userEvent.click(sidebar.getByRole("button", { name: "Reading music, draft" }));
+    await userEvent.click(screen.getByRole("button", { name: "Search", exact: true }));
+    await userEvent.fill(screen.getByRole("combobox"), "Reading");
+    await userEvent.click(screen.getByRole("button", { name: /^Reading music/ }).last());
     await expect
       .poll(() => screen.router?.state.location.search)
       .toEqual({ env: ENVIRONMENT, draft: draft.id });
