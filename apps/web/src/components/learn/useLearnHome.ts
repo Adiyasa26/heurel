@@ -103,7 +103,7 @@ const workersAtom = Atom.family((key: string) => {
             shell,
             get(environmentThreadShells.childThreadInputsAtom(ref)),
           );
-          return [id, { shell, needs: attention?.kind ?? null }] as const;
+          return [id, { shell, attention, needs: attention?.kind ?? null }] as const;
         }),
       ),
   );
@@ -127,6 +127,7 @@ export type LearnHomeEntry =
       readonly kind: "course";
       readonly island: LearnHomeCourse;
       readonly state: LearnHomeCourseState;
+      readonly activity: import("./LearnCourseGeneration").LearnActivityTarget | null;
       /** Set on the course to go on with. */
       readonly current: CurrentLearnCourse | undefined;
     }
@@ -202,9 +203,15 @@ export function useLearnHome(studio: Studio, isMapShown: boolean) {
       const worker = workers.get(workerOf(island)!);
       return { kind: "draft", island, state: learnPaperStatus(island.draft, worker?.needs) };
     }
+    const threadId = workerOf(island);
+    const attention = threadId && workers.get(threadId)?.attention;
     return {
       kind: "course",
       island,
+      activity:
+        threadId && attention
+          ? { threadId, initialThreadRef: attention.thread, focusRequest: attention.kind }
+          : null,
       state: stateOf(island),
       current: current && island.course === current.course ? current : undefined,
     };

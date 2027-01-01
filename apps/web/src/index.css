@@ -3884,6 +3884,28 @@ code {
   [data-slot="learn-home"] {
     --learn-corner-inset: calc(var(--workspace-native-controls-inset) + 7rem);
   }
+  .learn-side-overlay {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(100%, clamp(360px, 40vw, 460px));
+    z-index: 21;
+    box-shadow:
+      -1px 0 var(--border),
+      -12px 0 36px -14px #0006;
+    @media (display-mode: window-controls-overlay) {
+      top: var(--workspace-topbar-height);
+    }
+  }
+  [data-slot="learn-home"]:has(.learn-side-overlay) .learn-shell {
+    z-index: auto;
+    .learn-corner {
+      z-index: 22;
+    }
+    .learn-left,
+    .learn-middle {
+      z-index: 20;
+    }
+  }
   .learn-shell {
     --strip: max(40px, 2.5rem);
     &[data-desktop] {

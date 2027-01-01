@@ -61,6 +61,8 @@ export interface LearnNotes {
   readonly target: LearnNoteTarget | null;
   readonly settleTarget: () => void;
   /** Whether the sheet with the cards is open, on a page without room for them in the margin. */
+  readonly cardsOpen?: boolean;
+  readonly cardsHost?: HTMLElement | null;
   readonly listOpen: boolean;
   readonly setListOpen: (open: boolean) => void;
   /** The note that waits for a new passage. */

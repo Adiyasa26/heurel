@@ -70,7 +70,6 @@ import {
 } from "./LearnStagedBuildBar";
 import { LearnThreadsSidebar } from "./LearnThreadsSidebar";
 import { groupCourses } from "./learnLibrary.logic";
-import type { CourseMaterials } from "./useLearnCourseMaterials";
 import { LearnLibraryContext, useLearnLibrary } from "./useLearnLibrary";
 import type { LearnTutorController } from "./useLearnTutor";
 import { LEARN_SNAP_PROMPTS, learnCaptureToComposerImage } from "./learnTutor.logic";
@@ -1370,29 +1369,6 @@ it("drives staged chapter writing states over the real stream, preserves focus, 
       evidence: [],
       mistakes: [],
     } as unknown as LearnNodeDocument;
-    const materials = {
-      environmentId: ENVIRONMENT_ID,
-      courseUid,
-      list: { materials: [], removed: [] },
-      hasMaterial: false,
-      works: new Map(),
-      canEdit: false,
-      open: false,
-      focus: null,
-      dialogOpen: false,
-      dialogFile: null,
-      closeDialog: vi.fn(),
-      addFile: vi.fn(),
-      addCourse: vi.fn(),
-      addPage: vi.fn(),
-      remove: vi.fn(),
-      allow: vi.fn(),
-      refreshPage: vi.fn(),
-      stopWork: vi.fn(),
-      openMaterial: vi.fn(),
-      setDialogOpen: vi.fn(),
-    } as unknown as CourseMaterials;
-
     const stoppedWriting: LearnChapterWriting = {
       ...record,
       threadId: stoppedChapter.id,
@@ -1419,8 +1395,7 @@ it("drives staged chapter writing states over the real stream, preserves focus, 
             <div className="flex flex-col gap-4">
               <div className="relative h-96">
                 <LearnCoursePanel
-                  materials={materials}
-
+                  color={0}
                   tree={tree}
                   selected={tree.nodes[0]!}
                   nodeDoc={doc}
@@ -1454,7 +1429,6 @@ it("drives staged chapter writing states over the real stream, preserves focus, 
                 readSessionHandoff={() => null}
                 mode="inline"
                 maximized={false}
-                layoutControls={null}
               />
               <LearnLibraryContext
                 value={{
@@ -1513,20 +1487,15 @@ it("drives staged chapter writing states over the real stream, preserves focus, 
       .toBeVisible();
     await expect.element(screen.getByRole("button", { name: "Functions · Stopped" })).toBeVisible();
 
-    // In a lesson: status line moves above Node section, never twice.
+    // A planned chapter keeps its writing action beside its title in a lesson too.
     await screen.rerender(
       <AppAtomRegistryProvider>
         <SurfaceHarness lessonOpen />
       </AppAtomRegistryProvider>,
     );
     expect(details.getByTestId("learn-course-writing").elements()).toHaveLength(1);
-    const writingSection = details.getByRole("region", { name: "Chapter writing" }).element();
-    const nodeSection = details.getByRole("region", { name: "Node" }).element();
-    expect(
-      Boolean(
-        writingSection.compareDocumentPosition(nodeSection) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ),
-    ).toBe(true);
+    const chapter = details.getByRole("button", { name: "Functions 0 of 2" }).element();
+    expect(chapter.nextElementSibling).toBe(details.getByTestId("learn-course-writing").element());
   }
 });
 

@@ -185,6 +185,10 @@ export interface LearnPracticeTabProps {
   readonly environmentId: EnvironmentId;
   readonly courseId: string;
   readonly url: string;
+  readonly embedded?: boolean;
+  readonly onAddressChange?: (address: string) => void;
+  readonly savedAddress?: string | undefined;
+  readonly onEditAddress?: (address: string) => void;
   readonly visible: boolean;
   readonly onClose: () => void;
   /** Active lesson slug; switching lessons clears ephemeral practice hints and previews. */
@@ -227,6 +231,10 @@ export function LearnPracticeTab({
   canCheckWithPicture = false,
   onReviewSnapshot,
   captureSnapshot,
+  embedded,
+  onAddressChange,
+  savedAddress,
+  onEditAddress,
 }: LearnPracticeTabProps) {
   const gt = useGT();
   const m = useMessages();
@@ -298,7 +306,7 @@ export function LearnPracticeTab({
   const loading = desktopOverlay?.loading ?? navStatus._tag === "Loading";
   const loadFailed = navStatus._tag === "LoadFailed" ? navStatus : null;
 
-  const [draftAddress, setDraftAddress] = useState(url);
+  const [draftAddress, setDraftAddress] = useState(savedAddress ?? url);
   const [syncedUrl, setSyncedUrl] = useState(url);
   if (currentUrl !== syncedUrl) {
     setSyncedUrl(currentUrl);
@@ -382,7 +390,7 @@ export function LearnPracticeTab({
     const existingTabId = readInitialExistingTabId();
     if (existingTabId !== null) {
       activeTabIdRef.current = existingTabId;
-    } else {
+    } else if (initialUrl) {
       void startPracticeSession(initialUrl, generation).then((outcome) => {
         if (!outcome || sessionGenerationRef.current !== generation) return;
         if (!outcome.ok) {
@@ -589,7 +597,8 @@ export function LearnPracticeTab({
       return;
     }
     setAddressError(null);
-    navigateExistingTab(parsed.href);
+    if (onAddressChange) onAddressChange(parsed.href);
+    else navigateExistingTab(parsed.href);
   };
 
   const dismissPrivacyBanner = () => {
@@ -605,7 +614,7 @@ export function LearnPracticeTab({
 
   return (
     <PreviewPanelShell
-      mode="inline"
+      mode={embedded ? "embedded" : "inline"}
       widthStorageKey={PRACTICE_TAB_WIDTH_STORAGE_KEY}
       defaultWidth={PRACTICE_TAB_DEFAULT_WIDTH}
       workspaceLabel={gt`Practice tab`}
@@ -667,6 +676,7 @@ export function LearnPracticeTab({
               value={draftAddress}
               onChange={(event) => {
                 setDraftAddress(event.currentTarget.value);
+                onEditAddress?.(event.currentTarget.value);
                 if (addressError !== null) setAddressError(null);
               }}
             />
@@ -842,6 +852,10 @@ export function LearnPracticeTab({
                 </Button>
               </div>
             </div>
+          ) : !tabId && !url ? (
+            <p className="m-auto text-sm text-muted-foreground">
+              <T>Type an address to open a page.</T>
+            </p>
           ) : !tabId || !runtimeTabId ? (
             <div className="flex flex-1 items-center justify-center">
               <Spinner size="sm" />

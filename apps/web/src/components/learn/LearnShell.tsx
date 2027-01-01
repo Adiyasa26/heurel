@@ -132,6 +132,7 @@ export function useLearnPanel(page: string | null) {
     if (
       !open ||
       event.key !== "Escape" ||
+      document.querySelector('[data-testid="learn-threads-sidebar"]') ||
       event.defaultPrevented ||
       event.isComposing ||
       isAppModalPage(router.state.location.pathname)

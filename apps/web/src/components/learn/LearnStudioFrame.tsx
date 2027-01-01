@@ -1,3 +1,4 @@
+import { useLearnStudioStore } from "~/learnStudioStore";
 import {
   type ReactNode,
   Activity,
@@ -20,6 +21,9 @@ import { useLearnHome } from "./useLearnHome";
 import { useLearnHomeLists } from "./useLearnHomeLists";
 import { LearnLibraryContext, type useLearnLibrary } from "./useLearnLibrary";
 
+export const CourseActivityContext = createContext<
+  import("./LearnCourseGeneration").LearnActivityTarget | null
+>(null);
 export const CourseColorsContext = createContext<ReadonlyMap<string, number>>(new Map());
 export const CoursePanelContext = createContext<ReturnType<typeof useLearnPanel> | null>(null);
 type Spot = "head" | "body" | "middle" | "corner";
@@ -63,6 +67,10 @@ function Frame({
   children,
 }: FrameProps & { readonly studio: ReturnType<typeof useLearnLibrary> }) {
   const isHome = course === null;
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- home has no panel, including when reached with browser Back
+  useEffect(() => {
+    if (isHome) useLearnStudioStore.getState().setTutorOpen(false);
+  }, [isHome]);
   const home = useLearnHome(studio, isHome);
   const colors = new Map<string, number>();
   for (const { island } of home.entries) {
@@ -71,6 +79,10 @@ function Frame({
     if (island.course) colors.set(island.course.workspaceRoot, island.color);
   }
   const panel = useLearnPanel(course);
+  const entry =
+    course &&
+    home.entries.find((e) => e.kind === "course" && e.island.course?.workspaceRoot === course);
+  const activity = entry && entry.kind === "course" ? entry.activity : null;
   const lists = useLearnHomeLists(studio, home, !!panel.tab || !!panel.query.trim());
   const tab = useDeferredValue(panel.query.trim() ? null : panel.tab);
   const selected = useDeferredValue(panel.idea);
@@ -113,7 +125,9 @@ function Frame({
       </Activity>
       <SpotsContext value={{ head, body, middle, corner }}>
         <CoursePanelContext value={panel}>
-          <CourseColorsContext value={colors}>{children}</CourseColorsContext>
+          <CourseActivityContext value={activity}>
+            <CourseColorsContext value={colors}>{children}</CourseColorsContext>
+          </CourseActivityContext>
         </CoursePanelContext>
       </SpotsContext>
     </LearnShell>

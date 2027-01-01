@@ -18,7 +18,6 @@ import { cn } from "~/lib/utils";
 
 import type { LearnConnectedBuildsOnLink } from "./learnConnectedCourses.logic";
 import { courseNextSlug, ProjectSection, PathSection, MasteryRow } from "./LearnCourseGoal";
-import { LearnCourseMaterials } from "./LearnCourseMaterials";
 import {
   PracticeQueue,
   LearningJournalSection,
@@ -38,7 +37,6 @@ import { LearnEvidenceLedger } from "./LearnReflection";
 import { isLearnStepUnavailable, type LearnMapResultMark } from "./learnSkillTree.logic";
 import { learnReadinessLabel } from "./LearnSkillTreeNode";
 import { type LearnCourseWriting, LearnCourseWritingStatus } from "./LearnStagedBuildBar";
-import type { CourseMaterials } from "./useLearnCourseMaterials";
 
 export interface SelectedConnectedLessonDetails {
   readonly sourceId: string;
@@ -58,7 +56,6 @@ export interface SelectedConnectedLessonDetails {
 }
 
 export interface LearnCoursePanelProps {
-  readonly materials: CourseMaterials;
   readonly tree: LearnTreeSnapshot;
   readonly selected: LearnTreeNodeSummary | null;
   /** Selected lesson from a connected course on the map (kept apart from `selected`). */
@@ -314,8 +311,7 @@ function PrerequisiteIcon({ node, current }: { node: LearnTreeNodeSummary; curre
 export function LearnCoursePanel(props: LearnCoursePanelProps & { readonly color: number }) {
   const { dark } = useLearnIslandInks();
   const gt = useGT();
-  const { tree, selected, lessonOpen, courseWriting, handsOn, materials, onRouteGoalChange } =
-    props;
+  const { tree, selected, lessonOpen, courseWriting, handsOn, onRouteGoalChange } = props;
   const [pathOpen, setPathOpen] = useState(false);
   const [showLesson, setShowLesson] = useState(false);
   const groups = courseChapters(tree, gt);
@@ -410,11 +406,6 @@ export function LearnCoursePanel(props: LearnCoursePanelProps & { readonly color
         {...props}
         onSelectNode={props.onOpenLesson}
         canWriteJournal={props.canWriteJournal ?? false}
-      />
-      <LearnCourseMaterials
-        key={JSON.stringify([materials.environmentId, materials.courseUid])}
-        state={materials}
-        collapsible
       />
     </div>
   );
