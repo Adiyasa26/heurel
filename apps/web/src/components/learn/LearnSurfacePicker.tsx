@@ -55,6 +55,8 @@ export function LearnSurfacePicker({
       event.ctrlKey ||
       event.altKey ||
       event.isComposing ||
+      (event.target instanceof Element &&
+        event.target.closest('[data-testid="learn-skill-tree"]')) ||
       isEditableFocused(event.target)
     )
       return;

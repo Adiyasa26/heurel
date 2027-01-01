@@ -194,7 +194,7 @@ const LEARN_HREF = "heurel-context://v1/learn/";
 const insertText = (text: string) => cdp().send("Input.insertText", { text });
 
 async function openTutorChat(threadId: string) {
-  useLearnStudioStore.getState().reset();
+  useLearnStudioStore.setState(useLearnStudioStore.getInitialState());
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",

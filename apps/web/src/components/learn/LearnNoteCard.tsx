@@ -143,7 +143,8 @@ export function LearnNoteCard({
   readonly ref?: Ref<HTMLElement> | undefined;
 }) {
   const gt = useGT();
-  const [editing, setEditing] = useState(false);
+  const draft = notes.drafts.get(note.id);
+  const editing = note.kind === "note" && draft !== undefined;
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<LearnNoteOutcome>(null);
@@ -249,14 +250,15 @@ export function LearnNoteCard({
             autoFocus
             label={gt`Your note`}
             placeholder={gt`Write a note`}
-            defaultText={note.body}
+            defaultText={draft ?? note.body}
+            onEdit={(text) => notes.setDraft(note.id, text)}
             defaultPrivate={note.isPrivate}
             canChoosePrivacy={false}
             modelLabel={undefined}
-            onCancel={() => setEditing(false)}
+            onCancel={() => notes.setDraft(note.id, undefined)}
             onSave={async (body) => {
               const outcome = await notes.update(note, body);
-              if (outcome === null) setEditing(false);
+              if (outcome === null) notes.setDraft(note.id, undefined);
               return outcome;
             }}
           />
@@ -282,19 +284,22 @@ export function LearnNoteCard({
           <LearnNoteForm
             // A new answer starts an empty follow-up.
             key={note.turns.length}
+            defaultText={draft ?? ""}
+            onEdit={(text) => notes.setDraft(note.id, text)}
             label={gt`Follow-up question`}
             placeholder={gt`Ask a follow-up…`}
             defaultPrivate={note.isPrivate}
             canChoosePrivacy={false}
             modelLabel={notes.modelLabel}
-            onAsk={(question) =>
+            onAsk={(question) => {
+              notes.setDraft(note.id, undefined);
               notes.ask({
                 noteId: note.id,
                 anchor: note.anchor,
                 question,
                 isPrivate: note.isPrivate,
-              })
-            }
+              });
+            }}
           />
         ) : null}
         {problem ? (
@@ -358,7 +363,7 @@ export function LearnNoteCard({
                 type="button"
                 size="xs"
                 variant="ghost-muted"
-                onClick={() => setEditing(true)}
+                onClick={() => notes.setDraft(note.id, note.body)}
               >
                 <PencilIcon aria-hidden="true" />
                 <T>Edit</T>

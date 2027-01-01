@@ -50,6 +50,8 @@ export type LearnNoteTarget =
 export interface LearnNotes {
   readonly notes: ReadonlyArray<LearnLessonNote>;
   readonly questions: ReadonlyArray<LearnOpenQuestion>;
+  readonly drafts: ReadonlyMap<string, string>;
+  readonly setDraft: (id: string, text: string | undefined) => void;
   readonly loadError: string | null;
   readonly reload: () => void;
   /** The model that answers, by the name the learner knows. */
@@ -140,9 +142,11 @@ export function useLearnNotes({
   const [listOpen, setListOpen] = useState(false);
   const [reattachId, setReattachId] = useState<string | null>(null);
   const [reattachProblem, setReattachProblem] = useState<LearnNoteOutcome>(null);
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(new Map());
   const [prevKey, setPrevKey] = useState(key);
   if (prevKey !== key) {
     setPrevKey(key);
+    setDrafts(new Map());
     setActiveId(null);
     setListOpen(false);
     setReattachId(null);
@@ -241,6 +245,14 @@ export function useLearnNotes({
   };
 
   return {
+    drafts,
+    setDraft: (id, text) =>
+      setDrafts((current) => {
+        const next = new Map(current);
+        if (text === undefined) next.delete(id);
+        else next.set(id, text);
+        return next;
+      }),
     notes: loaded !== null && loaded.key === key ? loaded.notes : NO_NOTES,
     questions: questions.filter((question) => question.key === key),
     loadError: failure !== null && failure.key === key ? failure.message : null,

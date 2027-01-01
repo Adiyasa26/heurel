@@ -98,6 +98,7 @@ import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { usePreviewPanelInlineSize } from "~/hooks/usePreviewPanelInlineSize";
+import { createPortal } from "react-dom";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import {
   isTerminalToggleShortcut,
@@ -508,11 +509,14 @@ export function LearnWorkspaceView({
   const shouldUseRightPanelSheet = useMediaQuery(
     lessonOpen || view === "notebook" ? "(max-width: 1219px)" : "(max-width: 980px)",
   );
-  const [cardsHost] = useState(() => document.createElement("div"));
-  const mountCards = (host: HTMLDivElement | null) => {
+  const [cardsHost, setCardsHost] = useState<HTMLDivElement | null>(null);
+  const browserOpen = useLearnStudioStore((state) => state.surfaces.includes("browser"));
+  // A stable portal keeps the page and its session when the panel closes or changes layout.
+  const [browserHost] = useState(() => document.createElement("div"));
+  const mountBrowser = (host: HTMLDivElement | null) => {
     if (!host) return;
-    host.append(cardsHost);
-    return () => cardsHost.remove();
+    host.append(browserHost);
+    return () => browserHost.remove();
   };
   const cardsOpen = tutorOpen && threadsView === "cards" && !shownFile;
 
@@ -535,6 +539,32 @@ export function LearnWorkspaceView({
   const wasActivityOpenRef = useRef(false);
 
   const threadsAvailable = environmentId !== null && workspaceRoot !== null;
+  const keepCurrentChat = () => {
+    const studio = useLearnStudioStore.getState();
+    if (studio.threadsView !== "chat") return;
+    const drafts = useComposerDraftStore.getState();
+    const isLiveDraft = (draftId: DraftId) =>
+      isLiveLearnDraftTab({
+        session: drafts.getDraftSession(draftId),
+        hasUserContent: composerDraftHasUserContent(drafts.getComposerDraft(draftId)),
+        hasTerminal: false,
+        active: false,
+      });
+    // A new tutor thread may replace the chat on screen, which is a tab only by implication.
+    const shown: LearnThreadTab | null =
+      studio.activeDraftId !== null
+        ? isLiveDraft(studio.activeDraftId)
+          ? { kind: "draft", draftId: studio.activeDraftId }
+          : null
+        : tutor.activeTutorThreadId !== null
+          ? { kind: "thread", threadId: tutor.activeTutorThreadId }
+          : null;
+    studio.setThreadTabs(
+      resolveLearnThreadTabs(studio.threadTabs, shown, (tab) =>
+        tab.kind === "thread" ? tutor.isLiveThread(tab.threadId) : isLiveDraft(tab.draftId),
+      ),
+    );
+  };
   const openWritingActivity = (target: LearnActivityTarget) => {
     setMenuOpen(false);
     const active = workspaceLayoutElement?.ownerDocument.activeElement;
@@ -544,6 +574,7 @@ export function LearnWorkspaceView({
     if (threadsAvailable) {
       const studio = useLearnStudioStore.getState();
       studio.showFile(null);
+      keepCurrentChat();
       studio.setThreadsView("activity");
       studio.setTutorOpen(true);
     }
@@ -1488,31 +1519,8 @@ export function LearnWorkspaceView({
       });
   };
   const openThreadChat = () => {
+    keepCurrentChat();
     const studio = useLearnStudioStore.getState();
-    const drafts = useComposerDraftStore.getState();
-    const isLiveDraft = (draftId: DraftId) =>
-      isLiveLearnDraftTab({
-        session: drafts.getDraftSession(draftId),
-        hasUserContent: composerDraftHasUserContent(drafts.getComposerDraft(draftId)),
-        hasTerminal: false,
-        active: false,
-      });
-    // A new tutor thread may replace the chat on screen, which is a tab only by implication.
-    const shownChat = studio.threadsView === "chat";
-    const shown: LearnThreadTab | null = !shownChat
-      ? null
-      : studio.activeDraftId !== null
-        ? isLiveDraft(studio.activeDraftId)
-          ? { kind: "draft", draftId: studio.activeDraftId }
-          : null
-        : tutor.activeTutorThreadId !== null
-          ? { kind: "thread", threadId: tutor.activeTutorThreadId }
-          : null;
-    studio.setThreadTabs(
-      resolveLearnThreadTabs(studio.threadTabs, shown, (tab) =>
-        tab.kind === "thread" ? tutor.isLiveThread(tab.threadId) : isLiveDraft(tab.draftId),
-      ),
-    );
     studio.setActiveDraftId(null);
     studio.showFile(null);
     studio.setThreadsView("chat");
@@ -1597,6 +1605,7 @@ export function LearnWorkspaceView({
     show: () => {
       if (handsOnPreviewOpen) useLearnStudioStore.getState().setHandsOnPreviewOpen(false);
       const studio = useLearnStudioStore.getState();
+      keepCurrentChat();
       studio.setThreadsView("material");
       studio.setTutorOpen(true);
     },
@@ -2774,6 +2783,13 @@ export function LearnWorkspaceView({
         : undefined,
   };
 
+  const materialAttention =
+    !(threadsShown && threadsView === "material" && !activeFile) &&
+    (materials.failed ||
+      materials.list?.materials.some((item) => item.missing || item.needsConsent) ||
+      [...materials.work.values()].some(
+        (task) => task.kind === "failed" || task.kind === "unreadable",
+      ));
   const threadsToggle = threadsAvailable ? (
     <SharedTooltipTrigger
       render={<span className="flex shrink-0" />}
@@ -2783,15 +2799,22 @@ export function LearnWorkspaceView({
       <Toggle
         onPointerEnter={LearnThreadsSidebar.preload}
         onFocus={LearnThreadsSidebar.preload}
-        className="shrink-0 [-webkit-app-region:no-drag]"
+        className="relative shrink-0 [-webkit-app-region:no-drag]"
         pressed={threadsShown}
         onPressedChange={(pressed) => useLearnStudioStore.getState().setTutorOpen(pressed)}
         aria-label={threadsShown ? gt`Hide right sidebar` : gt`Show right sidebar`}
+        aria-description={materialAttention ? gt`Your material needs attention` : undefined}
         data-right-panel-toggle
         variant="ghost"
         size="sm"
       >
         <PanelRightIcon className="size-4" />
+        {materialAttention && (
+          <span
+            aria-hidden="true"
+            className="absolute end-0.5 top-0.5 size-1.5 rounded-full bg-primary"
+          />
+        )}
       </Toggle>
     </SharedTooltipTrigger>
   ) : null;
@@ -2837,7 +2860,7 @@ export function LearnWorkspaceView({
           canRedoCluster: permissions.canRedoCluster,
           onRedoCluster: (clusterId) => void redoCluster(clusterId),
           routeGoalSlug: recommendedGoal ?? routeGoalSlug,
-          onRouteGoalChange: followPath,
+          onRouteGoalChange: changeRouteGoal,
           savedRouteName: followedSavedRoute?.name ?? null,
           onExploreSidePath: (slug) => {
             closePanel();
@@ -3406,6 +3429,7 @@ export function LearnWorkspaceView({
                         setListOpen: (open) => {
                           const studio = useLearnStudioStore.getState();
                           if (open) {
+                            keepCurrentChat();
                             studio.setThreadsView("cards");
                             studio.setTutorOpen(true);
                           } else if (studio.threadsView === "cards") uncoverPage();
@@ -3850,6 +3874,21 @@ export function LearnWorkspaceView({
           />
         </div>
 
+        {browserOpen &&
+          canOpenPracticeTab &&
+          tree &&
+          environmentId &&
+          createPortal(
+            <Suspense>
+              <SidebarBrowser
+                key={JSON.stringify([environmentId, workspaceRoot, tree.courseId])}
+                environmentId={environmentId}
+                courseId={tree.courseId}
+                visible={!background && threadsShown && threadsView === "browser" && !activeFile}
+              />
+            </Suspense>,
+            browserHost,
+          )}
         {threadsShown && environmentId !== null ? (
           <LearnThreadsPanel
             sheet={overlayPanel}
@@ -3867,7 +3906,12 @@ export function LearnWorkspaceView({
                 environmentId={environmentId}
                 projectId={projectId}
                 cwd={workspaceRoot ?? undefined}
-                courseId={tree?.courseId}
+                browser={
+                  <div
+                    ref={mountBrowser}
+                    className="flex min-h-0 flex-1 [&>div]:flex [&>div]:min-w-0 [&>div]:flex-1"
+                  />
+                }
                 canBrowse={canOpenPracticeTab}
                 toggleTerminal={
                   terminal.available
@@ -3925,10 +3969,7 @@ export function LearnWorkspaceView({
                       <T>Your cards</T>
                     </h2>
                     {lessonShown && notes ? (
-                      <div
-                        ref={mountCards}
-                        className="[&>div]:flex [&>div]:flex-col [&>div]:gap-2.5"
-                      />
+                      <div ref={setCardsHost} className="flex flex-col gap-2.5" />
                     ) : (
                       notebook?.items?.filter(isLearnNoteInLesson).map((note) => (
                         <button
@@ -4121,6 +4162,31 @@ export function LearnWorkspaceView({
     <LearnSources value={materialsWithConnected}>
       <LearnCitationOpenContext value={openCitation}>{content}</LearnCitationOpenContext>
     </LearnSources>
+  );
+}
+
+function SidebarBrowser({
+  environmentId,
+  courseId,
+  visible,
+}: {
+  environmentId: EnvironmentId;
+  courseId: string;
+  visible: boolean;
+}) {
+  const address = useLearnStudioStore((state) => state.address);
+  const browserDraft = useLearnStudioStore((state) => state.browserDraft);
+  return (
+    <LearnPracticeTab
+      environmentId={environmentId}
+      courseId={courseId + "-sidebar"}
+      url={address}
+      savedAddress={browserDraft}
+      onEditAddress={(value) => useLearnStudioStore.getState().setBrowserDraft(value)}
+      onAddressChange={(value) => useLearnStudioStore.getState().setAddress(value)}
+      embedded
+      visible={visible}
+    />
   );
 }
 

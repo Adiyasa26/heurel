@@ -5,6 +5,7 @@ import type {
   LearnMaterialList,
 } from "@heurel/contracts/learn";
 import { resolveLearnNodeRole } from "@heurel/shared/learnTree";
+import { normalizeProjectPathForComparison } from "@heurel/shared/path";
 import { create } from "zustand";
 
 import {
@@ -179,6 +180,33 @@ const withFiles = (
   shownFile: files.some(({ key }) => key === shownFile) ? shownFile : null,
 });
 
+const sidebarKey = (environment: EnvironmentId | null, root: string) =>
+  JSON.stringify([environment, normalizeProjectPathForComparison(root)]);
+
+function saveSidebar(state: LearnStudioState) {
+  if (state.workspaceRoot === null) return state.savedSidebars;
+  const {
+    threadTabs,
+    activeDraftId,
+    files,
+    shownFile,
+    threadsView,
+    surfaces,
+    address,
+    browserDraft,
+  } = state;
+  return new Map(state.savedSidebars).set(sidebarKey(state.environmentId, state.workspaceRoot), {
+    threadTabs,
+    activeDraftId,
+    files,
+    shownFile,
+    threadsView,
+    surfaces,
+    address,
+    browserDraft,
+  });
+}
+
 export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
   ...INITIAL_STATE,
   syncCourseSnapshot: (snapshot) =>
@@ -188,35 +216,14 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
         isSameLearnWorkspaceRoot(state.workspaceRoot, snapshot.workspaceRoot);
       const nextCourseId = snapshot.tree?.courseId ?? snapshot.courseId;
       const sameCourse = sameWorkspace && state.courseId === nextCourseId;
-      // A fresh store keeps the view the page was opened with; leaving a workspace drops it.
       const switchedWorkspace = state.workspaceRoot !== null && !sameWorkspace;
-      const savedSidebars = switchedWorkspace ? new Map(state.savedSidebars) : null;
-      if (savedSidebars) {
-        const {
-          threadTabs,
-          activeDraftId,
-          files,
-          shownFile,
-          threadsView,
-          surfaces,
-          address,
-          browserDraft,
-        } = state;
-        savedSidebars.set(JSON.stringify([state.environmentId, state.workspaceRoot]), {
-          threadTabs,
-          activeDraftId,
-          files,
-          shownFile,
-          threadsView,
-          surfaces,
-          address,
-          browserDraft,
-        });
-      }
-      const sidebar = savedSidebars
-        ? (savedSidebars.get(JSON.stringify([snapshot.environmentId, snapshot.workspaceRoot])) ??
-          INITIAL_STATE)
-        : state;
+      const savedSidebars = switchedWorkspace ? saveSidebar(state) : state.savedSidebars;
+      const saved =
+        !sameWorkspace && snapshot.workspaceRoot !== null
+          ? savedSidebars.get(sidebarKey(snapshot.environmentId, snapshot.workspaceRoot))
+          : undefined;
+      const sidebar = saved ?? (switchedWorkspace ? INITIAL_STATE : state);
+      const requestedChat = state.workspaceRoot === null && state.threadsView === "chat";
       const candidateActiveSlug =
         sameCourse && state.activeSlug !== null ? state.activeSlug : snapshot.activeSlug;
       const activeSlug =
@@ -256,16 +263,16 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
           ? { lessonOpen: false, studioMode: "plan" as const, handsOnPreviewOpen: false }
           : {}),
         depth: snapshot.tree?.depth ?? (sameWorkspace ? state.depth : null),
-        savedSidebars: savedSidebars ?? state.savedSidebars,
+        savedSidebars,
         tutorOpen: !switchedWorkspace && state.tutorOpen,
-        threadsView: sidebar.threadsView,
+        threadsView: requestedChat ? "chat" : sidebar.threadsView,
         surfaces: sidebar.surfaces,
         address: sidebar.address,
         browserDraft: sidebar.browserDraft,
-        activeDraftId: sidebar.activeDraftId,
+        activeDraftId: requestedChat ? state.activeDraftId : sidebar.activeDraftId,
         threadTabs: sidebar.threadTabs,
         ...withFiles(
-          sidebar.shownFile,
+          requestedChat ? null : sidebar.shownFile,
           snapshot.tree
             ? liveLearnFiles(
                 sidebar.files,
@@ -352,6 +359,7 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
   reset: () =>
     set((state) => ({
       ...INITIAL_STATE,
+      savedSidebars: saveSidebar(state),
       workspaceActions: state.workspaceActions,
       beatLesson: state.beatLesson,
       resultsRevision: state.resultsRevision,

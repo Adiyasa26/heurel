@@ -19,7 +19,7 @@ import type { LearnSkillTreeCanvasProps } from "./LearnSkillTreeCanvas";
 import type { SkillTokenNodeData } from "./LearnSkillTreeNode";
 import { LearnPathLesson } from "./LearnPathLesson";
 
-const scrollPlaces = new Map<string, number>();
+const scrollPlaces = new Map<string, { slug: string; offset: number }>();
 export function forgetLearnPathPlaces() {
   scrollPlaces.clear();
 }
@@ -41,7 +41,7 @@ type Props = Pick<LearnSkillTreeCanvasProps, "tree" | "arrival" | "writing" | "s
   onSelect: (slug: string) => void;
 };
 
-function usePathPage(tree: Props["tree"], suggestion: boolean) {
+function usePathPage(tree: Props["tree"], suggestion: boolean, graph: boolean) {
   const scroll = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState<{
     height: number;
@@ -52,7 +52,7 @@ function usePathPage(tree: Props["tree"], suggestion: boolean) {
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- the page and its canvases follow the available column, actual font metrics and theme
   useLayoutEffect(() => {
     const element = scroll.current;
-    if (!element) return;
+    if (!element || graph) return;
     const resize = () => {
       if (element.clientWidth <= 0) return;
       const css = getComputedStyle(element);
@@ -100,7 +100,7 @@ function usePathPage(tree: Props["tree"], suggestion: boolean) {
       resolution.removeEventListener("change", ratioChanged);
       element.ownerDocument.fonts.removeEventListener("loadingdone", fontsChanged);
     };
-  }, [tree, suggestion, scroll]);
+  }, [tree, suggestion, scroll, graph]);
   return { scroll, page };
 }
 
@@ -151,6 +151,7 @@ export function LearnPathView({
   const { scroll, page } = usePathPage(
     tree,
     !tree.resultsIssue && tree.pendingSuggestions?.[0]?.op.op === "split",
+    graph,
   );
   const column = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
@@ -199,7 +200,6 @@ export function LearnPathView({
   const routeKey = chosen ? (goal ?? JSON.stringify(steps)) : null;
   const last = useRef<{
     graph: boolean;
-    offset: number;
     middle: number;
     routeKey: string | null;
     selected: string | null;
@@ -208,8 +208,15 @@ export function LearnPathView({
   } | null>(null);
   const update = () => {
     const element = scroll.current;
-    if (!element || !column.current || !layout) return;
-    scrollPlaces.set(courseKey, element.scrollTop);
+    if (graph || !element || !column.current || !layout || last.current?.graph) return;
+    const middle =
+      element.scrollTop +
+      (last.current?.middle ?? element.clientHeight / 2 - column.current.offsetTop);
+    let nearest: LearnPathPlace | undefined;
+    for (const place of layout.places) {
+      if (!nearest || Math.abs(place.y - middle) < Math.abs(nearest.y - middle)) nearest = place;
+    }
+    if (nearest) scrollPlaces.set(courseKey, { slug: nearest.slug, offset: middle - nearest.y });
     const y = (homeY ?? 0) + column.current.offsetTop - element.scrollTop;
     if (back.current)
       back.current.hidden = homeY === undefined || (y > 20 && y < element.clientHeight - 20);
@@ -217,40 +224,41 @@ export function LearnPathView({
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- restore native scroll once and reveal explicit route or keyboard jumps
   useLayoutEffect(() => {
     const element = scroll.current;
+    if (graph) {
+      if (last.current) last.current.graph = true;
+      return;
+    }
     if (!element || !layout || !page) return;
     // The viewport can resize before the new column is measured. Anchor once, across both changes.
-    if (element.clientHeight !== page.height || Math.min(element.clientWidth, 940) !== layout.width)
+    if (
+      element.clientHeight !== page.height ||
+      Math.min(element.clientWidth, 940) !== layout.width
+    ) {
+      // A programmatic scroll can precede the resize in the same frame, before its scroll event.
+      if (last.current?.layout === layout) update();
       return;
+    }
     const previous = last.current;
     const saved = scrollPlaces.get(courseKey);
     const padding = column.current?.offsetTop ?? 0;
-    const offset = element.offsetTop + padding;
     const middle = page.height / 2 - padding;
     const returning = arrival && previous?.arrival !== arrival;
     if (returning && arrival.forceFocus) center(places.get(arrival.slug)?.y ?? 0);
-    else if (!previous) {
-      if (saved !== undefined) element.scrollTo(0, saved);
-      else center(homeY ?? 0);
-    } else if (
+    else if (
+      previous &&
       previous.routeKey !== routeKey &&
-      !graph &&
       !previous.graph &&
       previous.layout === layout
     ) {
       center(homeY ?? 0);
-    } else if (previous.layout && (previous.layout !== layout || previous.offset !== offset)) {
-      const top = saved ?? element.scrollTop;
-      const centerY = top + previous.middle;
-      let anchor: LearnPathPlace | undefined;
-      for (const place of previous.layout.places) {
-        if (
-          places.has(place.slug) &&
-          (!anchor || Math.abs(place.y - centerY) < Math.abs(anchor.y - centerY))
-        )
-          anchor = place;
-      }
-      if (anchor)
-        element.scrollTo(0, top + offset - previous.offset + places.get(anchor.slug)!.y - anchor.y);
+    } else if (
+      !previous ||
+      previous.graph ||
+      previous.layout !== layout ||
+      previous.middle !== middle
+    ) {
+      const anchor = saved && places.get(saved.slug);
+      center(anchor && saved ? anchor.y + saved.offset : (homeY ?? 0));
     }
     const target = returning
       ? arrival.slug
@@ -262,7 +270,7 @@ export function LearnPathView({
       const y = step.y + padding - element.scrollTop;
       if (y < 36 || y > element.clientHeight - 36) center(step.y);
     }
-    last.current = { routeKey, selected, layout, arrival, graph, offset, middle };
+    last.current = { routeKey, selected, layout, arrival, graph, middle };
     update();
   }, [
     scroll,
@@ -284,7 +292,7 @@ export function LearnPathView({
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- rasterize each lesson only as it approaches the scroll window
   useLayoutEffect(() => {
     const root = scroll.current;
-    if (!root || !page || !column.current) return;
+    if (graph || !root || !page || !column.current) return;
     const draw = (canvas: HTMLCanvasElement) => {
       const step = places.get(canvas.dataset.picture!);
       if (!step) return;
@@ -337,6 +345,15 @@ export function LearnPathView({
       return;
     }
     if (destination.current === graph) return;
+    if (
+      !graph &&
+      scroll.current &&
+      scroll.current.clientWidth > 0 &&
+      (!page ||
+        page.layout.width !== Math.min(940, scroll.current.clientWidth) ||
+        page.height !== scroll.current.clientHeight)
+    )
+      return;
     if (!page || !column.current || !overlay.current) {
       onEnd();
       return;
@@ -363,7 +380,20 @@ export function LearnPathView({
       lead: now ?? undefined,
       onEnd,
     });
-  }, [camera, graph, flying, page, places, now, onEnd, column, overlay, destination, flight]);
+  }, [
+    camera,
+    graph,
+    flying,
+    page,
+    places,
+    now,
+    onEnd,
+    column,
+    overlay,
+    destination,
+    flight,
+    scroll,
+  ]);
 
   const fresh = !tree.nodes.some(isLearnNodeDone);
   const named = new Map(layout?.named.map(({ slug, needs }) => [slug, needs]));

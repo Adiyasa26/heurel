@@ -89,7 +89,7 @@ export interface LearnCoursePanelProps {
   readonly onRedoCluster?: ((clusterId: string) => void) | undefined;
   readonly routeGoalSlug?: string | null;
   readonly savedRouteName: string | null;
-  readonly onRouteGoalChange?: ((slug: string) => void) | undefined;
+  readonly onRouteGoalChange?: ((slug: string | null) => void) | undefined;
   readonly onExploreSidePath: (slug: string) => void;
   /** The displayed path can preview a recommendation before the learner chooses it. */
   readonly previewingRecommendation?: boolean;

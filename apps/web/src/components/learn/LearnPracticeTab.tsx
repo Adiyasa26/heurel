@@ -190,7 +190,7 @@ export interface LearnPracticeTabProps {
   readonly savedAddress?: string | undefined;
   readonly onEditAddress?: (address: string) => void;
   readonly visible: boolean;
-  readonly onClose: () => void;
+  readonly onClose?: () => void;
   /** Active lesson slug; switching lessons clears ephemeral practice hints and previews. */
   readonly lessonSlug?: string | undefined;
   /** Stable lesson/results key; changing it invalidates in-flight captures and reviews. */
@@ -471,7 +471,7 @@ export function LearnPracticeTab({
     const closing = activeTabIdRef.current ?? tabId;
     activeTabIdRef.current = null;
     closeAllLearnerSessions(closing);
-    onClose();
+    onClose?.();
   };
 
   const handleCaptureSnapshot = () => {
@@ -597,8 +597,8 @@ export function LearnPracticeTab({
       return;
     }
     setAddressError(null);
-    if (onAddressChange) onAddressChange(parsed.href);
-    else navigateExistingTab(parsed.href);
+    onAddressChange?.(parsed.href);
+    if (!onAddressChange || parsed.href === url) navigateExistingTab(parsed.href);
   };
 
   const dismissPrivacyBanner = () => {
@@ -719,20 +719,22 @@ export function LearnPracticeTab({
             <ExternalLinkIcon />
           </SharedTooltipTrigger>
 
-          <SharedTooltipTrigger
-            label={gt`Close practice tab`}
-            render={
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                data-testid="learn-practice-tab-close"
-                aria-label={gt`Close practice tab`}
-                onClick={handleClose}
-              />
-            }
-          >
-            <XIcon />
-          </SharedTooltipTrigger>
+          {onClose && (
+            <SharedTooltipTrigger
+              label={gt`Close practice tab`}
+              render={
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  data-testid="learn-practice-tab-close"
+                  aria-label={gt`Close practice tab`}
+                  onClick={handleClose}
+                />
+              }
+            >
+              <XIcon />
+            </SharedTooltipTrigger>
+          )}
         </header>
 
         {!privacyDismissed ? (

@@ -49,7 +49,6 @@ import { contextMenuSourceOf, openContextMenuFromKeyboard } from "~/contextMenuS
 import { lazyPanel } from "~/lib/lazyPanel";
 import { LearnSurfacePicker, useLearnSurfaces, type LearnAction } from "./LearnSurfacePicker";
 import type { LearnSurface } from "~/learnStudioStore";
-import { LearnPracticeTab } from "./LearnPracticeTab";
 
 const FileBrowserPanel = lazyPanel(() => import("../files/FileBrowserPanel"));
 import { RightPanelTabScrollButtons, useRightPanelTabScroll } from "../RightPanelTabScroll";
@@ -92,7 +91,7 @@ export interface LearnThreadsSidebarProps {
   readonly material?: ReactNode;
   readonly cards?: ReactNode;
   readonly cwd?: string | undefined;
-  readonly courseId?: string | undefined;
+  readonly browser?: ReactNode;
   readonly canBrowse?: boolean;
   readonly toggleTerminal?: (() => void) | undefined;
   /** Files open as tabs after the conversations, and the one shown in place of them. */
@@ -386,7 +385,7 @@ export function LearnThreadsSidebar({
   material,
   cards,
   cwd,
-  courseId,
+  browser,
   canBrowse,
   toggleTerminal,
 }: LearnThreadsSidebarProps) {
@@ -394,8 +393,6 @@ export function LearnThreadsSidebar({
   const handleNewThread = useNewThreadHandler();
   const surfaces = useLearnSurfaces();
   const opened = useLearnStudioStore((state) => state.surfaces);
-  const browserDraft = useLearnStudioStore((state) => state.browserDraft);
-  const address = useLearnStudioStore((state) => state.address);
   const [ready, setReady] = useState(false);
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- let the tab strip paint before mounting the chat editor
   useEffect(() => {
@@ -817,18 +814,8 @@ export function LearnThreadsSidebar({
           workspaceMutationId={null}
           onOpenFile={openWorkspaceFile}
         />
-      ) : view === "browser" && canBrowse && courseId ? (
-        <LearnPracticeTab
-          environmentId={environmentId}
-          courseId={courseId + "-sidebar"}
-          url={address}
-          savedAddress={browserDraft}
-          onEditAddress={(value) => useLearnStudioStore.getState().setBrowserDraft(value)}
-          onAddressChange={(value) => useLearnStudioStore.getState().setAddress(value)}
-          embedded
-          visible
-          onClose={() => closeSurface("browser")}
-        />
+      ) : view === "browser" && canBrowse ? (
+        browser
       ) : view === "activity" && activeActivity !== null ? (
         <LearnCreationActivity
           key={

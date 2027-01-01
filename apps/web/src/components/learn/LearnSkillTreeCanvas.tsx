@@ -959,6 +959,11 @@ export function LearnSkillTreeCanvas({
   const handleCanvasKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (
+      event.key === "Escape" &&
+      event.currentTarget.ownerDocument.querySelector('[data-testid="learn-threads-sidebar"]')
+    )
+      return;
     if (event.key === "/" && !(event.target instanceof HTMLInputElement)) {
       event.preventDefault();
       openSearch();
@@ -977,6 +982,7 @@ export function LearnSkillTreeCanvas({
       }
       if (event.key === "Escape" && routeActive && onRouteGoalChange) {
         event.preventDefault();
+        viewportRef.current?.focus({ preventScroll: true });
         onRouteGoalChange(null);
       }
       return;

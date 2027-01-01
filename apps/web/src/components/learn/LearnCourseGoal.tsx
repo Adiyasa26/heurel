@@ -204,6 +204,7 @@ export function PathSection({
   tree,
   onSelectNode,
   routeGoalSlug,
+  routeChosen,
   routeSlugs,
   savedRouteName,
   previewingRecommendation,
@@ -218,12 +219,13 @@ export function PathSection({
   | "onSelectNode"
   | "routeSlugs"
   | "savedRouteName"
+  | "routeChosen"
   | "previewingRecommendation"
   | "onExploreSidePath"
   | "onOpenPretest"
 > & {
   readonly routeGoalSlug: string | null;
-  readonly onRouteGoalChange: (slug: string) => void;
+  readonly onRouteGoalChange: (slug: string | null) => void;
   readonly expanded: boolean;
   readonly onToggle: () => void;
 }) {
@@ -309,6 +311,11 @@ export function PathSection({
         </button>
         {expanded ? (
           <div data-testid="learn-path-suggestions" className="flex flex-col gap-0.5 px-1.5">
+            {routeChosen && (
+              <ThreadDetailsControl onClick={() => onRouteGoalChange(null)}>
+                <T>Leave route focus</T>
+              </ThreadDetailsControl>
+            )}
             {onOpenPretest ? (
               <ThreadDetailsControl
                 data-testid="learn-details-open-pretest"

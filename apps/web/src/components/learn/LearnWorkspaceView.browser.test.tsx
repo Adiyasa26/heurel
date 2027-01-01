@@ -782,7 +782,7 @@ const nodeMenu = async (slug: string) => {
 };
 async function reset(tree = makeTree(), node: LearnNodeDocument = NODE) {
   sessionStorage.removeItem("heurel:learn:panel");
-  useLearnStudioStore.getState().reset();
+  useLearnStudioStore.setState(useLearnStudioStore.getInitialState());
   forgetLearnMapCameras();
   forgetLearnTrees();
   forgetLearnConnectedSession();
@@ -4934,6 +4934,27 @@ describe("LearnWorkspaceView", () => {
       await session.send("Network.setBlockedURLs", { urls: [] });
       await session.send("Network.disable");
     }
+  });
+
+  it("keeps the Ask Tutor conversation when a file leads to Your material", async () => {
+    await reset(makeTree("standard", { courseUid: "modeling" }));
+    tutor.canUseTutor = true;
+    tutor.activeTutorThreadId = ThreadId.make("thread-1");
+    await using _viewport = await widenViewport();
+    await using _screen = await render(<Workspace projectId={PROJECT} />, { router: "/learn" });
+    await userEvent.click(page.getByRole("button", { name: "Ask Tutor", exact: true }).first());
+    await expect.element(page.getByTestId("learn-chat-room")).toHaveTextContent("thread-1");
+    const file = learnMaterialFile(
+      ENVIRONMENT,
+      { _tag: "Course", courseUid: "modeling" },
+      { kind: "file", sourceId: "one", number: 1, name: "one.pdf" },
+    );
+    await act(() => useLearnStudioStore.getState().openFile(file));
+    await userEvent.click(page.getByRole("button", { name: "Your material", exact: true }));
+    expect(useLearnStudioStore.getState().threadTabs).toContainEqual({
+      kind: "thread",
+      threadId: "thread-1",
+    });
   });
 
   it("opens files as tabs over the conversation, which returns when they close", async () => {

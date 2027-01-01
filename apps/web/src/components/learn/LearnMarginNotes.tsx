@@ -10,7 +10,7 @@ import type {
 } from "@heurel/contracts/learn";
 import { part, plural, T, useGT } from "gt-react";
 import { CrosshairIcon, MessageSquareTextIcon } from "lucide-react";
-import { Activity, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -463,17 +463,13 @@ export function LearnMarginNotes({
       {orphanGroup}
     </>
   );
-  const sidebar =
-    notes.cardsHost &&
-    createPortal(
-      <Activity mode={notes.cardsOpen ? "visible" : "hidden"}>
-        {notes.loadError ? <LearnNotesLoadError notes={notes} /> : cardList}
-      </Activity>,
+  if (notes.cardsOpen && notes.cardsHost)
+    return createPortal(
+      notes.loadError ? <LearnNotesLoadError notes={notes} /> : cardList,
       notes.cardsHost,
     );
   return (
     <>
-      {sidebar}
       {notes.cardsOpen ? null : rail !== null ? (
         createPortal(
           <>
