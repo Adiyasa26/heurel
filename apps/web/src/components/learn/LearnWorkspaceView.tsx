@@ -222,6 +222,7 @@ import {
   pickInitialLearnNodeSlug,
   resolveLearnThreadTabs,
 } from "./learnPane.logic";
+import { keepLearnTree, readKeptLearnTree } from "./learnKeptTrees";
 import {
   buildAskTutorQuizMissPrompt,
   buildAskTutorSelectionPrompt,
@@ -813,6 +814,7 @@ export function LearnWorkspaceView({
       setNodeDocs((prev) => (key && prev[key] ? { [key]: prev[key] } : {}));
     }
     setTree(next);
+    if (workspaceRoot) keepLearnTree(environmentId, workspaceRoot, next);
     setCourseMissing(false);
     const requested = requestedRef.current;
     const resolvedSlug = pickInitialLearnNodeSlug(
@@ -838,7 +840,9 @@ export function LearnWorkspaceView({
   ) => {
     if (!root) return;
     setLoadingTree(true);
-    publish({ tree, loadingTree: true, courseMissing });
+    const kept = tree === null ? readKeptLearnTree(environmentId, root) : undefined;
+    if (kept && (course === undefined || course === kept.courseId)) applyTree(kept);
+    else publish({ tree, loadingTree: true, courseMissing });
     const result = await client.getTree({
       workspaceRoot: root,
       ...(course ? { courseId: course } : {}),
@@ -848,6 +852,7 @@ export function LearnWorkspaceView({
     if (!result.ok) {
       if (result.code === "not_found") {
         setTree(null);
+        keepLearnTree(environmentId, root, null);
         setNodeDocs({});
         setCourseMissing(true);
         publish({ tree: null, loadingTree: false, courseMissing: true });

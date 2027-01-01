@@ -59,6 +59,7 @@ import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { SidebarProvider } from "../ui/sidebar";
 import { readLocalLearnQuickHelp, setLearnQuickHelp } from "./learnQuickHelpStore";
 import { forgetLearnConnectedSession } from "./learnConnectedCourses.logic";
+import { forgetLearnTrees } from "./learnKeptTrees";
 import { forgetLearnMapCameras } from "./LearnSkillTreeCanvas";
 import { learnChatFile, learnMaterialFile } from "./learnPane.logic";
 import { learnShortcutLabel } from "./learnShortcuts";
@@ -751,6 +752,7 @@ const INITIAL_DRAFT_STATE = useComposerDraftStore.getState();
 async function reset(tree = makeTree(), node: LearnNodeDocument = NODE) {
   useLearnStudioStore.getState().reset();
   forgetLearnMapCameras();
+  forgetLearnTrees();
   forgetLearnConnectedSession();
   rpc.canConnectedCourses = false;
   rpc.canSimplify = false;
