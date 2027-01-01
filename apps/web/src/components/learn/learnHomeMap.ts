@@ -813,7 +813,7 @@ export function createLearnHomeMap(
     },
     showFullSize: () => zoomBy(1 / camera.zoom),
     showStart() {
-      const start = startKey ?? placed[0]?.item.key;
+      const start = (find(startKey) ?? placed[0])?.item.key;
       if (start !== undefined) goTo(start, { focus: true });
     },
     goTo,

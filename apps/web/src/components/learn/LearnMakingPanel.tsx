@@ -44,7 +44,11 @@ export function LearnMakingPanel({
     progress: { chapters, written, total },
   } = use(LearnMakingContext)!;
   const { askDelete, feedback } = useLearnVolumeMenu(studio, () => void studio.home());
-  const current = chapters.find((ch) => ch.lessons.some((l) => !l.isWritten));
+  // A course is ready with its later chapters still planned, and nobody is at those.
+  const current =
+    draft?.phase === "ready"
+      ? undefined
+      : chapters.find((ch) => ch.lessons.some((l) => !l.isWritten));
   const active =
     state === "question" || state === "approval"
       ? gt`Waits for you`

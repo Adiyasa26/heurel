@@ -49,6 +49,8 @@ export function useLearnMaking(
     }, LOOK_EVERY_MS);
     return () => {
       clearInterval(timer);
+      // Once more for what was written last.
+      appAtomRegistry.refresh(query);
       appAtomRegistry.refresh(land);
     };
   }, [environmentId, isWriting, query]);
