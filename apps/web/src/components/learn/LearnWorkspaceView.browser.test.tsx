@@ -1416,6 +1416,8 @@ describe("LearnWorkspaceView", () => {
         </LearnLibraryContext>
       );
     }
+    // A flag at the edge of a small window first brings its island.
+    await using _viewport = await widenViewport(1280, 800);
     await using screen = await render(<Library />, { router: "/learn" });
     // A copy has no island of its own; its row in the course panel says what it is.
     await userEvent.click(screen.getByRole("button", { name: "Show your courses" }));
