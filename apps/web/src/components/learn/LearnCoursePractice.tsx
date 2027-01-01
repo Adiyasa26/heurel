@@ -12,8 +12,6 @@ import {
   BellOffIcon,
   CheckIcon,
   ChevronDownIcon,
-  HistoryIcon,
-  NotebookPenIcon,
   RotateCcwIcon,
   Trash2Icon,
   TriangleAlertIcon,
@@ -21,27 +19,20 @@ import {
 import { useState } from "react";
 
 import { ThreadDetailsControl } from "~/components/chat/ThreadDetailsControl";
-import { ThreadDetailsSection } from "~/components/chat/ThreadDetailsSection";
 import {
-  THREAD_DETAILS_PANEL_CHEVRON_CLASS,
   THREAD_DETAILS_PANEL_ICON_CLASS,
-  THREAD_DETAILS_PANEL_LABEL_CLASS,
   THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS,
   THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS,
 } from "~/components/chat/threadDetailsPanelStyles";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
-
 import { cn } from "~/lib/utils";
 
-import { LearnNodeStatusIcon } from "./LearnNodeStatus";
-
-import { activeLearnMistakes, isLearnNodeDue, learnDueSlugSet } from "./learnSkillTree.logic";
-
 import type { LearnCoursePanelProps } from "./LearnCoursePanel";
+import { LearnNodeStatusIcon } from "./LearnNodeStatus";
+import { activeLearnMistakes, isLearnNodeDue, learnDueSlugSet } from "./learnSkillTree.logic";
 
 const FIRST_LINE_ICON_CLASS = "flex h-5 shrink-0 items-center self-start";
 
@@ -201,32 +192,26 @@ export function PracticeQueue({
   if (count === 0 && dismissed.length === 0) return null;
 
   return (
-    <ThreadDetailsSection
-      headingId="learn-details-practice-heading"
-      title={gt`Practice Queue`}
-      showHeading={false}
-    >
+    <section aria-label={gt`Practice Queue`}>
       <div className="flex flex-col">
-        <ThreadDetailsControl aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          <HistoryIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-          <span className={cn("min-w-0 flex-1 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-            {gt`Practice Queue`}
-          </span>
+        <button
+          type="button"
+          className="learn-panel-line font-semibold"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <ChevronDownIcon
+            aria-hidden="true"
+            className={cn("size-3.5 shrink-0", !expanded && "-rotate-90")}
+          />
+          <span className="min-w-0 flex-1 truncate">{gt`Practice Queue`}</span>
           {count > 0 ? (
             <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
           ) : null}
           <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
             {count}
           </span>
-          <ChevronDownIcon
-            aria-hidden="true"
-            className={cn(
-              THREAD_DETAILS_PANEL_CHEVRON_CLASS,
-              "transition-transform",
-              !expanded && "-rotate-90",
-            )}
-          />
-        </ThreadDetailsControl>
+        </button>
         {expanded ? (
           <ul className="flex flex-col gap-1">
             {dueNodes.map((node) => {
@@ -306,7 +291,7 @@ export function PracticeQueue({
           </ul>
         ) : null}
       </div>
-    </ThreadDetailsSection>
+    </section>
   );
 }
 
@@ -360,19 +345,20 @@ export function LearningJournalSection({
   const titles = new Map(tree.nodes.map((node) => [node.slug, node.title]));
 
   return (
-    <ThreadDetailsSection
-      headingId="learn-details-journal-heading"
-      title={gt`Learning Journal`}
-      showHeading={false}
-    >
+    <section aria-label={gt`Learning Journal`}>
       <div data-testid="learn-journal-section" className="flex flex-col">
-        <ThreadDetailsControl
+        <button
+          type="button"
+          className="learn-panel-line font-semibold"
           aria-expanded={expanded}
           data-testid="learn-journal-toggle"
           onClick={() => setExpanded(!expanded)}
         >
-          <NotebookPenIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-          <span className={cn("min-w-0 flex-1 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+          <ChevronDownIcon
+            aria-hidden="true"
+            className={cn("size-3.5 shrink-0", !expanded && "-rotate-90")}
+          />
+          <span className="min-w-0 flex-1 truncate">
             <T>Learning Journal</T>
           </span>
           {proposals.length > 0 ? (
@@ -381,15 +367,7 @@ export function LearningJournalSection({
           <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
             {totalCount}
           </span>
-          <ChevronDownIcon
-            aria-hidden="true"
-            className={cn(
-              THREAD_DETAILS_PANEL_CHEVRON_CLASS,
-              "transition-transform",
-              !expanded && "-rotate-90",
-            )}
-          />
-        </ThreadDetailsControl>
+        </button>
         {expanded ? (
           <div className="mx-2.5 divide-y divide-border/50">
             {proposals.map((proposal) => {
@@ -472,7 +450,7 @@ export function LearningJournalSection({
           </div>
         ) : null}
       </div>
-    </ThreadDetailsSection>
+    </section>
   );
 }
 

@@ -305,7 +305,7 @@ export function MapSurface({
             }),
             LEARN_MAP_UNIT * scale,
             palette.font,
-            { beside: NAME_MENU_WIDTH },
+            { beside: NAME_MENU_WIDTH, hideOwn: true },
           ),
         };
         placedNames.current = names;
@@ -370,7 +370,6 @@ export function MapSurface({
         }),
         probe,
         unit: LEARN_MAP_UNIT,
-        tints: land.tints,
         palette,
       });
       const unit = LEARN_MAP_UNIT * scale;

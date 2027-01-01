@@ -1,6 +1,8 @@
 import type { LucideIcon } from "lucide-react";
+
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+
 export function MapTool({
   label,
   icon: Icon,

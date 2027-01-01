@@ -1,8 +1,3 @@
-import {
-  layoutLearnSkillTree,
-  learnMapNodeKey,
-  type LearnConnectedLessonSelection,
-} from "./learnSkillTree.logic";
 import { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
   LearnConnectedCourse,
@@ -17,6 +12,11 @@ import "../../index.css";
 import { render } from "../../../test/render";
 import type { LearnSkillTreeFilter } from "../../learnStudioStore";
 
+import {
+  layoutLearnSkillTree,
+  learnMapNodeKey,
+  type LearnConnectedLessonSelection,
+} from "./learnSkillTree.logic";
 import { forgetLearnConnectedSession } from "./learnConnectedCourses.logic";
 import { forgetLearnMapCameras, LearnSkillTreeCanvas } from "./LearnSkillTreeCanvas";
 
@@ -192,7 +192,6 @@ function Harness(props: {
       <LearnSkillTreeCanvas
         environmentId={props.environmentId}
         {...(props.graph ? { mode: "graph" as const } : {})}
-
         tree={props.tree ?? TREE}
         selectedSlug={props.selectedSlug === undefined ? "bevel" : props.selectedSlug}
         connectedCourses={props.connectedCourses}
@@ -204,7 +203,6 @@ function Harness(props: {
         onOpenConnected={props.onOpenConnected}
         filter={props.filter ?? "all"}
         insetRight={props.insetRight ?? 0}
-
         routeGoalSlug={props.routeGoalSlug ?? null}
         routeSlugs={props.routeSlugs}
         onRouteGoalChange={props.onRouteGoalChange}
@@ -487,14 +485,14 @@ describe("LearnSkillTreeCanvas", () => {
 
   it("opens a newly loaded course on its focused first view instead of the old pan and zoom", async () => {
     await using _viewport = await widenViewport();
-    await using screen = await render(<Harness graph width={WIDE} />);
+    await using screen = await render(<Harness graph width={WIDE} tree={ROLE_TREE} />);
     // 100 until the map has measured its room.
     await expect.poll(zoomPercent).not.toBe(100);
     const first = zoomPercent();
     await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
     await expect.poll(zoomPercent).toBeLessThan(first);
     await screen.rerender(
-      <Harness graph width={WIDE} tree={{ ...TREE, courseId: "another-course" }} />,
+      <Harness graph width={WIDE} tree={{ ...ROLE_TREE, courseId: "another-course" }} />,
     );
     await expect.poll(zoomPercent).toBe(first);
   });

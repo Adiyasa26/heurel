@@ -4,6 +4,8 @@ import { textDirection, type TextDirection } from "~/textDirection";
 import type { SkillTokenNodeData } from "./LearnSkillTreeNode";
 import {
   boxesTouch,
+  learnIslandMark,
+  learnLessonInks,
   mixColor,
   traceTerrainLine,
   withAlpha,
@@ -18,29 +20,6 @@ import {
   type LearnMapResultMark,
 } from "./learnSkillTree.logic";
 
-const TONES = {
-  dark: {
-    blue: "#8EB4DC",
-    amber: "#F2BC5C",
-    teal: "#66CBB8",
-    violet: "#C9A2D0",
-    rose: "#F08C8C",
-    emerald: "#9CC98F",
-    cyan: "#7CC4D6",
-    orange: "#F0A06A",
-  },
-  light: {
-    blue: "#3F6C9C",
-    amber: "#B4750C",
-    teal: "#1B8172",
-    violet: "#85588E",
-    rose: "#BD4449",
-    emerald: "#4C7F45",
-    cyan: "#2A7F95",
-    orange: "#B8622B",
-  },
-} as const;
-
 export interface LearnIslandPalette {
   readonly dark: boolean;
   readonly paper: string;
@@ -50,7 +29,7 @@ export interface LearnIslandPalette {
   readonly danger: string;
   readonly warning: string;
   readonly font: string;
-  readonly tones: Readonly<Record<keyof typeof TONES.dark, string>>;
+  readonly lesson: ReturnType<typeof learnLessonInks>;
   readonly terrain: LearnTerrainColors;
 }
 
@@ -66,17 +45,10 @@ export function learnIslandColors(theme: {
   const { paper, primary } = theme;
   const light = [1, 3, 5].map((at) => parseInt(paper.slice(at, at + 2), 16) / 255);
   const dark = 0.21 * light[0]! + 0.72 * light[1]! + 0.07 * light[2]! < 0.5;
-  // Half paper, so the land belongs to whichever theme the learner chose.
-  const lands = dark
-    ? ["#87683B", "#3D6681", "#755477", "#53744D"]
-    : ["#EFD8A7", "#BFD6EB", "#DDCCE7", "#C9DEC9"];
-  const hills = dark
-    ? [primary, "#86B2E0", "#CDA0D6", "#74CDB4"].map((color) => mixColor(color, "#F3D9AE", 0.35))
-    : [primary, "#3A6A9E", "#85538F", "#1C8070"];
   return {
     ...theme,
     dark,
-    tones: dark ? TONES.dark : TONES.light,
+    lesson: learnLessonInks(dark, theme.ink),
     terrain: {
       dark,
       paper,
@@ -84,8 +56,6 @@ export function learnIslandColors(theme: {
       ink: theme.ink,
       link: primary,
       contour: dark ? "#E3C79E" : "#7A5B32",
-      lands: lands.map((land) => mixColor(paper, land, 0.5)),
-      hills,
     },
   };
 }
@@ -113,16 +83,11 @@ export function readLearnIslandPalette(element: HTMLElement): LearnIslandPalette
   });
 }
 
-export function learnLandColor({ terrain }: LearnIslandPalette, tint: number): string {
-  const { lands } = terrain;
-  return lands[tint === 0 ? 0 : 1 + ((tint - 1) % (lands.length - 1))]!;
-}
-
 /** From here lessons show their kind; further out they are plain dots. */
 const SHAPES_ZOOM = 0.35;
 const UP_NEXT_ZOOM = 0.115;
-const CHAPTER_NAMES_ZOOM = 0.3;
-const LESSON_NAMES_ZOOM = 0.59;
+const CHAPTER_NAMES_ZOOM = 0.26;
+const LESSON_NAMES_ZOOM = 0.39;
 const OVERVIEW_ZOOM = 0.19;
 const FULL_SIZE_ZOOM = 1.12;
 
@@ -136,13 +101,13 @@ export const LEARN_LESSON_MIN_RADIUS = 5;
 
 /** Radius on screen at 100% size, before `learnLessonScale` shrinks it. */
 export function learnLessonFullRadius(
-  data: Pick<SkillTokenNodeData, "entry" | "nodeScale" | "upNext">,
+  data: Pick<SkillTokenNodeData, "entry" | "nodeScale">,
 ): number {
-  return (data.entry.size / 2) * data.nodeScale * (data.upNext ? 1.35 : 1);
+  return (data.entry.size / 2) * data.nodeScale * 0.72;
 }
 
 export function learnLessonRadius(
-  data: Pick<SkillTokenNodeData, "entry" | "nodeScale" | "upNext">,
+  data: Pick<SkillTokenNodeData, "entry" | "nodeScale">,
   zoom: number,
 ): number {
   return Math.max(LEARN_LESSON_MIN_RADIUS, learnLessonFullRadius(data) * learnLessonScale(zoom));
@@ -188,8 +153,6 @@ export interface LearnLessonDot {
   readonly mistakes?: number | undefined;
   readonly next?: boolean | undefined;
   readonly selected?: boolean | undefined;
-  /** For the share picture: nothing but the shape, a tick and a half. */
-  readonly picture?: boolean | undefined;
   /** The page draws the lesson's own icon over the face. */
   readonly bare?: boolean | undefined;
 }
@@ -295,14 +258,13 @@ export function paintLearnLesson(
   pixel: number,
   shapes: boolean,
 ) {
-  const { x, y, radius, land, kind, state, alert, tone, picture = false } = dot;
+  const { x, y, radius, land, kind, state, alert, tone } = dot;
   const { dark, primary, ink, paper } = palette;
   const next = dot.next === true;
   const passed = state === "alone";
   const helped = state === "helped";
   const closed =
     state === "unknown" || state === "skipped" || state === "locked" || state === "planned";
-  const solid = passed || (!helped && (picture || (next && !closed)));
   const outline = (size: number, shift = 0) => {
     ctx.beginPath();
     if (!shapes) ctx.arc(x, y + shift, size, 0, Math.PI * 2);
@@ -345,10 +307,10 @@ export function paintLearnLesson(
   ctx.fillStyle = mixColor(land, dark ? "#000000" : "#ffffff", dark ? 0.4 : 0.66);
   ctx.fill();
 
-  const pale = mixColor(land, tone, shapes ? (dark ? 0.3 : 0.26) : dark ? 0.56 : 0.55);
+  const { pale, rim } = palette.lesson;
   outline(radius);
   // A half needs a clear upper half from far away, where the lower one is only a few pixels.
-  ctx.fillStyle = solid
+  ctx.fillStyle = passed
     ? face(tone)
     : closed || (helped && !shapes)
       ? paper
@@ -364,9 +326,9 @@ export function paintLearnLesson(
     ctx.fillRect(x - radius * 1.3, y, radius * 2.6, radius * 1.3);
     ctx.restore();
   }
-  if (!solid) {
+  if (!passed) {
     outline(radius - 0.45 * pixel);
-    ctx.strokeStyle = state === "unknown" ? ink : mixColor(tone, ink, 0.12);
+    ctx.strokeStyle = state === "unknown" ? ink : rim;
     ctx.lineWidth = 1.3 * pixel;
     if (state === "planned") {
       ctx.setLineDash(shapes ? [4 * pixel, 3 * pixel] : [2.5 * pixel, 2.2 * pixel]);
@@ -401,7 +363,7 @@ export function paintLearnLesson(
     drawGlyph(ctx, state, x, y, size, ink, Math.max(1.4 * pixel, radius * 0.105));
   } else if (shapes && !dot.bare && radius >= 7 * pixel) {
     const size = radius * (kind === "quiz" ? 1.52 : 1.03);
-    const color = solid ? onTone : helped ? ink : mixColor(tone, ink, 0.4);
+    const color = passed ? onTone : helped ? ink : rim;
     drawGlyph(ctx, kind, x, y, size, color, Math.max(1.4 * pixel, size * 0.08));
   }
   if (next) {
@@ -410,8 +372,8 @@ export function paintLearnLesson(
     ctx.lineWidth = 2.5 * pixel;
     ctx.stroke();
   }
-  if (dot.selected) {
-    outline(radius + (next ? (shapes ? 8.5 : 6.8) : shapes ? 5 : 3.4) * pixel);
+  if (dot.selected && !next) {
+    outline(radius + (shapes ? 5 : 3.4) * pixel);
     ctx.strokeStyle = land;
     ctx.lineWidth = 4.2 * pixel;
     ctx.stroke();
@@ -430,7 +392,7 @@ export function paintLearnLesson(
   }
   if (alert) {
     const size = shapes
-      ? Math.max(5.5 * pixel, Math.min(8 * pixel, radius * 0.43))
+      ? Math.max(4 * pixel, Math.min(6 * pixel, radius * 0.35))
       : Math.min(4 * pixel, Math.max(3 * pixel, radius * 0.46));
     const away = shapes ? Math.max(radius * 0.91, size * 1.45) : radius * 0.96;
     paintMark(ctx, alert, x + away, y + away, size, land, palette, pixel, dot.mistakes);
@@ -478,7 +440,7 @@ export function learnLessonDot(
     y,
     radius,
     land,
-    tone: learnLessonTone(data, palette),
+    tone: learnIslandMark(data.courseColor ?? 0, palette.dark),
     kind: entry.role === "capstone" ? "capstone" : resolveLearnNodeKind(entry.node),
     state: learnLessonState(data),
     alert: learnLessonAlerts(data)[0],
@@ -486,25 +448,6 @@ export function learnLessonDot(
     next: data.upNext,
     selected: data.selected,
   };
-}
-
-export function learnLessonTone(
-  data: Pick<SkillTokenNodeData, "cluster" | "entry" | "passedEarly">,
-  palette: LearnIslandPalette,
-) {
-  const kind = resolveLearnNodeKind(data.entry.node);
-  return palette.tones[
-    data.passedEarly
-      ? "amber"
-      : (data.cluster?.color ??
-        (data.entry.role === "capstone"
-          ? "emerald"
-          : kind === "quiz"
-            ? "violet"
-            : kind === "hands-on"
-              ? "amber"
-              : "blue"))
-  ];
 }
 
 export interface LearnIslandName {
@@ -548,12 +491,14 @@ export function placeLearnIslandNames(
     readonly limits?: readonly [left: number, right: number];
     /** Room beside the title for its menu. */
     readonly beside?: number;
+    readonly hideOwn?: boolean;
   } = {},
 ): PlacedIslandName[] {
   const { pixel = 1, sizes = [16, 13.5], lift = 12, limits, beside = 0 } = options;
   const placed: PlacedIslandName[] = [];
   const rims = islands.map(({ coast }) => coast.rim.map(([x, y]) => [x * unit, y * unit] as const));
   islands.forEach((island, index) => {
+    if (island.own && options.hideOwn) return;
     const size = sizes[island.own ? 0 : 1] * pixel;
     const title = measureLearnText(island.title, `${island.own ? 650 : 560} ${size}px ${font}`);
     const detail = island.detail
@@ -952,7 +897,7 @@ function drawnWord(
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.lineJoin = "round";
-  ctx.lineWidth = 4;
+  ctx.lineWidth = 3;
   ctx.strokeStyle = halo;
   ctx.strokeText(text, 0, 0);
   ctx.fillStyle = color;
@@ -977,11 +922,10 @@ export function paintLearnLessons(
     readonly gaps: ReadonlyArray<LearnTerrainBox>;
     readonly probe: string | null;
     readonly unit: number;
-    readonly tints: ReadonlyMap<string, number>;
     readonly palette: LearnIslandPalette;
   },
 ): ShownLessonLabel[] {
-  const { view, size, ratio, nodes, links, labels, gaps, probe, unit, tints, palette } = scene;
+  const { view, size, ratio, nodes, links, labels, gaps, probe, unit, palette } = scene;
   const { zoom } = view;
   const { dark, ink, primary } = palette;
   const shapes = zoom >= SHAPES_ZOOM;
@@ -995,9 +939,8 @@ export function paintLearnLessons(
     const radius = learnLessonRadius(data, zoom);
     const edge = radius + 16;
     if (x < -edge || y < -edge || x > size.width + edge || y > size.height + edge) return;
-    const land = learnLandColor(palette, tints.get(data.courseSourceId ?? "") ?? 0);
     ctx.globalAlpha = data.dimmed && !selected && !(probe && data.neighbor) ? 0.35 : 1;
-    const dot = learnLessonDot(data, palette, land, x, y, radius);
+    const dot = learnLessonDot(data, palette, palette.lesson.land, x, y, radius);
     paintLearnLesson(ctx, { ...dot, selected }, palette, 1, shapes);
   };
   const strong = (key: string) => {
@@ -1040,7 +983,7 @@ export function paintLearnLessons(
   if (chosen) lesson(chosen);
 
   const byId = new Map(nodes.map((data) => [data.id, data]));
-  const halo = withAlpha(ground, 0.85);
+  const halo = withAlpha(ground, 0.72);
   const say = (
     text: string,
     x: number,

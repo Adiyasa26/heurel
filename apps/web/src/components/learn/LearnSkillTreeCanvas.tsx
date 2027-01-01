@@ -1,7 +1,3 @@
-import { LearnShellSpot } from "./LearnStudioFrame";
-import { MapTool } from "./LearnMapTool";
-import { Popover, PopoverTrigger, PopoverPopup } from "../ui/popover";
-import { observeResize } from "~/lib/observeResize";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { ContextMenuItem } from "@heurel/contracts/ipc";
 import type {
@@ -15,14 +11,6 @@ import {
   unmetLearnPrerequisites,
   skippedLearnSlugs,
 } from "@heurel/shared/learnTree";
-import {
-  createMapCamera,
-  MapSurface,
-  ZoomReadout,
-  type LearnMapIslandTitle,
-  type Viewport,
-  type XYPosition,
-} from "./LearnMapSurface";
 import { T, useGT } from "gt-react";
 import {
   ArrowLeftIcon,
@@ -50,7 +38,7 @@ import {
   useState,
 } from "react";
 
-import { contextMenuSourceOf, openContextMenuFromKeyboard } from "~/contextMenuSource";
+import { Popover, PopoverTrigger, PopoverPopup } from "../ui/popover";
 import { ThreadDetailsControl } from "~/components/chat/ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_CHEVRON_CLASS,
@@ -59,7 +47,6 @@ import {
 } from "~/components/chat/threadDetailsPanelStyles";
 import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
-
 import {
   Select,
   SelectItem,
@@ -69,23 +56,13 @@ import {
 } from "~/components/ui/select";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
+import { contextMenuSourceOf, openContextMenuFromKeyboard } from "~/contextMenuSource";
 import type { LearnSkillTreeFilter } from "~/learnStudioStore";
+import { observeResize } from "~/lib/observeResize";
+import { cn } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
 
-import { cn } from "~/lib/utils";
-
-import { learnReadinessLabel, type SkillTokenNodeData } from "./LearnSkillTreeNode";
 import type { LearnConnectedCourseActions } from "./LearnConnectedCourseMenu";
-import { LearnFindStep, type LearnFindStepEntry } from "./LearnFindStep";
-import {
-  LEARN_MAP_SUMMARY_CLASS,
-  LearnConnectedCoursesSection,
-  LearnMapIslandOverlay,
-  useLearnIslandDetail,
-} from "./LearnMapIslands";
-import { LearnShareMapDialog } from "./LearnShareMapDialog";
-import { readLearnMapPlaces, saveLearnMapPlaces } from "./learnMapPlaces";
-import { buildLearnMapLand, LEARN_OWN_ISLAND } from "./learnMapScene";
 import {
   fitLearnMapWithConnected,
   layoutLearnConnectedCourses,
@@ -93,12 +70,31 @@ import {
   revealLearnConnectedRect,
   type LearnConnectedLayoutCache,
 } from "./learnConnectedCourses.logic";
+import { LearnFindStep, type LearnFindStepEntry } from "./LearnFindStep";
+import {
+  LEARN_MAP_SUMMARY_CLASS,
+  LearnConnectedCoursesSection,
+  LearnMapIslandOverlay,
+  useLearnIslandDetail,
+} from "./LearnMapIslands";
+import { readLearnMapPlaces, saveLearnMapPlaces } from "./learnMapPlaces";
+import { buildLearnMapLand, LEARN_OWN_ISLAND } from "./learnMapScene";
+import {
+  createMapCamera,
+  MapSurface,
+  ZoomReadout,
+  type LearnMapIslandTitle,
+  type Viewport,
+  type XYPosition,
+} from "./LearnMapSurface";
+import { MapTool } from "./LearnMapTool";
 import {
   findLearnCluster,
   LEARN_CLUSTER_TONES,
   LEARN_NODE_ICONS,
   learnNodeKindMeta,
 } from "./learnNodeMeta";
+import { LearnShareMapDialog } from "./LearnShareMapDialog";
 import {
   fitLearnSkillTree,
   focusLearnSkillTree,
@@ -106,7 +102,6 @@ import {
   isLearnStepUnavailable,
   learnCourseLocationKey,
   learnMapNodeKey,
-  learnMapResultMark,
   type LearnConnectedLessonSelection,
   layoutLearnSkillTree,
   layoutLearnSkillTreeGeometry,
@@ -124,6 +119,8 @@ import {
   summarizeLearnSkillTree,
   zoomLearnSkillTreeView,
 } from "./learnSkillTree.logic";
+import { learnReadinessLabel, type SkillTokenNodeData } from "./LearnSkillTreeNode";
+import { LearnShellSpot } from "./LearnStudioFrame";
 
 const ZOOM_STEP = 0.1;
 const GRAPH_ZOOM_FACTOR = 1.25;
@@ -260,6 +257,8 @@ export interface LearnSkillTreeCanvasProps {
   readonly enrichment?: ReactNode;
   readonly mode?: "path" | "graph";
   readonly onModeChange?: (mode: "path" | "graph") => void;
+  readonly courseColor?: number;
+  readonly connectedColors?: ReadonlyMap<string, number>;
   readonly tree: LearnTreeSnapshot;
   readonly selectedSlug: string | null;
   /** Connected courses, each an island beside the own course in Graph mode. */
@@ -341,6 +340,8 @@ function learnIslandRect(nodes: ReadonlyArray<LearnSkillTreeLayoutNode>) {
 export function LearnSkillTreeCanvas({
   environmentId = null,
   tree,
+  courseColor: ownColor = 0,
+  connectedColors,
   selectedSlug,
   connectedCourses,
   openConnectedSourceIds,
@@ -485,6 +486,10 @@ export function LearnSkillTreeCanvas({
       (activeCluster === null || node.cluster === activeCluster));
   const visible = layout.nodes.filter(({ node }) => matchesFilters(node));
   const connectedCourseList = connectedCourses ?? [];
+  const tints = new Map<string, number>([[LEARN_OWN_ISLAND, ownColor]]);
+  connectedCourseList.forEach(({ sourceId }, i) =>
+    tints.set(sourceId, connectedColors?.get(sourceId) ?? (ownColor + 1 + (i % 3)) % 4),
+  );
   const openConnectedSet = openConnectedSourceIds ?? NO_SOURCE_IDS;
   const connectedArrangement =
     graph && geometry && connectedCourseList.length > 0
@@ -1304,6 +1309,7 @@ export function LearnSkillTreeCanvas({
       id,
       tabIndex: useRovingCourseTab ? (node.slug === ownTabStopSlug ? 0 : -1) : undefined,
       entry,
+      courseColor: ownColor,
       selected,
       graph,
       neighbor: neighbors.has(id),
@@ -1376,6 +1382,7 @@ export function LearnSkillTreeCanvas({
       };
       return {
         id,
+        courseColor: tints.get(layer.sourceId) ?? 0,
         courseSourceId: layer.sourceId,
         courseTitle: layer.title,
         resultMark: cnode.result,
@@ -1420,10 +1427,15 @@ export function LearnSkillTreeCanvas({
 
   const land =
     graph && geometry
-      ? buildLearnMapLand(geometry, connectedArrangement, (slug) => {
-          const node = bySlug.get(slug);
-          return node !== undefined && learnMapResultMark(node, isLearnNodeDone(node)) !== "none";
-        })
+      ? buildLearnMapLand(
+          geometry,
+          connectedArrangement,
+          (slug) => {
+            const node = bySlug.get(slug);
+            return node !== undefined && isLearnNodeDone(node);
+          },
+          tints,
+        )
       : null;
   const ownIslandRect = learnIslandRect(layout.nodes);
   const islands: LearnMapIslandTitle[] = graph
@@ -2028,6 +2040,7 @@ export function LearnSkillTreeCanvas({
             map={{
               title: tree.title,
               geometry,
+              tints,
               courses: connectedCourseList,
               openSourceIds: openConnectedSet,
               lessons: tokens,

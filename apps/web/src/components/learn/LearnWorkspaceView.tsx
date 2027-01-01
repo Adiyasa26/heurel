@@ -1,56 +1,6 @@
-import * as Schema from "effect/Schema";
-
-import { LearnCitationOpenContext, type OpenLearnCitation } from "./LearnCitationLink";
-import {
-  findLearnCitedNote,
-  isLearnNoteInLesson,
-  openLearnSourceCitation,
-} from "./learnCitation.logic";
-import { useIsLearnPlaceLeft } from "./useIsLearnPlaceLeft";
-import { LearnSources } from "./LearnSourceLink";
-import {
-  type CourseMaterials,
-  type CourseSourceReviewBridge,
-  useLearnCourseMaterials,
-} from "./useLearnCourseMaterials";
-import { LearnMaterialDialogs } from "./LearnCourseMaterials";
-import { LearnFreshnessBanner, LearnFreshnessDialog } from "./LearnFreshness";
-import { useLearnFreshness } from "./useLearnFreshness";
-import { LearnSourceConflictsDialog } from "./LearnSourceConflictsDialog";
-import { buildConflictTutorPrompt, isConflictInLesson } from "./learnSourceConflict.logic";
-import { useLearnSourceConflicts } from "./useLearnSourceConflicts";
-import {
-  LearnConnectCourseButton,
-  LearnConnectedCoursesControl,
-} from "./LearnConnectedCoursesControl";
-import { type LearnLessonRef, learnLessonRef } from "@heurel/client-runtime/state/learn";
-import {
-  activeLearnSavedRoute,
-  learnFollowedRouteSlugs,
-  learnRouteGoalOf,
-} from "./LearnSavedRoutes";
-import { LearnPreflightBanner, LearnReflection, learnEvidenceActions } from "./LearnReflection";
-import { LearnPretestDialog, LearnUnlockCheck } from "./LearnPretestDialog";
-import type { LearnActivityTarget } from "./LearnCourseGeneration";
-import { useLearnCourseWriting } from "./LearnStagedBuildBar";
-
-import {
-  AlertDialog,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-} from "~/components/ui/alert-dialog";
-import { Dialog, DialogPopup, DialogTitle } from "~/components/ui/dialog";
-import type { LearnView } from "./learnRouteSearch";
-import { refreshLearnLibrary } from "./useLearnLibrary";
-import { useLearnUnsavedAnswers } from "./useLearnUnsavedAnswers";
-import { LearnResultsNotices } from "./LearnResultsNotices";
-import { useLearnResultsReload } from "./useLearnResultsReload";
-import { useLearnLibraryPermissions, useLearnLibraryRpcClient } from "~/rpc/learn";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@heurel/client-runtime/environment";
+import { type LearnLessonRef, learnLessonRef } from "@heurel/client-runtime/state/learn";
 import { AuthPreviewOperateScope } from "@heurel/contracts/auth";
 import type { EnvironmentId, ProjectId } from "@heurel/contracts/baseSchemas";
 import type {
@@ -68,6 +18,7 @@ import type {
   LearnRouteChange,
   LearnTreeSnapshot,
 } from "@heurel/contracts/learn";
+import { buildLearnContextRecord } from "@heurel/shared/learnContext";
 import {
   buildLearnRouteSlugs,
   isLearnNodeDone,
@@ -78,14 +29,15 @@ import {
   unmetLearnPrerequisites,
   skippedLearnSlugs,
 } from "@heurel/shared/learnTree";
-import { buildLearnContextRecord } from "@heurel/shared/learnContext";
 import { useNavigate } from "@tanstack/react-router";
+import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import {
   GraduationCapIcon,
   LibraryIcon,
   LightbulbIcon,
   NetworkIcon,
+  ChevronLeftIcon,
   NotebookTextIcon,
   PanelBottomIcon,
   PanelRightIcon,
@@ -97,6 +49,7 @@ import {
   lazy,
   type ReactNode,
   Suspense,
+  use,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -104,12 +57,21 @@ import {
   useState,
 } from "react";
 
+import { MenuItem } from "../ui/menu";
 import { ChatTerminalDrawers } from "~/components/chat/ChatTerminalDrawers";
 import { RightPanelMaximizeControl } from "~/components/chat/PanelLayoutControls";
 import { PreviewPanelShell } from "~/components/preview/PreviewPanelShell";
 import { RightPanelSheet } from "~/components/RightPanelSheet";
-
+import {
+  AlertDialog,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
+import { Dialog, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import {
   Empty,
   EmptyContent,
@@ -121,18 +83,16 @@ import {
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
 import { Toggle } from "~/components/ui/toggle";
-
-import { isElectron } from "~/env";
-import { useLocalStorage } from "~/hooks/useLocalStorage";
-import { useMediaQuery } from "~/hooks/useMediaQuery";
-
-import { usePreviewPanelInlineSize } from "~/hooks/usePreviewPanelInlineSize";
-import { useStableCallback } from "~/hooks/useStableCallback";
 import {
   composerDraftHasUserContent,
   type DraftId,
   useComposerDraftStore,
 } from "~/composerDraftStore";
+import { isElectron } from "~/env";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
+import { usePreviewPanelInlineSize } from "~/hooks/usePreviewPanelInlineSize";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { isTerminalToggleShortcut, shortcutLabelForCommand } from "~/keybindings";
 import { useLearnStudioStore } from "~/learnStudioStore";
 import { canSnapWindow } from "~/lib/browserCapabilities";
@@ -142,11 +102,17 @@ import {
   useDesktopLearnOverlayState,
 } from "~/lib/desktopLearnOverlay";
 import { isEditableFocused } from "~/lib/editableFocus";
-
 import { getTerminalFocusOwner } from "~/lib/terminalFocus";
 import { cn } from "~/lib/utils";
 import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
 import { RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY } from "~/rightPanelLayout";
+import {
+  useLearnLibraryPermissions,
+  useLearnLibraryRpcClient,
+  type LearnCallResult,
+  useLearnPermissions,
+  useLearnRpcClient,
+} from "~/rpc/learn";
 import { useQuietThreadShell, useServerConfigs } from "~/state/entities";
 import {
   useEnvironmentProvidersIgnoringCheckedAt,
@@ -154,22 +120,13 @@ import {
 } from "~/state/environments";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
-import { type LearnCallResult, useLearnPermissions, useLearnRpcClient } from "~/rpc/learn";
 
 import {
-  LearnCoursePanel,
-  LessonActions,
-  type LearnCoursePanelProps,
-  type SelectedConnectedLessonDetails,
-} from "./LearnCoursePanel";
-import { LessonStepNav } from "./LearnLessonActions";
-import { LearnCorner } from "./LearnCorner";
-import { LearnShellSpot, CoursePanelContext } from "./LearnStudioFrame";
-import { LearnLibraryContext } from "./useLearnLibrary";
-import { LearnCourseMessages } from "./LearnCourseMessages";
-import { MenuItem } from "../ui/menu";
-import { use } from "react";
-import { ChevronLeftIcon } from "lucide-react";
+  findLearnCitedNote,
+  isLearnNoteInLesson,
+  openLearnSourceCitation,
+} from "./learnCitation.logic";
+import { LearnCitationOpenContext, type OpenLearnCitation } from "./LearnCitationLink";
 import {
   clearLearnConnectedRestore,
   peekLearnConnectedRestore,
@@ -180,9 +137,25 @@ import {
   triggerLearnConnectedReturn,
   type LearnConnectedBuildsOnLink,
 } from "./learnConnectedCourses.logic";
-import { useLearnConnectedCourses } from "./useLearnConnectedCourses";
+import {
+  LearnConnectCourseButton,
+  LearnConnectedCoursesControl,
+} from "./LearnConnectedCoursesControl";
+import { LearnCorner } from "./LearnCorner";
+import type { LearnActivityTarget } from "./LearnCourseGeneration";
+import { LearnMaterialDialogs } from "./LearnCourseMaterials";
+import { LearnCourseMessages } from "./LearnCourseMessages";
+import {
+  LearnCoursePanel,
+  LessonActions,
+  type LearnCoursePanelProps,
+  type SelectedConnectedLessonDetails,
+} from "./LearnCoursePanel";
 import { resolveLearnDepthPresentation } from "./learnDepth.logic";
-import { useSyncHandsOnTutorThread } from "./useSyncHandsOnTutorThread";
+import { LearnEnrichCourse, useLearnEnrichRun } from "./LearnEnrichCourse";
+import { LearnFailureHelp, learnFailureOffer } from "./LearnFailureHelp";
+import { LearnFinalProjectBanner } from "./LearnFinalProjectBanner";
+import { LearnFreshnessBanner, LearnFreshnessDialog } from "./LearnFreshness";
 import {
   canCheckLearnNode,
   hasLearnServerCheck,
@@ -194,33 +167,13 @@ import {
   isLearnTwinRepReady,
   resolveHandsOnTargetLockInput,
 } from "./learnHandsOn.logic";
-import { findLearnCluster, findLearnPracticeNode } from "./learnNodeMeta";
-import { tryLearnObservationVerify } from "./learnObservationCheck";
-import { LearnLessonTools } from "./LearnLessonTools";
+import { keepLearnTree, readKeptLearnTree } from "./learnKeptTrees";
+import { LessonStepNav } from "./LearnLessonActions";
 import { LearnLessonReader } from "./LearnLessonReader";
-import { celebrateLearnCheck } from "./learnRewards";
-
-import type { LearnQuizResult } from "./LearnQuizCanvas";
-import {
-  clearLearnQuickHelp,
-  clearQuickHelpOnNodeChange,
-  LearnQuickHelpContext,
-  useLearnQuickHelp,
-} from "./learnQuickHelpStore";
-import { matchLearnShortcut, useLearnShortcutOverrides } from "./learnShortcuts";
-import { LearnEnrichCourse, useLearnEnrichRun } from "./LearnEnrichCourse";
-import { LearnFailureHelp, learnFailureOffer } from "./LearnFailureHelp";
-import { LearnFinalProjectBanner } from "./LearnFinalProjectBanner";
-import { LearnSuggestionsBanner } from "./LearnSuggestionsBanner";
-import { LearnSkillTreeCanvas } from "./LearnSkillTreeCanvas";
-import {
-  diffLearnUnlocks,
-  isLearnStepUnavailable,
-  learnCourseLocationKey,
-  learnMapNodeKey,
-  learnStepNeedsRepair,
-  type LearnConnectedLessonSelection,
-} from "./learnSkillTree.logic";
+import { LearnLessonTools } from "./LearnLessonTools";
+import { findLearnCluster, findLearnPracticeNode } from "./learnNodeMeta";
+import { LEARN_NOTEBOOK_START, LearnNotebookView } from "./LearnNotebookView";
+import { tryLearnObservationVerify } from "./learnObservationCheck";
 import {
   buildLearnTreeDisplayRows,
   isLiveLearnDraftTab,
@@ -230,7 +183,39 @@ import {
   pickInitialLearnNodeSlug,
   resolveLearnThreadTabs,
 } from "./learnPane.logic";
-import { keepLearnTree, readKeptLearnTree } from "./learnKeptTrees";
+import { LearnPretestDialog, LearnUnlockCheck } from "./LearnPretestDialog";
+import {
+  clearLearnQuickHelp,
+  clearQuickHelpOnNodeChange,
+  LearnQuickHelpContext,
+  useLearnQuickHelp,
+} from "./learnQuickHelpStore";
+import type { LearnQuizResult } from "./LearnQuizCanvas";
+import { LearnPreflightBanner, LearnReflection, learnEvidenceActions } from "./LearnReflection";
+import { LearnResultsNotices } from "./LearnResultsNotices";
+import { celebrateLearnCheck } from "./learnRewards";
+import type { LearnView } from "./learnRouteSearch";
+import {
+  activeLearnSavedRoute,
+  learnFollowedRouteSlugs,
+  learnRouteGoalOf,
+} from "./LearnSavedRoutes";
+import { matchLearnShortcut, useLearnShortcutOverrides } from "./learnShortcuts";
+import {
+  diffLearnUnlocks,
+  isLearnStepUnavailable,
+  learnCourseLocationKey,
+  learnMapNodeKey,
+  learnStepNeedsRepair,
+  type LearnConnectedLessonSelection,
+} from "./learnSkillTree.logic";
+import { LearnSkillTreeCanvas } from "./LearnSkillTreeCanvas";
+import { buildConflictTutorPrompt, isConflictInLesson } from "./learnSourceConflict.logic";
+import { LearnSourceConflictsDialog } from "./LearnSourceConflictsDialog";
+import { LearnSources } from "./LearnSourceLink";
+import { useLearnCourseWriting } from "./LearnStagedBuildBar";
+import { LearnShellSpot, CoursePanelContext, CourseColorsContext } from "./LearnStudioFrame";
+import { LearnSuggestionsBanner } from "./LearnSuggestionsBanner";
 import {
   buildAskTutorQuizMissPrompt,
   buildAskTutorSelectionPrompt,
@@ -241,16 +226,28 @@ import {
   buildExplainNodePrompt,
   LEARN_SNAP_PROMPTS,
 } from "./learnTutor.logic";
-import { LearnHandsOnPreview } from "./notch/LearnHandsOnPreview";
 import { captureLearnWindowSnapForCheck } from "./learnWindowSnap";
-import { useLearnTerminal } from "./useLearnTerminal";
-import { useLearnProfilePrompt } from "./useLearnProfilePrompt";
-import { LEARN_NOTEBOOK_START, LearnNotebookView } from "./LearnNotebookView";
+import { LearnHandsOnPreview } from "./notch/LearnHandsOnPreview";
+import { useIsLearnPlaceLeft } from "./useIsLearnPlaceLeft";
+import { useLearnConnectedCourses } from "./useLearnConnectedCourses";
+import {
+  type CourseMaterials,
+  type CourseSourceReviewBridge,
+  useLearnCourseMaterials,
+} from "./useLearnCourseMaterials";
+import { useLearnFreshness } from "./useLearnFreshness";
+import { refreshLearnLibrary, LearnLibraryContext } from "./useLearnLibrary";
 import { useLearnNotebook } from "./useLearnNotebook";
 import { type LearnNoteTarget, useLearnNotes } from "./useLearnNotes";
+import { useLearnProfilePrompt } from "./useLearnProfilePrompt";
+import { useLearnResultsReload } from "./useLearnResultsReload";
 import { useLearnSimplifications } from "./useLearnSimplifications";
+import { useLearnSourceConflicts } from "./useLearnSourceConflicts";
+import { useLearnTerminal } from "./useLearnTerminal";
 import { readTutorExplicitModelSelection, useLearnTutor } from "./useLearnTutor";
+import { useLearnUnsavedAnswers } from "./useLearnUnsavedAnswers";
 import { useLearnVersionDriftDeltaPack } from "./useLearnVersionDriftDeltaPack";
+import { useSyncHandsOnTutorThread } from "./useSyncHandsOnTutorThread";
 
 // The threads sidebar embeds the full chat, which loads only when the sidebar opens.
 const LearnCreationActivity = lazy(() =>
@@ -371,6 +368,7 @@ export function LearnWorkspaceView({
     readonly sourceId: string;
   } | null>(null);
   const panel = use(CoursePanelContext);
+  const homeColors = use(CourseColorsContext);
   const studio = use(LearnLibraryContext);
   const [menuOpen, setMenuOpen] = useState(false);
   const [fromNotebook, setFromNotebook] = useState(false);
@@ -2051,6 +2049,18 @@ export function LearnWorkspaceView({
     }));
   };
 
+  const courseColors = new Map<string, number>();
+  const courseColor =
+    homeColors.get(tree?.courseUid ?? "") ?? homeColors.get(workspaceRoot ?? "") ?? 0;
+  for (const { sourceId, courseUid } of materials.list?.materials ?? []) {
+    const color = courseUid && homeColors.get(courseUid);
+    if (typeof color === "number") courseColors.set(sourceId, color);
+  }
+  for (const { sourceId, workspaceRoot: folder } of connected.courses) {
+    const color = folder && homeColors.get(folder);
+    if (typeof color === "number") courseColors.set(sourceId, color);
+  }
+
   const courseMaterials: CourseMaterials = { ...materials, sourceConflicts, freshness };
   const materialsWithConnected: CourseMaterials = connected.enabled
     ? {
@@ -2795,14 +2805,17 @@ export function LearnWorkspaceView({
     <LearnQuickHelpContext value={quickHelp}>
       <div
         ref={setWorkspaceLayoutElement}
-        className="relative flex h-dvh min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
+        className={cn(
+          "relative flex h-dvh min-h-0 min-w-0 flex-1 overflow-hidden",
+          !lessonShown && !notebookShown && "bg-background",
+        )}
       >
         <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {courseWriting?.announcement ?? ""}
         </p>
 
         <LearnShellSpot name="head">
-          <div className="min-w-0 flex-1 text-start leading-tight">
+          <div className="ms-1.5 min-w-0 flex-1 text-start leading-tight">
             <button
               type="button"
               data-testid={returnTarget ? "learn-connected-return" : undefined}
@@ -2815,7 +2828,7 @@ export function LearnWorkspaceView({
                     : () => void studio?.home()
               }
             >
-              <ChevronLeftIcon className="-ms-1 size-3 shrink-0" />
+              <ChevronLeftIcon className="-ms-0.5 size-3 shrink-0" />
               <span dir="auto" className="truncate">
                 {backLabel}
               </span>
@@ -2834,7 +2847,7 @@ export function LearnWorkspaceView({
           </div>
         </LearnShellSpot>
         <LearnShellSpot name="body">
-          {coursePanel && <LearnCoursePanel {...coursePanel} />}
+          {coursePanel && <LearnCoursePanel {...coursePanel} color={courseColor} />}
           {connected.enabled && tree?.courseUid ? (
             <LearnConnectedCoursesControl
               environmentId={environmentId}
@@ -2946,7 +2959,7 @@ export function LearnWorkspaceView({
                           : label
                       }
                       aria-pressed={currentView === key}
-                      className="relative"
+                      className="learn-view relative"
                       onClick={() => (book ? openNotebook() : changeCourseView(key))}
                     >
                       <Icon className="size-4" />
@@ -2974,14 +2987,9 @@ export function LearnWorkspaceView({
         </LearnShellSpot>
         <LearnShellSpot name="corner">
           {threadsAvailable && !threadsShown && (
-            <Button
-              variant="ghost-muted"
-              size="sm"
-              aria-label={gt`Ask Tutor`}
-              onClick={openThreadChat}
-            >
+            <Button variant="ghost" size="sm" aria-label={gt`Ask Tutor`} onClick={openThreadChat}>
               <GraduationCapIcon />
-              <span className="max-[680px]:sr-only">
+              <span className="font-semibold max-[680px]:sr-only">
                 <T>Ask Tutor</T>
               </span>
             </Button>
@@ -2993,7 +3001,6 @@ export function LearnWorkspaceView({
               shortcutLabel={shortcutLabelForCommand(keybindings, "rightPanel.toggleMaximized")}
             />
           )}
-          {!rightPanelControlsInPanel && threadsToggle}
           {environmentId && (
             <LearnCorner environmentId={environmentId}>
               {showTerminalToggle && (
@@ -3007,6 +3014,7 @@ export function LearnWorkspaceView({
               )}
             </LearnCorner>
           )}
+          {!rightPanelControlsInPanel && threadsToggle}
         </LearnShellSpot>
         <div
           className={cn(
@@ -3569,6 +3577,8 @@ export function LearnWorkspaceView({
               <>
                 <h1 className="sr-only">{tree.title}</h1>
                 <LearnSkillTreeCanvas
+                  courseColor={courseColor}
+                  connectedColors={courseColors}
                   environmentId={environmentId}
                   mode={mapMode}
                   onModeChange={changeMapMode}

@@ -1,5 +1,5 @@
-import type { LearnTerrainBox } from "./learnMapTerrain";
-import { boxesTouch } from "./learnMapTerrain";
+import { LEARN_OWN_ISLAND } from "./learnMapScene";
+import { boxesTouch, type LearnTerrainBox } from "./learnMapTerrain";
 
 /** One course's elements in the overlay; each is shown only where there is room for it. */
 interface IslandElements {
@@ -160,7 +160,8 @@ export function createLearnMapOverlay(host: HTMLElement) {
       const inside = toX > 0 && toX < right && toY > 0 && toY < height;
       // An island in sight still gets its pill when its name lies past the end of the map.
       const nameInSight = name && name.y > 0 && name.y < height - 24;
-      if (named.has(id) || (visible[index] && inside && nameInSight)) return hide(edge);
+      if (named.has(id) || (visible[index] && (id === LEARN_OWN_ISLAND || (inside && nameInSight))))
+        return hide(edge);
       const { width, height: tall } = sizeOf(edge);
       const dx = toX - middleX;
       const dy = toY - middleY;

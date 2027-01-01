@@ -9,7 +9,6 @@ import { Button } from "~/components/ui/button";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { cn } from "~/lib/utils";
 
-import { LearnNodeStatus } from "./LearnNodeStatus";
 import {
   LEARN_LESSON_MIN_RADIUS,
   learnLessonAlerts,
@@ -17,6 +16,7 @@ import {
   learnLessonState,
 } from "./learnMapLessonPaint";
 import { LEARN_NODE_ICONS, learnNodeKindMeta } from "./learnNodeMeta";
+import { LearnNodeStatus } from "./LearnNodeStatus";
 import {
   LEARN_SKILL_LABEL_GAP,
   isLearnStepUnavailable,
@@ -46,6 +46,7 @@ export function learnReadinessLabel(node: LearnTreeNodeSummary, gt: ReturnType<t
 export interface SkillTokenNodeData extends Record<string, unknown> {
   /** Unique map node key (own slug, or `connected:<sourceId>:<slug>`). */
   readonly id: string;
+  readonly courseColor?: number;
   /** Set when this lesson belongs to a connected course rather than the own course. */
   readonly courseSourceId?: string | null | undefined;
   /** Connected course title, used in accessible labels for connected lessons. */

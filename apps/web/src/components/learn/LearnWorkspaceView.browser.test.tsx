@@ -1,10 +1,3 @@
-import { type CourseSourceReviewBridge, useLearnCourseMaterials } from "./useLearnCourseMaterials";
-import { LearnCompareSources } from "./LearnCompareSources";
-import { LearnFreshnessBanner, LearnFreshnessDialog, LearnUpdateCheck } from "./LearnFreshness";
-import { type LearnFreshnessBridge, useLearnFreshness } from "./useLearnFreshness";
-import { LearnSourceConflictsDialog } from "./LearnSourceConflictsDialog";
-import { type SourceConflictsBridge, useLearnSourceConflicts } from "./useLearnSourceConflicts";
-import { LearnCourseMaterials } from "./LearnCourseMaterials";
 import {
   scopedProjectKey,
   scopedThreadKey,
@@ -57,6 +50,22 @@ import { HostImageUrlContext } from "../chat/hostImageUrl";
 import type { SidebarEmbedding } from "../Sidebar";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { SidebarProvider } from "../ui/sidebar";
+
+import { type CourseSourceReviewBridge, useLearnCourseMaterials } from "./useLearnCourseMaterials";
+import { LearnCompareSources } from "./LearnCompareSources";
+import { LearnFreshnessBanner, LearnFreshnessDialog, LearnUpdateCheck } from "./LearnFreshness";
+import { type LearnFreshnessBridge, useLearnFreshness } from "./useLearnFreshness";
+import { LearnSourceConflictsDialog } from "./LearnSourceConflictsDialog";
+import { type SourceConflictsBridge, useLearnSourceConflicts } from "./useLearnSourceConflicts";
+import { LearnCourseMaterials } from "./LearnCourseMaterials";
+import ChatMarkdown from "../ChatMarkdown";
+import { LearnStudioFrame } from "./LearnStudioFrame";
+import { LearnPlanningView } from "./LearnPlanningView";
+import { groupCourses } from "./learnLibrary.logic";
+import { LearnLibraryContext, useLearnLibrary } from "./useLearnLibrary";
+import { forgetLearnUnsavedAnswers } from "./useLearnUnsavedAnswers";
+import { parseLearnStudioSearch, type LearnView } from "./learnRouteSearch";
+import { LearnWorkspaceView } from "./LearnWorkspaceView";
 import { readLocalLearnQuickHelp, setLearnQuickHelp } from "./learnQuickHelpStore";
 import { forgetLearnConnectedSession } from "./learnConnectedCourses.logic";
 import { forgetLearnTrees } from "./learnKeptTrees";
@@ -456,15 +465,6 @@ vi.mock(import("./LearnTutorPane"), async () => {
     useLearnTutorTurnSettled: () => {},
   };
 });
-
-import ChatMarkdown from "../ChatMarkdown";
-import { LearnStudioFrame } from "./LearnStudioFrame";
-import { LearnPlanningView } from "./LearnPlanningView";
-import { groupCourses } from "./learnLibrary.logic";
-import { LearnLibraryContext, useLearnLibrary } from "./useLearnLibrary";
-import { forgetLearnUnsavedAnswers } from "./useLearnUnsavedAnswers";
-import { parseLearnStudioSearch, type LearnView } from "./learnRouteSearch";
-import { LearnWorkspaceView } from "./LearnWorkspaceView";
 
 const ENVIRONMENT = EnvironmentId.make("learn-workspace");
 const PROJECT = ProjectId.make("learn-project");
@@ -2644,7 +2644,7 @@ describe("LearnWorkspaceView", () => {
     expect(progress.element().children).toHaveLength(3);
     expect(progress.element().querySelectorAll("[data-done]")).toHaveLength(1);
     const next = project.getByTestId("learn-details-next");
-    await expect.element(next).toHaveTextContent("Resume: Bevel & Weighted Normals");
+    await expect.element(next).toHaveTextContent("Resume Bevel & Weighted Normals");
     const pathBox = recommended.element().getBoundingClientRect();
     const nextBox = next.element().getBoundingClientRect();
     expect(Math.abs(nextBox.left - pathBox.left)).toBeLessThanOrEqual(1);
@@ -2652,7 +2652,7 @@ describe("LearnWorkspaceView", () => {
     await expect.element(page.getByTestId("learn-route-card")).not.toBeInTheDocument();
 
     await userEvent.click(recommended);
-    await expect.element(next).toHaveTextContent("Up next: Bevel & Weighted Normals");
+    await expect.element(next).toHaveTextContent("Up next Bevel & Weighted Normals");
     await showGraph();
     await expect.element(path).toBeVisible();
     await expect
@@ -2691,12 +2691,12 @@ describe("LearnWorkspaceView", () => {
     await showPanel();
     await expect
       .element(project.getByTestId("learn-details-next"))
-      .toHaveTextContent("Resume: Bevel & Weighted Normals");
+      .toHaveTextContent("Resume Bevel & Weighted Normals");
     const details = page.getByTestId("learn-course-details");
     expect(details.element().textContent).not.toMatch(
       /Tier 1: Executable|Tier 2: Causal Model|Concept check|Checked by running|Revealed hint/,
     );
-    await expect.element(details.getByRole("button", { name: /^Resume / })).not.toBeInTheDocument();
+    expect(details.getByRole("button", { name: /^Resume / }).elements()).toHaveLength(1);
     await userEvent.click(project.getByTestId("learn-details-next"));
     await expect.poll(() => useLearnStudioStore.getState().activeRouteGoalSlug).toBe("boolean");
     await expect.poll(() => useLearnStudioStore.getState().lessonOpen).toBe(true);
@@ -2721,7 +2721,7 @@ describe("LearnWorkspaceView", () => {
     const details = page.getByTestId("learn-course-details");
     await showPanel();
     const next = details.getByTestId("learn-details-next");
-    await expect.element(next).toHaveTextContent("Resume: Bevel & Weighted Normals");
+    await expect.element(next).toHaveTextContent("Resume Bevel & Weighted Normals");
     const resume = details.getByRole("button", { name: "Resume Quick Tips" });
     await expect.element(resume).toBeVisible();
     expect(next.element().nextElementSibling).toBe(resume.element());
@@ -2793,7 +2793,7 @@ describe("LearnWorkspaceView", () => {
     expect(project.element().textContent).not.toMatch(/streak|missed/i);
     await expect
       .element(project.getByTestId("learn-details-next"))
-      .toHaveTextContent("Resume: Bevel & Weighted Normals");
+      .toHaveTextContent("Resume Bevel & Weighted Normals");
     await userEvent.click(project.getByRole("button", { name: "1 quick review first · 1 min" }));
     expect(useLearnStudioStore.getState().selectedFilter).toBe("due");
     await expect.element(welcome).not.toBeInTheDocument();
@@ -5565,7 +5565,7 @@ describe("LearnWorkspaceView", () => {
     // The saved order leads, not the recommended path's first open step.
     await expect
       .element(details.getByTestId("learn-details-next"))
-      .toHaveTextContent("Up next: Quick Tips");
+      .toHaveTextContent("Up next Quick Tips");
 
     await followRecommended();
     await expect.element(saved).not.toBeInTheDocument();
@@ -5574,7 +5574,7 @@ describe("LearnWorkspaceView", () => {
       .toHaveAttribute("aria-current", "true");
     await expect
       .element(details.getByTestId("learn-details-next"))
-      .toHaveTextContent("Up next: Bevel & Weighted Normals");
+      .toHaveTextContent("Up next Bevel & Weighted Normals");
   });
 
   it("switches paths directly and moves progress to the selected row", async () => {

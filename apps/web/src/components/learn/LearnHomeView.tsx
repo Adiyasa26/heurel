@@ -1,20 +1,20 @@
-import { MapTool } from "./LearnMapTool";
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { LocateFixedIcon, MaximizeIcon, MinusIcon, PlusIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useStableCallback } from "~/hooks/useStableCallback";
+
 import { isAppModalPage } from "../sidebar/mainAppLocation";
-import { LearnMapLabels, type LearnMapList } from "./LearnHomeLists";
-
 import { Button } from "../ui/button";
-
 import { Spinner } from "../ui/spinner";
-import { LearnReconnectDialog } from "./LearnReconnectDialog";
+import { useStableCallback } from "~/hooks/useStableCallback";
+
 import { LearnFirstCourse } from "./LearnFirstCourse";
 import { LearnHomeFlag, LearnHomeIsland } from "./LearnHomeIsland";
+import { LearnMapLabels, type LearnMapList } from "./LearnHomeLists";
 import { createLearnHomeMap, type LearnHomeMap, type LearnHomeItem } from "./learnHomeMap";
 import { paintLearnIslandOnce, warmLearnIslandPictures } from "./learnIslandPictures";
+import { MapTool } from "./LearnMapTool";
+import { LearnReconnectDialog } from "./LearnReconnectDialog";
 import type { LearnHome, LearnHomeEntry } from "./useLearnHome";
 import type { useLearnLibrary } from "./useLearnLibrary";
 
@@ -72,6 +72,7 @@ function FirstIsland({ item }: { readonly item: LearnHomeItem }) {
       draggable={false}
       width={item.frame.width}
       height={item.frame.height}
+      data-map="picture"
       className="shrink-0"
       ref={(image) => {
         if (!image) return;

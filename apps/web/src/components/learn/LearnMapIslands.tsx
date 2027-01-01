@@ -73,37 +73,30 @@ export function LearnMapIslandOverlay({
     const canShow = course !== undefined && !open && learnConnectedCourseAbilities(course).show;
     return (
       <div key={id} data-source-id={own ? undefined : id} data-state={open ? "open" : "closed"}>
-        <div
-          data-island-title={id}
-          data-testid="learn-island-name"
-          className={cn(
-            "invisible absolute top-0 left-0 flex items-start gap-1 whitespace-nowrap",
-            !own && "ps-6.25",
-          )}
-        >
-          <button
-            type="button"
-            data-connected-course-control
-            onClick={() => onShowIsland(id)}
-            className="pointer-events-auto max-w-75 rounded-sm text-center leading-snug text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        {!own && (
+          <div
+            data-island-title={id}
+            data-testid="learn-island-name"
+            className="invisible absolute top-0 left-0 flex items-start gap-1 whitespace-nowrap ps-6.25"
           >
-            <span
-              dir="auto"
-              className={cn(
-                "block truncate",
-                own ? "text-base font-semibold" : "text-sm font-medium",
-              )}
+            <button
+              type="button"
+              data-connected-course-control
+              onClick={() => onShowIsland(id)}
+              className="pointer-events-auto max-w-75 rounded-sm text-center leading-snug text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             >
-              {title}
-            </span>
-            {detail ? (
-              <span className="block text-xs font-normal text-muted-foreground tabular-nums">
-                {detail}
+              <span dir="auto" className="block truncate text-sm font-medium">
+                {title}
               </span>
-            ) : null}
-          </button>
-          {course ? <span className="pointer-events-auto -mt-0.5">{menu("name")}</span> : null}
-        </div>
+              {detail ? (
+                <span className="block text-xs font-normal text-muted-foreground tabular-nums">
+                  {detail}
+                </span>
+              ) : null}
+            </button>
+            {course ? <span className="pointer-events-auto -mt-0.5">{menu("name")}</span> : null}
+          </div>
+        )}
         <div
           data-island-edge={id}
           data-testid="learn-island-edge"

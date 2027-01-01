@@ -1,4 +1,4 @@
-import { type LearnCourseWriting, LearnStepWritingStatus } from "./LearnStagedBuildBar";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
   LearnCognitiveType,
   LearnNodeDocument,
@@ -24,26 +24,25 @@ import {
   SquareArrowOutUpRightIcon,
 } from "lucide-react";
 
-import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { ThreadDetailsControl } from "~/components/chat/ThreadDetailsControl";
-
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
 } from "~/components/chat/threadDetailsPanelStyles";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
-
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
 
+import type { LearnCoursePanelProps, SelectedConnectedLessonDetails } from "./LearnCoursePanel";
 import {
   isLearnNodeHandsOnEligible,
   isFigmaSvgExportExercise,
   isLearnNativeAppExercise,
 } from "./learnHandsOn.logic";
+import { CheckListBlock, NeedsFirstBlock } from "./LearnLessonChecks";
+import { LearnMasteryRule } from "./LearnMasteryRule";
 import {
   findLearnCluster,
   LEARN_CLUSTER_TONES,
@@ -51,20 +50,15 @@ import {
   learnNodeKindMeta,
 } from "./learnNodeMeta";
 import { LearnNodeStatus } from "./LearnNodeStatus";
-import { LearnMasteryRule } from "./LearnMasteryRule";
 import { useLearnShortcutLabel } from "./learnShortcuts";
-
-import { LearnNativeAppOpenLabel, useOpenLearnExercise } from "./notch/LearnHandsOnParts";
 import {
   isLearnNodeDue,
   isLearnStepUnavailable,
   learnDueSlugSet,
   learnNodeVisual,
 } from "./learnSkillTree.logic";
-
-import type { LearnCoursePanelProps, SelectedConnectedLessonDetails } from "./LearnCoursePanel";
-
-import { CheckListBlock, NeedsFirstBlock } from "./LearnLessonChecks";
+import { type LearnCourseWriting, LearnStepWritingStatus } from "./LearnStagedBuildBar";
+import { LearnNativeAppOpenLabel, useOpenLearnExercise } from "./notch/LearnHandsOnParts";
 
 function formatConnectedDate(iso: string, locale: string | undefined): string {
   const parsed = new Date(iso);

@@ -1,6 +1,7 @@
 import { useGT } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+
 import { Button } from "../ui/button";
 
 export function LearnCourseMessages({ children }: { children: ReactNode }) {

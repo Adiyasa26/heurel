@@ -1,8 +1,4 @@
-import { Button } from "../ui/button";
-import { LearnCourseMaterials } from "./LearnCourseMaterials";
-import type { CourseMaterials } from "./useLearnCourseMaterials";
-import { LearnEvidenceLedger } from "./LearnReflection";
-import { type LearnCourseWriting, LearnCourseWritingStatus } from "./LearnStagedBuildBar";
+import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
   LearnConnectedCourseSource,
   LearnFsrsRating,
@@ -19,34 +15,35 @@ import {
 } from "@heurel/shared/learnTree";
 import { T, useGT } from "gt-react";
 import { CheckIcon, ChevronDownIcon, CircleIcon, LockIcon, RotateCcwIcon } from "lucide-react";
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 
-import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import { ThreadDetailsControl } from "~/components/chat/ThreadDetailsControl";
-import { ThreadDetailsSection } from "~/components/chat/ThreadDetailsSection";
-
 import { cn } from "~/lib/utils";
+
 import type { LearnConnectedBuildsOnLink } from "./learnConnectedCourses.logic";
-
+import { ProjectSection, PathSection, MasteryRow } from "./LearnCourseGoal";
+import { LearnCourseMaterials } from "./LearnCourseMaterials";
+import {
+  PracticeQueue,
+  LearningJournalSection,
+  canRetakePracticeQuiz,
+} from "./LearnCoursePractice";
 import { isLearnNodeHandsOnEligible } from "./learnHandsOn.logic";
-
-import { isLearnStepUnavailable, type LearnMapResultMark } from "./learnSkillTree.logic";
-
+import { useLearnIslandInks } from "./learnIslandInks";
 import {
   ExpandedModuleContent,
   ConnectedLessonCard,
   HandsOnButton,
   ClusterMasteryBlock,
 } from "./LearnLessonActions";
-import {
-  PracticeQueue,
-  LearningJournalSection,
-  canRetakePracticeQuiz,
-} from "./LearnCoursePractice";
-import { ProjectSection, PathSection, MasteryRow } from "./LearnCourseGoal";
-
-import { learnReadinessLabel } from "./LearnSkillTreeNode";
+import { learnIslandMark } from "./learnMapTerrain";
 import { buildLearnTreeDisplayRows } from "./learnPane.logic";
+import { LearnEvidenceLedger } from "./LearnReflection";
+import { isLearnStepUnavailable, type LearnMapResultMark } from "./learnSkillTree.logic";
+import { learnReadinessLabel } from "./LearnSkillTreeNode";
+import { type LearnCourseWriting, LearnCourseWritingStatus } from "./LearnStagedBuildBar";
+import type { CourseMaterials } from "./useLearnCourseMaterials";
+
 export interface SelectedConnectedLessonDetails {
   readonly sourceId: string;
   readonly courseTitle: string;
@@ -170,6 +167,7 @@ export function LessonActions(props: LearnCoursePanelProps) {
     </>
   );
 }
+
 function lessonState(node: LearnTreeNodeSummary, gt: ReturnType<typeof useGT>) {
   return (
     (node.readiness !== "ready" ? learnReadinessLabel(node, gt) : null) ??
@@ -184,10 +182,8 @@ function lessonState(node: LearnTreeNodeSummary, gt: ReturnType<typeof useGT>) {
             : gt`Ready`)
   );
 }
-function Chapters(props: LearnCoursePanelProps) {
-  const gt = useGT();
-  const { tree, lessonOpen, selected, onOpenLesson, courseWriting } = props;
-  const current = lessonOpen ? selected?.slug : learnContinueSlug(tree);
+
+function courseChapters(tree: LearnTreeSnapshot, gt: ReturnType<typeof useGT>) {
   const groups = new Map(
     (tree.clusters ?? []).map((c) => [
       c.id,
@@ -199,6 +195,20 @@ function Chapters(props: LearnCoursePanelProps) {
     if (!groups.has(key)) groups.set(key, { title: key || gt`Lessons`, nodes: [] });
     groups.get(key)!.nodes.push(node);
   }
+  return [...groups].filter(([, group]) => group.nodes.length > 0);
+}
+
+function Chapters({
+  groups,
+  nextChapter,
+  ...props
+}: LearnCoursePanelProps & {
+  readonly nextChapter: string | null;
+  readonly groups: ReturnType<typeof courseChapters>;
+}) {
+  const gt = useGT();
+  const { tree, lessonOpen, selected, onOpenLesson, courseWriting } = props;
+  const current = lessonOpen ? selected?.slug : learnContinueSlug(tree);
   const initial = tree.nodes.find((n) => n.slug === current)?.cluster ?? "";
   const [open, setOpen] = useState<string | null>(initial);
   const [prior, setPrior] = useState(current);
@@ -206,10 +216,8 @@ function Chapters(props: LearnCoursePanelProps) {
     setPrior(current);
     setOpen(initial);
   }
-  return [...groups].map(([id, { title, nodes }]) => {
-    if (!nodes.length) return null;
+  return groups.map(([id, { title, nodes }]) => {
     const done = nodes.filter(isLearnNodeDone).length;
-    const writing = nodes.some((n) => courseWriting?.progress?.next.slugs.includes(n.slug));
     return (
       <div key={id} className="[content-visibility:auto] [contain-intrinsic-size:auto_34px]">
         <button
@@ -223,33 +231,51 @@ function Chapters(props: LearnCoursePanelProps) {
             {title}
           </b>
           {done === nodes.length ? (
-            <CheckIcon aria-label={gt`Understood`} className="size-4 text-primary" />
+            <CheckIcon
+              aria-label={gt`Understood`}
+              strokeWidth={3}
+              className="size-3.5 shrink-0 rounded-full bg-(--course-mark) p-0.5 text-background"
+            />
           ) : (
             <small className="text-xs text-muted-foreground">{gt`${{ done }} of ${{ total: nodes.length }}`}</small>
           )}
         </button>
+        {nextChapter === id && courseWriting && (
+          <LearnCourseWritingStatus
+            compact
+            writing={courseWriting}
+            announce={props.announceWriting ?? true}
+          />
+        )}
         {open === id && (
           <>
-            {nodes.map((n) => {
-              const state = lessonState(n, gt);
-              return (
-                <button
-                  type="button"
-                  key={n.slug}
-                  className="learn-panel-line aria-current:bg-control-selected"
-                  aria-current={current === n.slug ? "step" : undefined}
-                  aria-label={n.title}
-                  aria-description={state}
-                  onClick={() => onOpenLesson(n.slug)}
-                >
-                  <PrerequisiteIcon node={n} />
-                  <span dir="auto" className="truncate">
-                    {n.title}
-                  </span>
-                  {isLearnStepUnavailable(n) && <small className="ms-auto">{state}</small>}
-                </button>
-              );
-            })}
+            <div className="learn-chapter-lessons">
+              {nodes.map((n) => {
+                const state = lessonState(n, gt);
+                return (
+                  <button
+                    type="button"
+                    key={n.slug}
+                    className={cn(
+                      "learn-panel-line",
+                      isLearnNodeDone(n) &&
+                        current !== n.slug &&
+                        "text-muted-foreground hover:text-foreground",
+                    )}
+                    aria-current={current === n.slug ? "step" : undefined}
+                    aria-label={n.title}
+                    aria-description={state}
+                    onClick={() => onOpenLesson(n.slug)}
+                  >
+                    <PrerequisiteIcon node={n} current={current === n.slug} />
+                    <span dir="auto" className="truncate">
+                      {n.title}
+                    </span>
+                    {isLearnStepUnavailable(n) && <small className="ms-auto">{state}</small>}
+                  </button>
+                );
+              })}
+            </div>
             <ClusterMasteryBlock
               lessonOpen={false}
               tree={tree}
@@ -261,60 +287,69 @@ function Chapters(props: LearnCoursePanelProps) {
               onOpenLesson={onOpenLesson}
               onRedoCluster={props.onRedoCluster}
             />
-            {writing && courseWriting && (
-              <div className="flex flex-wrap gap-1 px-2">
-                {[courseWriting.primaryAction, courseWriting.quietAction].map(
-                  (action) =>
-                    action && (
-                      <Button
-                        key={action.ariaLabel}
-                        size="xs"
-                        variant="outline"
-                        aria-label={action.ariaLabel}
-                        disabled={action.disabled}
-                        onClick={action.onClick}
-                      >
-                        {action.label}
-                      </Button>
-                    ),
-                )}
-              </div>
-            )}
           </>
         )}
       </div>
     );
   });
 }
-function PrerequisiteIcon({ node }: { node: LearnTreeNodeSummary }) {
+
+function PrerequisiteIcon({ node, current }: { node: LearnTreeNodeSummary; current: boolean }) {
+  if (current)
+    return (
+      <span
+        aria-hidden="true"
+        className="size-3.5 shrink-0 rounded-full border-2 border-primary bg-background"
+      />
+    );
   const Icon = isLearnNodeDone(node) ? CheckIcon : node.status === "locked" ? LockIcon : CircleIcon;
   return (
     <Icon
       className={cn(
         "size-3.5 shrink-0",
         isLearnNodeDone(node)
-          ? "rounded-full bg-primary p-0.5 text-primary-foreground"
+          ? "rounded-full bg-(--course-mark) p-0.5 text-background"
           : "text-muted-foreground",
       )}
     />
   );
 }
-export function LearnCoursePanel(props: LearnCoursePanelProps) {
+
+export function LearnCoursePanel(props: LearnCoursePanelProps & { readonly color: number }) {
+  const { dark } = useLearnIslandInks();
   const gt = useGT();
   const { tree, selected, lessonOpen, courseWriting, handsOn, materials, onRouteGoalChange } =
     props;
   const [pathOpen, setPathOpen] = useState(false);
   const [showLesson, setShowLesson] = useState(false);
+  const groups = courseChapters(tree, gt);
+  const nextChapter =
+    courseWriting?.state === "planned" && courseWriting.progress?.next.kind === "continue"
+      ? (courseWriting.progress.next.cluster?.id ?? "")
+      : null;
+  const [mastery, setMastery] = useState(false);
   const done = tree.nodes.filter(isLearnNodeDone).length;
   const total = tree.nodes.length;
   return (
-    <div data-testid="learn-course-details" className="group/details-items">
-      <div className="mx-2 mt-3 mb-1 text-xs text-muted-foreground">
-        <div className="mb-2 h-1 overflow-hidden rounded bg-foreground/15">
-          <div
-            className="h-full bg-primary"
-            style={{ width: `${(100 * done) / Math.max(1, total)}%` }}
-          />
+    <div
+      data-testid="learn-course-details"
+      className="learn-course-details group/details-items"
+      style={{ "--course-mark": learnIslandMark(props.color, dark) } as CSSProperties}
+    >
+      <div className="mx-1.5 mt-3 mb-2 text-xs text-muted-foreground">
+        <div className="mb-2 flex h-0.75 gap-0.75" aria-hidden="true">
+          {groups.map(([id, { nodes }]) => (
+            <span
+              key={id}
+              className="min-w-0 overflow-hidden rounded-full bg-foreground/15"
+              style={{ flex: nodes.length }}
+            >
+              <span
+                className="block h-full bg-(--course-mark)"
+                style={{ width: `${(100 * nodes.filter(isLearnNodeDone).length) / nodes.length}%` }}
+              />
+            </span>
+          ))}
         </div>
         {gt`${{ done }} of ${{ total }} understood`}
       </div>
@@ -333,34 +368,29 @@ export function LearnCoursePanel(props: LearnCoursePanelProps) {
           }
         />
       )}
-      {courseWriting && (
-        <ThreadDetailsSection
-          headingId="learn-details-writing-heading"
-          title={gt`Chapter writing`}
-          showHeading={false}
-        >
+      {courseWriting && !groups.some(([id]) => id === nextChapter) && (
+        <section aria-label={gt`Chapter writing`}>
           <LearnCourseWritingStatus
+            compact={courseWriting.state === "repair"}
             writing={courseWriting}
             announce={props.announceWriting ?? true}
           />
-        </ThreadDetailsSection>
+        </section>
       )}
       {lessonOpen && selected && (
-        <ThreadDetailsSection
-          headingId="learn-details-module-heading"
-          title={gt`Node`}
-          showHeading={false}
-        >
-          <ThreadDetailsControl
+        <section aria-label={gt`Node`}>
+          <button
+            type="button"
+            className="learn-panel-line font-semibold"
             aria-expanded={showLesson}
             data-testid="learn-details-module-toggle"
             onClick={() => setShowLesson(!showLesson)}
           >
-            <ChevronDownIcon className={cn("size-4", !showLesson && "-rotate-90")} />
+            <ChevronDownIcon className={cn("size-3.5 shrink-0", !showLesson && "-rotate-90")} />
             {gt`This lesson · ${{ state: lessonState(selected, gt) }}`}
-          </ThreadDetailsControl>
+          </button>
           {showLesson && <LessonActions {...props} />}
-        </ThreadDetailsSection>
+        </section>
       )}
       {onRouteGoalChange && (
         <PathSection
@@ -371,13 +401,17 @@ export function LearnCoursePanel(props: LearnCoursePanelProps) {
           onToggle={() => setPathOpen(!pathOpen)}
         />
       )}
-      <Chapters {...props} />
-      <details className="px-2 py-2">
-        <summary className="cursor-pointer">
-          <T>Mastery</T>
-        </summary>
-        <MasteryRow tree={tree} />
-      </details>
+      <Chapters {...props} groups={groups} nextChapter={nextChapter} />
+      <button
+        type="button"
+        className="learn-panel-line font-semibold"
+        aria-expanded={mastery}
+        onClick={() => setMastery(!mastery)}
+      >
+        <ChevronDownIcon className={cn("size-3.5 shrink-0", !mastery && "-rotate-90")} />
+        <T>Mastery</T>
+      </button>
+      {mastery && <MasteryRow tree={tree} />}
       <PracticeQueue {...props} />
       <LearningJournalSection
         {...props}

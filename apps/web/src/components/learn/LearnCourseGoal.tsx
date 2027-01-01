@@ -18,29 +18,22 @@ import {
 import { useEffect, useState } from "react";
 
 import { ThreadDetailsControl } from "~/components/chat/ThreadDetailsControl";
-import { ThreadDetailsSection } from "~/components/chat/ThreadDetailsSection";
 import {
-  THREAD_DETAILS_PANEL_CHEVRON_CLASS,
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
 } from "~/components/chat/threadDetailsPanelStyles";
-
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
-
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-
 import { cn } from "~/lib/utils";
 
+import type { LearnCoursePanelProps } from "./LearnCoursePanel";
 import { LearnNodeStatusIcon } from "./LearnNodeStatus";
-
 import {
   estimateLearnRouteMinutes,
   learnNodeVisual,
   learnPathSuggestions,
   summarizeLearnSkillTree,
 } from "./learnSkillTree.logic";
-
-import type { LearnCoursePanelProps } from "./LearnCoursePanel";
 
 const RESUME_AFTER_MS = 8 * 60 * 60 * 1000;
 const GREETED_STORAGE_KEY = "heurel:learn-map-greeted";
@@ -114,12 +107,12 @@ export function ProjectSection({
     next === undefined || routeComplete
       ? null
       : routing
-        ? gt`Up next: ${{ title: next.title }}`
+        ? gt`Up next`
         : recommendedLeft.length === 0
           ? null
           : recommendedLeft.length < recommendedSteps.length || lastNode !== undefined
-            ? gt`Resume: ${{ title: next.title }}`
-            : gt`Start: ${{ title: next.title }}`;
+            ? gt`Resume`
+            : gt`Start`;
   const takeNextStep = () => {
     if (next === undefined) return;
     setResume(null);
@@ -134,12 +127,7 @@ export function ProjectSection({
   }, [resume]);
 
   return (
-    <ThreadDetailsSection
-      separated={false}
-      headingId="learn-details-project-heading"
-      title={gt`Project`}
-      showHeading={false}
-    >
+    <section aria-label={gt`Project`} className="px-1.5">
       <div className="flex flex-col">
         {primary !== null ? (
           <div className="flex flex-col">
@@ -153,13 +141,13 @@ export function ProjectSection({
             ) : null}
             <button
               type="button"
-              className="learn-panel-line my-1 justify-center bg-(--home-flag) text-(--home-ink) hover:bg-(--home-flag) hover:opacity-90"
+              className="learn-panel-line my-1 justify-center gap-1.5 bg-(--home-flag) text-(--home-ink) hover:bg-(--home-flag) hover:opacity-90"
               data-testid="learn-details-next"
               onClick={takeNextStep}
             >
               <PlayIcon aria-hidden="true" className="size-4 shrink-0" />
-              <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-                {primary}
+              <span className="min-w-0 truncate font-medium">
+                <b>{primary}</b> <bdi>{next?.title}</bdi>
               </span>
             </button>
             {handoffNode &&
@@ -194,7 +182,7 @@ export function ProjectSection({
           </div>
         ) : null}
       </div>
-    </ThreadDetailsSection>
+    </section>
   );
 }
 
@@ -282,19 +270,20 @@ export function PathSection({
   if (routeSteps.length === 0 && !onOpenPretest) return null;
 
   return (
-    <ThreadDetailsSection
-      headingId="learn-details-path-heading"
-      title={gt({ context: "a learning path through the course map" })`Path`}
-      showHeading={false}
-    >
+    <section aria-label={gt({ context: "a learning path through the course map" })`Path`}>
       <div className="flex flex-col">
-        <ThreadDetailsControl
+        <button
+          type="button"
+          className="learn-panel-line font-semibold"
           aria-expanded={expanded}
           data-testid="learn-details-path-toggle"
           onClick={onToggle}
         >
-          <RouteIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-          <span className={cn("min-w-0 flex-1 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+          <ChevronDownIcon
+            aria-hidden="true"
+            className={cn("size-3.5 shrink-0", !expanded && "-rotate-90")}
+          />
+          <span className="min-w-0 flex-1 truncate">
             <T>Goal</T>
           </span>
           {!expanded && routeSteps.length > 0 ? (
@@ -305,17 +294,9 @@ export function PathSection({
               </span>
             </>
           ) : null}
-          <ChevronDownIcon
-            aria-hidden="true"
-            className={cn(
-              THREAD_DETAILS_PANEL_CHEVRON_CLASS,
-              "transition-transform",
-              !expanded && "-rotate-90",
-            )}
-          />
-        </ThreadDetailsControl>
+        </button>
         {expanded ? (
-          <div data-testid="learn-path-suggestions" className="flex flex-col gap-0.5">
+          <div data-testid="learn-path-suggestions" className="flex flex-col gap-0.5 px-1.5">
             {onOpenPretest ? (
               <ThreadDetailsControl
                 data-testid="learn-details-open-pretest"
@@ -450,7 +431,7 @@ export function PathSection({
           </div>
         ) : null}
       </div>
-    </ThreadDetailsSection>
+    </section>
   );
 }
 

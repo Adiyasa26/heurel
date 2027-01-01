@@ -2,6 +2,10 @@ import type { LearnLand } from "@heurel/contracts/learn";
 
 import {
   COAST_LEVELS,
+  learnIslandMark,
+  learnLessonInks,
+  learnIslandPaper,
+  traceHills,
   mixColor,
   paperGrain,
   smoothPath,
@@ -115,23 +119,6 @@ export function frameLearnIsland(sketch: LearnIslandSketch, size: number): Learn
   };
 }
 
-const HILL_LEVELS = [0.09, 0.19, 0.36, 0.6, 0.84, 1.06, 1.4] as const;
-const LANDS = {
-  dark: ["#ca8737", "#5889b1", "#b87599", "#68986a"],
-  light: ["#dea049", "#6da2c7", "#bf83a0", "#81b778"],
-} as const;
-const MARKS = {
-  dark: ["#f4c261", "#8cbde7", "#d4a2c1", "#a0ce92"],
-  light: ["#a4620e", "#396d99", "#98537a", "#447740"],
-} as const;
-
-/** The course's color where it stands alone, such as a dot on the overview. */
-export const learnIslandMark = (color: number, dark: boolean): string =>
-  MARKS[dark ? "dark" : "light"][color % 4]!;
-
-const softMin = (a: number, b: number, reach: number) =>
-  Math.min(a, b) - Math.max(0, reach - Math.abs(a - b)) ** 2 / (4 * reach);
-
 /** One link holds a chapter to its island; the others would fill the bays between chapters. */
 function shapingLinks({ chapterOf, links }: LearnIslandSketch) {
   const joined = new Set<number>();
@@ -147,27 +134,6 @@ function shapingLinks({ chapterOf, links }: LearnIslandSketch) {
     shaping.push([from, to]);
   }
   return shaping;
-}
-
-/** Land around `raised` lessons, with a margin of bare paper around all others. */
-function traceHills(
-  { add, coast }: ReturnType<typeof surveyIsland>,
-  points: ReadonlyArray<readonly [number, number]>,
-  raised: ReadonlySet<number>,
-) {
-  const hills = new Float32Array(coast.values.length);
-  const bare = new Float32Array(hills.length);
-  points.forEach((point, index) => {
-    if (raised.has(index)) add(hills, point, 2.4, (d) => Math.exp(-d / 0.61));
-    else add(bare, point, 2, (d) => Math.exp(-d / 0.3));
-  });
-  for (let index = 0; index < hills.length; index += 1) {
-    const peak = softMin(hills[index]! - bare[index]! * 0.79, (0.44 - bare[index]!) * 4, 0.64);
-    hills[index] = -softMin(peak, (0.92 - coast.values[index]!) * 2.15, 0.52);
-  }
-  return HILL_LEVELS.map((level) =>
-    smoothPath(traceLevel({ ...coast, values: hills }, -level, 0.7), 2),
-  );
 }
 
 /** What the tutor has written rises out of the dotted outline. */
@@ -213,9 +179,12 @@ export function paintLearnIsland(
   const done = new Set(isDraft ? [] : sketch.done);
   const isWhole = done.size > 0 && done.size === points.length;
   const ink = dark ? "#ead5b0" : "#785733";
-  const hue = LANDS[dark ? "dark" : "light"][sketch.color % 4]!;
-  const base = mixColor(inks.paper, dark ? "#816c55" : "#f3e0bf", 0.5);
-  const sand = mixColor(inks.paper, dark ? "#534437" : "#cbb089", 0.5);
+  const {
+    hue,
+    sand,
+    coast: layers,
+    hill,
+  } = learnIslandPaper(inks.paper, dark, sketch.color, isWhole);
 
   ctx.setTransform(
     unit,
@@ -252,16 +221,14 @@ export function paintLearnIsland(
     });
     ctx.restore();
   } else {
-    const shore = isWhole ? hue : base;
-    sheet(coast[0]!, mixColor(sand, shore, 0.28), 2.6, withAlpha(ink, done.size ? 0.24 : 0.65));
-    sheet(coast[1]!, mixColor(sand, shore, 0.5), 1.27, withAlpha(ink, 0.23));
-    sheet(coast[2]!, isWhole ? mixColor(base, hue, 0.59) : base, 1.14, withAlpha(ink, 0.25));
+    sheet(coast[0]!, layers[0]!, 2.6, withAlpha(ink, done.size ? 0.24 : 0.65));
+    sheet(coast[1]!, layers[1]!, 1.27, withAlpha(ink, 0.23));
+    sheet(coast[2]!, layers[2]!, 1.14, withAlpha(ink, 0.25));
     if (done.size > 0) {
       traceHills(survey, points, done).forEach((path, index) => {
-        const amount = (isWhole ? 0.49 : 0.23) + (isWhole ? 0.044 : 0.075) * index;
         sheet(
           path,
-          mixColor(base, hue, amount),
+          hill(index),
           index === 0 ? 0.32 : 0.76,
           withAlpha(index < 2 ? hue : ink, index === 0 ? 0.12 : 0.21),
         );
@@ -319,13 +286,8 @@ export function paintLearnIsland(
 
   const main = new Set(sketch.main);
   const mark = learnIslandMark(sketch.color, dark);
-  const pale = dark ? "#493c32" : "#fff4db";
-  const rim = mixColor(dark ? "#c8b79f" : "#806243", inks.ink, 0.44);
-  const land = mixColor(
-    dark ? "#403933" : "#ece1cc",
-    dark ? "#000000" : "#ffffff",
-    dark ? 0.4 : 0.66,
-  );
+  const { pale, rim, land: ground } = learnLessonInks(dark, inks.ink);
+  const land = mixColor(ground, dark ? "#000000" : "#ffffff", dark ? 0.4 : 0.66);
   const circle = (x: number, y: number, radius: number) => {
     ctx.beginPath();
     ctx.arc(x, y, radius, 0, Math.PI * 2);

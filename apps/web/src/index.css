@@ -3840,6 +3840,9 @@ code {
         var(--home-paper) center / max(2600px, 100%) max(1590px, 100%) no-repeat;
       will-change: transform;
     }
+    img[data-map="picture"]:not([src]) {
+      visibility: hidden;
+    }
     [data-flag] {
       font-size: 0.8125rem;
       background: linear-gradient(#fff3, transparent 40%, #55160012), var(--home-flag);
@@ -3959,7 +3962,12 @@ code {
         b {
           color: var(--foreground);
         }
-        &[aria-pressed="true"] {
+        &.learn-view[aria-pressed="true"] {
+          background: color-mix(in srgb, var(--foreground) 12%, transparent);
+          color: var(--foreground);
+          font-weight: 600;
+        }
+        &:not(.learn-view)[aria-pressed="true"] {
           background: var(--home-flag);
           color: var(--home-ink);
           b {
@@ -4015,6 +4023,15 @@ code {
         max-width: calc(100% - 12px);
         margin-top: calc(var(--strip) + 5px);
       }
+      .learn-left:has(.learn-course-details) {
+        overflow: visible;
+        .learn-panel-body:not([inert]) {
+          min-width: min(18rem, 100vw - 24px);
+          border-radius: 0 0 10px 10px;
+          background: var(--background);
+          box-shadow: var(--home-frame);
+        }
+      }
       &:has(.learn-middle:not(:empty)) .learn-panel-body:not([inert]) {
         margin-top: max(46px, calc(1.25rem + 16px));
       }
@@ -4057,6 +4074,49 @@ code {
     padding: 2px 6px 8px;
     font-size: 0.8125rem;
     overflow-wrap: anywhere;
+  }
+  .learn-notebook-paper {
+    box-shadow:
+      0 0 0 5px color-mix(in srgb, var(--home-glow) 60%, transparent),
+      0 0 0 10px color-mix(in srgb, var(--foreground) 4%, transparent),
+      0 14px 26px -8px #14080052;
+    @media (width < 640px) {
+      border-radius: 0;
+      box-shadow: none;
+      min-height: 100%;
+    }
+  }
+  .learn-course-details {
+    .learn-panel-line {
+      min-height: 32px;
+      gap: 12px;
+    }
+    .learn-chapter-lessons {
+      position: relative;
+      padding-bottom: 6px;
+      &::before {
+        content: "";
+        position: absolute;
+        inset-block: 15px 21px;
+        inset-inline-start: 14px;
+        border-left: 1px solid color-mix(in srgb, var(--muted-foreground) 45%, transparent);
+      }
+      button {
+        position: relative;
+        min-height: 30px;
+        > :first-child {
+          background-color: var(--background);
+          box-shadow: 0 0 0 2px var(--background);
+        }
+        > svg.rounded-full {
+          background-color: var(--course-mark);
+        }
+        &[aria-current] {
+          background: color-mix(in srgb, var(--primary) 16%, transparent);
+          font-weight: 600;
+        }
+      }
+    }
   }
   .learn-panel-label {
     font-size: 0.75rem;

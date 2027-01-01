@@ -1,7 +1,16 @@
-import { Activity, createContext, use, useDeferredValue, useEffect, useState } from "react";
-import type { ReactNode } from "react";
+import {
+  type ReactNode,
+  Activity,
+  createContext,
+  use,
+  useDeferredValue,
+  useEffect,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
+
 import { useSidebarMobile } from "../ui/sidebar";
+
 import { LearnCorner } from "./LearnCorner";
 import { LearnHomeTabs } from "./LearnHomeLists";
 import { LearnHomeView } from "./LearnHomeView";
@@ -11,6 +20,7 @@ import { useLearnHome } from "./useLearnHome";
 import { useLearnHomeLists } from "./useLearnHomeLists";
 import { LearnLibraryContext, type useLearnLibrary } from "./useLearnLibrary";
 
+export const CourseColorsContext = createContext<ReadonlyMap<string, number>>(new Map());
 export const CoursePanelContext = createContext<ReturnType<typeof useLearnPanel> | null>(null);
 type Spot = "head" | "body" | "middle" | "corner";
 const SpotsContext = createContext<Readonly<Record<Spot, HTMLElement | null>> | null>(null);
@@ -54,6 +64,12 @@ function Frame({
 }: FrameProps & { readonly studio: ReturnType<typeof useLearnLibrary> }) {
   const isHome = course === null;
   const home = useLearnHome(studio, isHome);
+  const colors = new Map<string, number>();
+  for (const { island } of home.entries) {
+    if (island.kind !== "course") continue;
+    colors.set(island.key, island.color);
+    if (island.course) colors.set(island.course.workspaceRoot, island.color);
+  }
   const panel = useLearnPanel(course);
   const lists = useLearnHomeLists(studio, home, !!panel.tab || !!panel.query.trim());
   const tab = useDeferredValue(panel.query.trim() ? null : panel.tab);
@@ -96,7 +112,9 @@ function Frame({
         <LearnHomeView studio={studio} home={home} list={list} />
       </Activity>
       <SpotsContext value={{ head, body, middle, corner }}>
-        <CoursePanelContext value={panel}>{children}</CoursePanelContext>
+        <CoursePanelContext value={panel}>
+          <CourseColorsContext value={colors}>{children}</CourseColorsContext>
+        </CoursePanelContext>
       </SpotsContext>
     </LearnShell>
   );

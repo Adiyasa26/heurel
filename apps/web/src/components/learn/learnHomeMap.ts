@@ -1,5 +1,6 @@
 import { observeResize } from "~/lib/observeResize";
-import { learnIslandMark, type LearnIslandFrame } from "./learnIslandPaint";
+import { learnIslandMark } from "./learnMapTerrain";
+import type { LearnIslandFrame } from "./learnIslandPaint";
 import type { LearnIslandJob } from "./learnIslandPicture";
 import {
   learnIslandPictureKey,

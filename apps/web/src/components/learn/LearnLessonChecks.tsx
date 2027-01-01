@@ -3,7 +3,6 @@ import type {
   LearnNodeDocument,
   LearnTreeNodeSummary,
 } from "@heurel/contracts/learn";
-
 import { T, useGT, Var } from "gt-react";
 import {
   BookOpenIcon,
@@ -19,16 +18,13 @@ import {
 import { useRef, useState } from "react";
 
 import { ThreadDetailsControl } from "~/components/chat/ThreadDetailsControl";
-
 import {
   THREAD_DETAILS_PANEL_CHEVRON_CLASS,
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
   THREAD_DETAILS_PANEL_ROW_CONTENT_CLASS,
 } from "~/components/chat/threadDetailsPanelStyles";
-
 import { Spinner } from "~/components/ui/spinner";
-
 import { cn } from "~/lib/utils";
 
 import {
@@ -38,10 +34,8 @@ import {
   learnCheckCriteria,
   learnTwinRepCheckCriteria,
 } from "./learnHandsOn.logic";
-
-import { LearnUngradedLabel } from "./LearnUngradedLabel";
-
 import { learnNodeVisual } from "./learnSkillTree.logic";
+import { LearnUngradedLabel } from "./LearnUngradedLabel";
 
 const CHECK_LIST_INITIAL_COUNT = 6;
 const CHECK_LIST_PAGE_COUNT = 12;

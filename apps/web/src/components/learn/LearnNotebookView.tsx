@@ -206,7 +206,7 @@ export function LearnNotebookView({
           </Button>
         ) : null}
       </div>
-      {notes.map(row)}
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">{notes.map(row)}</div>
     </section>
   );
 
@@ -215,9 +215,9 @@ export function LearnNotebookView({
       initialTop={place.scrollTop}
       onLeave={(scrollTop) => onPlaceChange({ scrollTop })}
     >
-      <div className="mx-auto w-full max-w-3xl px-6 pt-8 pb-16 text-sm">
+      <div className="learn-notebook-paper mx-auto w-full max-w-[708px] rounded-2xl bg-card px-5 sm:px-16 pt-9 pb-11 text-sm">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="me-auto text-2xl font-semibold tracking-tight">
+          <h2 className="me-auto text-2xs font-semibold tracking-widest text-muted-foreground uppercase">
             <T>Notebook</T>
           </h2>
           {items.length > 0 && !adding && chosen === null && notebook.createDraft !== undefined ? (
@@ -237,14 +237,29 @@ export function LearnNotebookView({
             </Button>
           ) : null}
           {shown.length > 0 && chosen === null ? <CopyNotes tree={tree} notes={shown} /> : null}
-          {items.length > 0 && !adding && chosen === null ? (
-            <Button type="button" size="sm" autoFocus={hasAdded} onClick={() => setAdding(true)}>
+          {!adding && chosen === null ? (
+            <Button
+              type="button"
+              variant="ghost-muted"
+              size="sm"
+              autoFocus={hasAdded}
+              onClick={() => setAdding(true)}
+            >
               <PlusIcon aria-hidden="true" />
               <T>Add note</T>
             </Button>
           ) : null}
         </div>
 
+        <h1
+          dir="auto"
+          className="mt-2.5 font-learn-display text-3xl leading-tight tracking-tight wrap-anywhere sm:text-4xl"
+        >
+          {tree.title}
+        </h1>
+        <p className="mt-2 mb-7 border-b border-border pb-5 font-learn-display text-lg text-muted-foreground italic">
+          <T>What you wrote down, in your own words.</T>
+        </p>
         {notebook.loadError !== null ? <LoadProblem notebook={notebook} /> : null}
         {notebook.isMoveUnfinished ? (
           <div
@@ -291,16 +306,6 @@ export function LearnNotebookView({
                 <div className="flex flex-wrap justify-center gap-2">
                   <Button type="button" size="sm" onClick={() => onOpenLesson()}>
                     <T>Go to your lesson</T>
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    autoFocus={hasAdded}
-                    onClick={() => setAdding(true)}
-                  >
-                    <PlusIcon aria-hidden="true" />
-                    <T>Add note</T>
                   </Button>
                 </div>
               </EmptyContent>
@@ -354,7 +359,7 @@ export function LearnNotebookView({
                 <h3 className="font-medium">
                   <T>Course notes</T>
                 </h3>
-                {courseNotes.map(row)}
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">{courseNotes.map(row)}</div>
               </section>
             ) : null}
             {chapters.length === 1 && chapters[0]?.title === null
@@ -398,7 +403,7 @@ export function LearnNotebookView({
                 <p className="text-xs text-muted-foreground">
                   <T>The course no longer has the text these notes are about.</T>
                 </p>
-                {changed.map(row)}
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">{changed.map(row)}</div>
               </section>
             ) : null}
           </>
@@ -573,7 +578,7 @@ function NotebookScroller({
       ref={ref}
       data-testid="learn-notebook"
       tabIndex={-1}
-      className="min-h-0 outline-none flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+      className="min-h-0 outline-none flex-1 overflow-y-auto px-4 pt-1 pb-14 [scrollbar-gutter:stable_both-edges] max-sm:px-0 max-sm:pt-0"
     >
       {children}
     </div>
@@ -880,7 +885,7 @@ function NotebookNote({
 
   if (choice !== null && !editing) {
     return (
-      <label className="flex min-w-0 cursor-pointer items-start gap-3 border-b border-border/50 py-3 last:border-b-0">
+      <label className="flex min-w-0 cursor-pointer items-start gap-3 rounded-xl bg-background p-3.5">
         <Checkbox className="mt-0.5" checked={choice.isChosen} onCheckedChange={choice.onChange} />
         <span className="flex min-w-0 flex-1 flex-col gap-1.5">
           {heading}
@@ -900,7 +905,7 @@ function NotebookNote({
       ref={ref}
       tabIndex={-1}
       data-learn-notebook-note={note.id}
-      className="flex min-w-0 outline-none focus:bg-control-hover flex-col gap-1.5 border-b border-border/50 py-3 last:border-b-0"
+      className="flex min-w-0 outline-none focus:bg-control-hover flex-col gap-1.5 rounded-xl bg-background p-3.5"
     >
       {editing && note.kind === "note" ? (
         <LearnNoteForm
