@@ -39,13 +39,12 @@ export interface LearnPanelProps {
 export function LearnPanel(props: LearnPanelProps) {
   const { studio, home, panel, lists } = props;
   const gt = useGT();
-  const { open, toggle, input: inputRef, query, text, tab } = panel;
+  const { open, toggle, input: inputRef, query, text, tab, isSearching, setSearching } = panel;
   const keys = useAtomValue(primaryServerKeybindingsAtom);
   const shortcut = shortcutLabelForCommand(keys, "sidebar.toggle");
   const label = open ? gt`Close course panel` : gt`Show your courses`;
   const body = useRef<HTMLDivElement>(null);
-  const [searching, setSearching] = useState(false);
-  const custom = props.head !== undefined && !(open && searching);
+  const custom = props.head !== undefined && !(open && isSearching);
   const waiting = home.entries.some(
     (e) =>
       e.kind !== "free" &&
@@ -58,7 +57,6 @@ export function LearnPanel(props: LearnPanelProps) {
   const Arrow = open ? ChevronUpIcon : ChevronDownIcon;
   const words = query.trim();
   const library = open && !words && !tab;
-  if (!open && searching) setSearching(false);
   const move = (event: KeyboardEvent) => {
     if (
       event.defaultPrevented ||
@@ -107,7 +105,7 @@ export function LearnPanel(props: LearnPanelProps) {
           <input
             ref={(node) => {
               inputRef.current = node;
-              if (node && searching) node.focus();
+              if (node && isSearching) node.focus();
             }}
             role="combobox"
             aria-label={gt`Search courses and lessons`}

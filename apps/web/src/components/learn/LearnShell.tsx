@@ -52,7 +52,8 @@ function readPanel() {
   }
 }
 
-export function useLearnPanel() {
+/** `page` says what is on screen: another course or draft ends a search and closes an open list. */
+export function useLearnPanel(page: string | null) {
   const router = useRouter();
   const [open, setOpen] = useState(readPanel);
   const [text, setQuery] = useState("");
@@ -60,6 +61,8 @@ export function useLearnPanel() {
   const [tab, setTab] = useState<LearnHomeTab | null>(null);
   const [idea, setIdea] = useState<string | null>(null);
   const [isLinking, setLinking] = useState(false);
+  const [isSearching, setSearching] = useState(false);
+  const [shown, setShown] = useState(page);
   const origin = useRef<HTMLElement | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -93,7 +96,12 @@ export function useLearnPanel() {
     setTab(null);
     setIdea(null);
     setLinking(false);
+    setSearching(false);
   };
+  if (shown !== page) {
+    setShown(page);
+    clear();
+  }
   const toggle = useStableCallback(() => {
     if (!open) {
       show();
@@ -159,7 +167,8 @@ export function useLearnPanel() {
     choose,
     isLinking,
     linkLessons,
-    clear,
+    isSearching,
+    setSearching,
     toggle,
     show,
     input,

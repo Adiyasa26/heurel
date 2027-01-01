@@ -53,12 +53,7 @@ function Frame({
 }: FrameProps & { readonly studio: ReturnType<typeof useLearnLibrary> }) {
   const isHome = course === null;
   const home = useLearnHome(studio, isHome);
-  const panel = useLearnPanel();
-  const [shown, setShown] = useState(course);
-  if (shown !== course) {
-    setShown(course);
-    panel.clear();
-  }
+  const panel = useLearnPanel(course);
   const lists = useLearnHomeLists(studio, home, !!panel.tab || !!panel.query.trim());
   const tab = useDeferredValue(panel.query.trim() ? null : panel.tab);
   const selected = useDeferredValue(panel.idea);
@@ -78,7 +73,6 @@ function Frame({
       middleRef={setMiddle}
       left={
         <LearnPanel
-          key={course}
           studio={studio}
           panel={panel}
           home={home}

@@ -1542,13 +1542,10 @@ describe("LearnWorkspaceView", () => {
     }
     await using screen = await render(<Planner />, { router: "/learn/new" });
     const header = screen.getByRole("button", { name: /All courses, / });
-    const home = header;
-    const add = screen.getByRole("button", { name: "New course" }).first();
     await expect.element(header.getByText("New course")).toBeVisible();
     await expect
       .element(screen.getByRole("heading", { level: 1 }))
       .toHaveTextContent("What would you like to learn?");
-    await expect.element(home).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Search", exact: true }));
     await userEvent.fill(screen.getByRole("combobox"), "Reading");
     await userEvent.click(screen.getByRole("button", { name: /^Reading music/ }).last());
@@ -1560,9 +1557,10 @@ describe("LearnWorkspaceView", () => {
     await expect
       .element(screen.getByRole("heading", { level: 1 }))
       .toHaveTextContent("Ready to create your course");
-    await userEvent.click(add);
+    await userEvent.click(screen.getByRole("button", { name: "Search", exact: true }));
+    await userEvent.click(screen.getByRole("button", { name: "New course", exact: true }));
     await expect.poll(() => screen.router?.state.location.search).toEqual({ env: ENVIRONMENT });
-    await userEvent.click(home);
+    await userEvent.click(screen.getByRole("button", { name: "Heurel, all courses" }));
     await expect.poll(() => screen.router?.state.location.pathname).toBe("/learn");
     expect(screen.router?.state.location.search).toEqual({ env: ENVIRONMENT });
   });

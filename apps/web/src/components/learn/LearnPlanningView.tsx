@@ -163,7 +163,7 @@ function PlanningShell({
   children: React.ReactNode;
 }) {
   const home = useLearnHome(studio, false);
-  const panel = useLearnPanel();
+  const panel = useLearnPanel(draft?.id ?? null);
   const lists = useLearnHomeLists(studio, home, !!panel.tab || !!panel.query.trim());
   const progress = useLearnMaking(studio.environmentId, draft);
   const entry = home.entries.find((e) => e.kind === "draft" && e.island.draft.id === draft?.id);
