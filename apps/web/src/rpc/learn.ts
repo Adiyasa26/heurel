@@ -563,6 +563,7 @@ const learnEnvironment = {
 
 /** Library Home's snapshot query atom, keyed `{ environmentId, input: {} }`. */
 export const learnLibraryQuery = learnEnvironment.listLibraryQuery;
+export const learnLandQuery = learnEnvironment.landQuery;
 export const learnTreeQuery = learnEnvironment.getTreeQuery;
 export const learnProfileQuery = learnEnvironment.getProfileQuery;
 

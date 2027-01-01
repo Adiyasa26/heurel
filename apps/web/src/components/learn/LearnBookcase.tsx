@@ -6,7 +6,8 @@ import { LearnShelfDrag, SortableVolume, type ShelfItem } from "./LearnShelfDrag
 import { shelfKey, sortLearnShelf } from "./learnLibrary.logic";
 import { LearnShelfWatch } from "./learnShelfWatch";
 import type { useLearnLibrary } from "./useLearnLibrary";
-import { type CurrentLearnCourse, type LearnVolume, useLearnShelves } from "./useLearnShelves";
+import type { CurrentLearnCourse } from "./learnCurrentCourse";
+import { type LearnVolume, useLearnShelves } from "./useLearnShelves";
 
 const BOOK_GAP = 2;
 const COVER_MARGIN = 5;

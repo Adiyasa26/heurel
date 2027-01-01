@@ -22,6 +22,7 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   type LearnCallResult,
   type LearnLibraryRpcClient,
+  learnLandQuery,
   learnLibraryQuery,
   subscribeLearnDrafts,
   subscribeLearnWriting,
@@ -34,6 +35,7 @@ import { useTypedDraft } from "./learnUnsentTopic";
 
 export function refreshLearnLibrary(environmentId: EnvironmentId) {
   appAtomRegistry.refresh(learnLibraryQuery({ environmentId, input: {} }));
+  appAtomRegistry.refresh(learnLandQuery({ environmentId, input: { live: false } }));
 }
 
 export function resumeSearch(env: EnvironmentId, resume: LearnLibraryResumeTarget) {

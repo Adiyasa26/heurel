@@ -1,6 +1,5 @@
 import { scopeThreadRef } from "@heurel/client-runtime/environment";
 import {
-  findLearnCourseWriting,
   isLearnChapterWritingOpen,
   isLearnChapterWritingPaused,
   type LearnWritingState,
@@ -8,7 +7,6 @@ import {
 import { resolvePendingThreadAttention } from "@heurel/client-runtime/state/thread-requests";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { LearnDraft, LearnLibraryCourse } from "@heurel/contracts/learn";
-import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useChildThreadInputs, useQuietThreadShell } from "~/state/entities";
 import { LearnBook, type LearnBookCoverAction, type LearnBookStatusTag } from "./LearnBookSpine";
@@ -21,57 +19,17 @@ import {
   shelfKey,
   sortLearnShelf,
 } from "./learnLibrary.logic";
-import { isSameLearnWorkspaceRoot } from "./learnPane.logic";
+import {
+  courseWriting,
+  isReadableLearnCourse,
+  type CurrentLearnCourse,
+} from "./learnCurrentCourse";
 import { useLearnAgent } from "./useLearnAgent";
-import { learnRequestError, resumeSearch, type useLearnLibrary } from "./useLearnLibrary";
+import { learnRequestError, type useLearnLibrary } from "./useLearnLibrary";
 import { useLearnVolumeMenu } from "./useLearnVolumeMenu";
 
 export type LearnVolume = LearnDraft | LearnLibraryCourse;
 type Studio = ReturnType<typeof useLearnLibrary>;
-
-const isReadableLearnCourse = (course: LearnLibraryCourse) =>
-  course.issue !== "missing_folder" && course.issue !== "unreadable";
-
-const courseWriting = (state: LearnWritingState | null | undefined, course: LearnLibraryCourse) =>
-  state != null
-    ? findLearnCourseWriting(state, course)
-    : course.writing?.moved === true
-      ? undefined
-      : course.writing;
-
-/** The course to go on with, or the only course of a new library, and how to open it. */
-export function useCurrentLearnCourse(studio: Studio) {
-  const navigate = useNavigate();
-  const { library, groups, environmentId } = studio;
-  const readable = [...groups.active, ...groups.completed].filter(isReadableLearnCourse);
-  const resume = library?.resume;
-  const last =
-    resume &&
-    readable.find(
-      (course) =>
-        course.courseUid === resume.courseUid &&
-        isSameLearnWorkspaceRoot(course.workspaceRoot, resume.workspaceRoot),
-    );
-  if (last)
-    return {
-      course: last,
-      action: "resume",
-      lesson: resume.nodeTitle ?? resume.nodeSlug,
-      open: () => void navigate({ to: "/learn", search: resumeSearch(environmentId, resume) }),
-    } as const;
-  const only = readable.length === 1 ? readable[0] : undefined;
-  const isUntouched = only?.status === "active" && !only.lastActiveAt && !only.resultsIssue;
-  return !resume && isUntouched
-    ? ({
-        course: only,
-        action: "start",
-        lesson: only.nextNodeTitle,
-        open: () => void studio.openCourse(only),
-      } as const)
-    : null;
-}
-
-export type CurrentLearnCourse = NonNullable<ReturnType<typeof useCurrentLearnCourse>>;
 
 function LearnLibraryCourseBook({
   environmentId,

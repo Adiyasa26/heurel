@@ -15,7 +15,7 @@ import { LearnLibraryCrumb } from "./LearnLibraryCrumb";
 import { LearnPageHeader } from "./LearnPageHeader";
 import { createLearnShelfWatch, LearnShelfWatch } from "./learnShelfWatch";
 import { LearnLibraryContext } from "./useLearnLibrary";
-import { useCurrentLearnCourse } from "./useLearnShelves";
+import { useCurrentLearnCourse } from "./learnCurrentCourse";
 
 // Libraries seen empty since the app started: the first thing that lands in one unfolds its case.
 const seenEmpty = new Set<EnvironmentId>();

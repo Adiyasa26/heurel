@@ -337,7 +337,7 @@ const make = Effect.gen(function* () {
     };
   });
 
-  /** What tutors have laid out so far, by draft. Read again by each live answer. */
+  /** What tutors have laid out so far, by draft. */
   const outlines = new Map<string, LearnKnowledgeStore.LearnIslandFacts>();
 
   const readOutlines = Effect.fn("LearnKnowledge.readOutlines")(function* (
@@ -367,12 +367,10 @@ const make = Effect.gen(function* () {
   const getLand: LearnKnowledge["Service"]["getLand"] = Effect.fn("LearnKnowledge.getLand")(
     function* ({ live }) {
       const liveCourses = live ? yield* refreshedCourses : undefined;
-      if (live) {
-        yield* readOutlines((yield* drafts.list).filter((draft) => draft.phase !== "ready"));
-      }
       const registered = yield* registry.list;
       const allDrafts = yield* drafts.list;
       const unfinished = allDrafts.filter((draft) => draft.phase !== "ready");
+      yield* readOutlines(unfinished);
       const pending = new Set<string>(
         unfinished.flatMap(({ destination }) =>
           destination === undefined ? [] : [destination.courseUid],
