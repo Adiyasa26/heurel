@@ -364,7 +364,7 @@ function labelBox(
   };
 }
 
-export type LearnSkillTreeMode = "path" | "graph";
+export type LearnSkillTreeMode = "graph";
 
 export interface LearnSkillTreeGeometryOptions {
   readonly mode?: LearnSkillTreeMode | undefined;
@@ -627,53 +627,12 @@ function normalizeGraphRelationships(
   return result;
 }
 
-function resolveLinearPathSlugs(
-  nodes: ReadonlyArray<LearnTreeNodeSummary>,
-  bySlug: ReadonlyMap<string, LearnTreeNodeSummary>,
-  options?: Pick<LearnSkillTreeGeometryOptions, "routeSlugs" | "routeGoalSlug" | "recommendedGoal">,
-): ReadonlyArray<string> {
-  if (nodes.length === 0) return [];
-  const savedSlugs: string[] = [];
-  const seen = new Set<string>();
-  for (const slug of options?.routeSlugs ?? []) {
-    if (!bySlug.has(slug) || seen.has(slug)) continue;
-    seen.add(slug);
-    savedSlugs.push(slug);
-  }
-  if (savedSlugs.length > 0) return savedSlugs;
-  if (options?.routeGoalSlug) {
-    const goalRoute = buildLearnRouteSlugs(nodes, options.routeGoalSlug);
-    if (goalRoute.length > 0) return goalRoute;
-  }
-  const recommendedGoal = resolveLearnRecommendedGoal(nodes, options?.recommendedGoal ?? undefined);
-  return recommendedGoal !== null ? buildLearnRouteSlugs(nodes, recommendedGoal) : [];
-}
-
 function buildGeometryCacheKey(
   mode: LearnSkillTreeMode | undefined,
   nodes: ReadonlyArray<LearnTreeNodeSummary>,
   clusters: ReadonlyArray<LearnCluster> | undefined,
   relationships: ReadonlyArray<LearnKnowledgeRelationship>,
-  pathSlugs: ReadonlyArray<string>,
 ): string {
-  if (mode === "path") {
-    const bySlug = new Map(nodes.map((node) => [node.slug, node]));
-    const orderedShape = pathSlugs.flatMap((slug) => {
-      const node = bySlug.get(slug);
-      return node === undefined
-        ? []
-        : [
-            [
-              node.slug,
-              node.title,
-              node.landmark === true ? 1 : 0,
-              node.role ?? "",
-              node.isOverlaySplit ? 1 : 0,
-            ],
-          ];
-    });
-    return JSON.stringify(["path", orderedShape]);
-  }
   const nodeShape = nodes.map((node) => [
     node.slug,
     node.title,
@@ -734,86 +693,6 @@ function hydrateCachedGeometry(
   };
 }
 
-/**
- * Single centered top-to-bottom sequence with consecutive edges only (no branches or cross-links).
- */
-function layoutLinearPath(
-  bySlug: ReadonlyMap<string, LearnTreeNodeSummary>,
-  pathSlugs: ReadonlyArray<string>,
-): LearnSkillTreeGeometry {
-  const sequence = pathSlugs.flatMap((slug) => {
-    const node = bySlug.get(slug);
-    if (node === undefined) return [];
-    const size = learnSkillTokenSize(node);
-    const label = labelBox(node, size);
-    return [{ node, size, label, halfWidth: Math.max(size, label.width) / 2 }];
-  });
-  if (sequence.length === 0) {
-    return {
-      mode: "path",
-      nodes: [],
-      edges: [],
-      width: PADDING * 2,
-      height: PADDING * 2,
-    };
-  }
-  const maxHalfWidth = Math.max(...sequence.map((entry) => entry.halfWidth));
-  const centerX = roundCoord(PADDING + maxHalfWidth);
-  const startCenterY = PADDING + LEARN_SKILL_LANDMARK_SIZE / 2;
-  let bottom = 0;
-  const placed: LearnSkillTreeGeometryNode[] = sequence.map((entry, index) => {
-    const cy = startCenterY + index * RANK_GAP;
-    const x = roundCoord(centerX - entry.size / 2);
-    const y = roundCoord(cy - entry.size / 2);
-    bottom = Math.max(bottom, y + entry.size + LEARN_SKILL_LABEL_GAP + entry.label.height);
-    return {
-      node: entry.node,
-      tier: index,
-      x,
-      y,
-      width: entry.size,
-      height: entry.size,
-      size: entry.size,
-      labelWidth: entry.label.width,
-      labelHeight: entry.label.height,
-      role: resolveLearnNodeRole(entry.node),
-    };
-  });
-
-  const edges: LearnSkillTreeGeometryEdge[] = [];
-  for (let index = 0; index < placed.length - 1; index += 1) {
-    const source = placed[index]!;
-    const target = placed[index + 1]!;
-    const id = `${source.node.slug}->${target.node.slug}`;
-    const labelBottom = source.y + source.size + LEARN_SKILL_LABEL_GAP + source.labelHeight;
-    const points: LearnSkillTreePoint[] = [
-      { x: centerX, y: roundCoord(source.y + source.size) },
-      ...(target.y > labelBottom ? [{ x: centerX, y: roundCoord(labelBottom) }] : []),
-      { x: centerX, y: target.y },
-    ];
-    edges.push({
-      id,
-      from: source.node.slug,
-      to: target.node.slug,
-      points,
-      path: edgePath(points) ?? "",
-    });
-  }
-
-  return {
-    mode: "path",
-    nodes: placed,
-    edges,
-    width: roundCoord(centerX + maxHalfWidth + PADDING),
-    height: roundCoord(bottom + PADDING),
-  };
-}
-
-/**
- * The course as a linear Path, a Graph of chapters on one island, or (when `mode` is omitted)
- * the legacy ranked/grouped DAG map. Positions depend on structural shape alone, never status
- * or selection, so cached geometry is reused across status and selection updates.
- */
 export function layoutLearnSkillTreeGeometry(
   nodes: ReadonlyArray<LearnTreeNodeSummary>,
   clusters?: ReadonlyArray<LearnCluster>,
@@ -830,7 +709,6 @@ export function layoutLearnSkillTreeGeometry(
     };
   }
   const bySlug = new Map(nodes.map((node) => [node.slug, node]));
-  const pathSlugs = mode === "path" ? resolveLinearPathSlugs(nodes, bySlug, options) : [];
   const relationships =
     mode === "graph" ? normalizeGraphRelationships(options?.relationships, bySlug) : [];
   const previousPositions = mode === "graph" ? options?.previousPositions : undefined;
@@ -841,9 +719,7 @@ export function layoutLearnSkillTreeGeometry(
       const point = previousPositions.get(node.slug);
       return point !== undefined && Number.isFinite(point.x) && Number.isFinite(point.y);
     });
-  const cacheKey = isWarmGraph
-    ? null
-    : buildGeometryCacheKey(mode, nodes, clusters, relationships, pathSlugs);
+  const cacheKey = isWarmGraph ? null : buildGeometryCacheKey(mode, nodes, clusters, relationships);
   if (cacheKey !== null) {
     const cached = geometryCache.get(cacheKey);
     if (cached !== undefined && cached.mode === mode) {
@@ -852,9 +728,7 @@ export function layoutLearnSkillTreeGeometry(
       return hydrateCachedGeometry(cached, bySlug, clusters);
     }
   }
-  if (mode === "path") {
-    return cacheGeometry(cacheKey!, layoutLinearPath(bySlug, pathSlugs));
-  }
+
   const authored = new Map(nodes.map((node, index) => [node.slug, index]));
   const prereqsBySlug = new Map<string, ReadonlyArray<string>>();
   const dependents = new Map<string, string[]>();
@@ -1408,23 +1282,6 @@ const edgePath = line<LearnSkillTreePoint>()
   .curve(curveBumpY)
   .digits(1);
 
-function geometryMatchesPathSlugs(
-  geometry: LearnSkillTreeGeometry,
-  pathSlugs: ReadonlyArray<string>,
-): boolean {
-  return (
-    geometry.mode === "path" &&
-    geometry.nodes.length === pathSlugs.length &&
-    geometry.nodes.every((entry, index) => entry.node.slug === pathSlugs[index])
-  );
-}
-
-/**
- * Status, selection and route on top of the geometry, so selecting a node never lays the map out
- * again. Path mode renders one vertical linear sequence; Graph mode keeps the whole constellation
- * visible and highlights the selection with its immediate neighbors; omitted mode preserves the
- * legacy ranked/grouped DAG map.
- */
 export function layoutLearnSkillTree(
   nodes: ReadonlyArray<LearnTreeNodeSummary>,
   selectedSlug: string | null,
@@ -1444,29 +1301,22 @@ export function layoutLearnSkillTree(
   const routeSlugs: ReadonlyArray<string> =
     mode === "graph"
       ? []
-      : mode === "path"
-        ? resolveLinearPathSlugs(nodes, bySlug, options)
-        : savedSlugs.length > 0
-          ? savedSlugs
-          : options?.routeGoalSlug
-            ? buildLearnRouteSlugs(nodes, options.routeGoalSlug)
-            : [];
-  const canReuseGeometry =
-    geometry !== undefined &&
-    (mode === "path" ? geometryMatchesPathSlugs(geometry, routeSlugs) : geometry.mode === mode);
+      : savedSlugs.length > 0
+        ? savedSlugs
+        : options?.routeGoalSlug
+          ? buildLearnRouteSlugs(nodes, options.routeGoalSlug)
+          : [];
+  const canReuseGeometry = geometry !== undefined && geometry.mode === mode;
   const resolvedGeometry = canReuseGeometry
     ? geometry
     : layoutLearnSkillTreeGeometry(nodes, options?.clusters, {
         mode,
         relationships: options?.relationships,
         previousPositions: options?.previousPositions,
-        ...(mode === "path" ? { routeSlugs } : {}),
       });
   const inRouteMode = routeSlugs.length > 0;
   const routeStepBySlug = new Map(routeSlugs.map((slug, index) => [slug, index + 1]));
   const activeSelection = selectedSlug !== null && bySlug.has(selectedSlug) ? selectedSlug : null;
-  const selectedPathStep =
-    mode === "path" && activeSelection !== null ? routeStepBySlug.get(activeSelection) : undefined;
   const ancestorSlugs: ReadonlySet<string> =
     activeSelection !== null
       ? collectLearnTransitivePrerequisites(nodes, activeSelection)
@@ -1501,15 +1351,9 @@ export function layoutLearnSkillTree(
       done: isLearnNodeDone(node),
       onSpine: spineSlugs.has(node.slug),
       inSelectedRoute:
-        mode === "path"
-          ? selectedPathStep !== undefined &&
-            routeStep !== undefined &&
-            routeStep <= selectedPathStep
-          : activeSelection !== null &&
-            (node.slug === activeSelection ||
-              (mode === "graph"
-                ? selectedNeighborSlugs.has(node.slug)
-                : ancestorSlugs.has(node.slug))),
+        activeSelection !== null &&
+        (node.slug === activeSelection ||
+          (mode === "graph" ? selectedNeighborSlugs.has(node.slug) : ancestorSlugs.has(node.slug))),
       inRoute: !inRouteMode || routeStep !== undefined,
       ...(routeStep === undefined ? {} : { routeStep }),
     };
@@ -1540,36 +1384,6 @@ export function layoutLearnSkillTree(
             : activeSelection === null && walked
               ? "normal"
               : "faint",
-          walked,
-          isSide: source.role === "side" || target.role === "side",
-          inRoute: true,
-        },
-      ];
-    }
-    if (mode === "path") {
-      const fromStep = source.routeStep;
-      const toStep = target.routeStep;
-      const highlightKind: LearnSkillTreeEdgeHighlight =
-        selectedPathStep !== undefined && fromStep !== undefined && toStep !== undefined
-          ? toStep <= selectedPathStep
-            ? "prereq"
-            : fromStep === selectedPathStep
-              ? "unlocks"
-              : spineSlugs.has(edge.from) && spineSlugs.has(edge.to)
-                ? "spine"
-                : "none"
-          : "prereq";
-      return [
-        {
-          ...edge,
-          highlightKind,
-          highlighted: highlightKind === "prereq" || highlightKind === "unlocks",
-          emphasis:
-            highlightKind === "prereq" || highlightKind === "unlocks"
-              ? "strong"
-              : highlightKind === "spine" || walked
-                ? "normal"
-                : "faint",
           walked,
           isSide: source.role === "side" || target.role === "side",
           inRoute: true,

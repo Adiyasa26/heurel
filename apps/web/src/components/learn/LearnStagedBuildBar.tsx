@@ -1416,7 +1416,7 @@ export function LearnCourseWritingStatus({
           {primary && (
             <Button
               ref={primaryRef}
-              size="xs"
+              size="compact"
               variant="link"
               data-testid="learn-course-writing-action"
               aria-label={primary.ariaLabel}

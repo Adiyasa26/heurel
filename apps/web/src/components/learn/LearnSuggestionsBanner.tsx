@@ -18,6 +18,7 @@ import { PatchBodyPreview } from "./LearnPatchProposalCard";
 interface LearnSuggestionsBannerProps {
   readonly tree: LearnTreeSnapshot;
   readonly suggestions: ReadonlyArray<LearnPatchRecord>;
+  readonly inline?: boolean;
   readonly canResolve: boolean;
   readonly busyPatchId: string | null;
   readonly onResolve: (patch: LearnPatchRecord, action: "accept" | "discard") => void;
@@ -27,6 +28,7 @@ interface LearnSuggestionsBannerProps {
 export function LearnSuggestionsBanner({
   tree,
   suggestions,
+  inline = false,
   canResolve,
   busyPatchId,
   onResolve,
@@ -50,10 +52,10 @@ export function LearnSuggestionsBanner({
   const decisions = canResolve ? (
     <>
       <Button size="xs" disabled={disabled} onClick={() => decide("accept")}>
-        {isLesson ? <T>Add lesson</T> : <T>Add to lesson</T>}
+        {inline ? <T>Add</T> : isLesson ? <T>Add lesson</T> : <T>Add to lesson</T>}
       </Button>
       <Button size="xs" variant="ghost-muted" disabled={disabled} onClick={() => decide("discard")}>
-        <T>Dismiss</T>
+        {inline ? <T>Not now</T> : <T>Dismiss</T>}
       </Button>
     </>
   ) : null;
@@ -62,32 +64,54 @@ export function LearnSuggestionsBanner({
     <section
       data-testid="learn-suggestions-banner"
       aria-label={gt`Suggestion from your tutor`}
-      className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border/60 bg-card/85 px-5 py-2.5 text-xs"
+      className={
+        inline
+          ? "flex flex-col items-start gap-1 text-xs"
+          : "flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border/60 bg-card/85 px-5 py-2.5 text-xs"
+      }
     >
-      <div className="min-w-0 space-y-0.5">
-        <p className="font-medium text-foreground">
-          {isLesson ? (
-            <T>
-              Your tutor suggests an extra lesson: <Var name="title">{title}</Var>
-            </T>
-          ) : (
-            <T>
-              Your tutor suggests something extra for <Var name="lesson">{lesson}</Var>:{" "}
-              <Var name="title">{title}</Var>
-            </T>
-          )}
-        </p>
-        {why ? <p className="text-muted-foreground">{why}</p> : null}
-        {suggestions.length > 1 ? (
-          <p className="text-muted-foreground tabular-nums">
-            {gt`More suggestions after this one: ${{ count: suggestions.length - 1 }}`}
+      {inline ? (
+        <button
+          type="button"
+          className="max-w-full cursor-pointer text-start hover:underline"
+          aria-label={gt`Preview`}
+          onClick={() => setPreviewId(suggestion.id)}
+        >
+          <span className="block truncate text-muted-foreground">
+            <T>Tutor suggests</T>
+          </span>
+          <b dir="auto" className="line-clamp-2 wrap-anywhere">
+            {title}
+          </b>
+        </button>
+      ) : (
+        <div className="min-w-0 space-y-0.5">
+          <p className="font-medium text-foreground">
+            {isLesson ? (
+              <T>
+                Your tutor suggests an extra lesson: <Var name="title">{title}</Var>
+              </T>
+            ) : (
+              <T>
+                Your tutor suggests something extra for <Var name="lesson">{lesson}</Var>:{" "}
+                <Var name="title">{title}</Var>
+              </T>
+            )}
           </p>
-        ) : null}
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        <Button size="xs" variant="outline" onClick={() => setPreviewId(suggestion.id)}>
-          <T>Preview</T>
-        </Button>
+          {why ? <p className="text-muted-foreground">{why}</p> : null}
+          {suggestions.length > 1 ? (
+            <p className="text-muted-foreground tabular-nums">
+              {gt`More suggestions after this one: ${{ count: suggestions.length - 1 }}`}
+            </p>
+          ) : null}
+        </div>
+      )}
+      <div className="flex max-w-full flex-wrap items-center gap-1">
+        {!inline && (
+          <Button size="xs" variant="outline" onClick={() => setPreviewId(suggestion.id)}>
+            <T>Preview</T>
+          </Button>
+        )}
         {decisions}
       </div>
       <Dialog

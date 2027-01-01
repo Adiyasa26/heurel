@@ -117,11 +117,15 @@ export function useLearnPanel(page: string | null) {
       /* Storage can be disabled. */
     }
     const previous = origin.current;
+    // A course's title takes the search field's place again, so the field cannot keep the focus.
+    const field = page === null ? input.current : null;
     const back =
-      previous?.isConnected && previous !== document.body
+      previous?.isConnected &&
+      previous !== document.body &&
+      (previous !== input.current || previous === field)
         ? previous
-        : (input.current ??
-          document.querySelector<HTMLElement>('[aria-controls="learn-panel-body"]'));
+        : (field ??
+          document.querySelector<HTMLElement>('button[aria-controls="learn-panel-body"]'));
     back?.focus({ preventScroll: true });
   });
   const escape = useStableCallback((event: KeyboardEvent) => {

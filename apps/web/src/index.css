@@ -4075,6 +4075,90 @@ code {
     font-size: 0.8125rem;
     overflow-wrap: anywhere;
   }
+  .learn-path {
+    /* A line between two lessons ends at a name and goes on behind it. */
+    .learn-path-cut {
+      background: var(--path-paper);
+      box-shadow: 0 0 0 0.375rem var(--path-paper);
+    }
+    .learn-path-chapter {
+      font-size: 0.6875rem;
+      line-height: 1.125rem;
+      letter-spacing: 0.14em;
+    }
+    .learn-path-heading {
+      font-size: 2.3125rem;
+      line-height: 2.625rem;
+      letter-spacing: -0.03em;
+    }
+    .learn-path-emphasis {
+      font-size: 0.8125rem;
+    }
+    .learn-path-now {
+      font-size: 2.1875rem;
+      line-height: 2.4375rem;
+    }
+    .learn-path-long {
+      font-size: 1.5rem;
+      line-height: 1.6875rem;
+    }
+    .learn-path-name {
+      max-width: min(100%, 12.8125rem);
+      font-size: 1rem;
+      line-height: 1.3125rem;
+    }
+    --path-muted: #665640;
+    --path-line: #977549;
+    --path-strong: #a53413;
+    --path-paper: #f6efde;
+    background: var(--path-paper);
+    @variant dark {
+      --path-muted: #c6b8a7;
+      --path-line: #a38a6d;
+      --path-strong: #ff9c68;
+      --path-paper: #27221e;
+    }
+    &[data-away] {
+      opacity: 0;
+      visibility: hidden;
+    }
+    &[data-moving] {
+      visibility: visible;
+      transition: opacity 440ms ease;
+      canvas {
+        visibility: hidden;
+      }
+    }
+    button {
+      cursor: pointer;
+      &:focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: -2px;
+      }
+    }
+  }
+  .learn-path-scroll {
+    position: absolute;
+    inset: max(52px, 3.25rem) 0 52px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    overflow-anchor: none;
+    scroll-padding-block: 56px;
+    scrollbar-width: thin;
+    mask-image: linear-gradient(transparent, black 26px, black calc(100% - 22px), transparent);
+    &::before,
+    &::after {
+      content: "";
+      display: block;
+      height: max(0px, 50% - 135px);
+    }
+    @media (width < 890px) {
+      top: max(92px, 6rem);
+    }
+  }
+  [data-flying] [data-graph] > div > div {
+    visibility: hidden;
+  }
   .learn-notebook-paper {
     box-shadow:
       0 0 0 5px color-mix(in srgb, var(--home-glow) 60%, transparent),

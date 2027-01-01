@@ -67,7 +67,7 @@ const LAND_MARGIN = 1.3;
 
 /**
  * Paints the map as a picture to share. Without `progress` nothing in it depends on a result:
- * the land is flat and every lesson looks the same.
+ * all land has the course's color and every lesson looks the same.
  */
 export async function paintLearnSharePicture(
   map: LearnShareMap,
@@ -92,14 +92,14 @@ export async function paintLearnSharePicture(
       ...layer,
       nodes: layer.nodes.map((node) => ({
         ...node,
-        result: passed(learnMapNodeKey(layer.sourceId, node.slug)),
+        result: progress ? passed(learnMapNodeKey(layer.sourceId, node.slug)) : "alone",
       })),
     })),
   };
   const land = buildLearnMapLand(
     map.geometry,
     arrangement,
-    (slug) => passed(slug) !== "none",
+    (slug) => !progress || passed(slug) !== "none",
     map.tints,
   );
 

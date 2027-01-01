@@ -5,6 +5,7 @@ import {
 } from "@heurel/client-runtime/state/learn-path";
 import type { LearnTreeSnapshot } from "@heurel/contracts/learn";
 
+import { learnNodeDirectPrerequisites } from "@heurel/shared/learnTree";
 import { seedHash } from "./learnLibrary.logic";
 
 /**
@@ -92,14 +93,26 @@ export function measureLearnPath(
   tree: LearnTreeSnapshot,
   width: number,
   fonts: Fonts,
+  suggestion = false,
 ): LearnPathLayout {
   const clusters = tree.clusters ?? [];
-  const lessons = tree.nodes.map(({ cluster, prerequisites, slug, title }) => ({
+  const bySlug = new Map(tree.nodes.map((node) => [node.slug, node]));
+  const lessons = tree.nodes.map(({ cluster, slug, title }) => ({
     slug,
     title,
     chapter: cluster ?? null,
-    prerequisites: prerequisites ?? [],
+    prerequisites: learnNodeDirectPrerequisites(bySlug.get(slug)!, bySlug),
   }));
+  const patch = suggestion ? tree.pendingSuggestions?.[0] : undefined;
+  if (patch?.op.op === "split") {
+    const index = lessons.findIndex((lesson) => lesson.slug === patch.nodeSlug);
+    lessons.splice(index + 1, 0, {
+      slug: "",
+      title: patch.op.childTitle,
+      chapter: lessons[index]?.chapter ?? null,
+      prerequisites: [patch.nodeSlug],
+    });
+  }
   const key = JSON.stringify([tree.courseId, width, fonts, clusters, lessons]);
   const known = kept.get(key);
   if (known) return known;
@@ -110,7 +123,9 @@ export function measureLearnPath(
     turn: seedHash(tree.courseId) % 5,
     lessons: lessons.map(({ title, ...lesson }) => ({
       ...lesson,
-      caption: captionOf(title, fonts),
+      caption: lesson.slug
+        ? captionOf(title, fonts)
+        : (room) => ({ width: Math.min(room, 280 * scale), above: 36 * scale, below: 100 * scale }),
     })),
     chapters: clusters.map(({ id, title }) => ({
       id,

@@ -43,7 +43,7 @@ import { LearnMasteryRule } from "./LearnMasteryRule";
 import { LearnMaterialCanvas } from "./LearnMaterialCanvas";
 import { LearnNodeStatus } from "./LearnNodeStatus";
 import { LearnPatchProposalCard } from "./LearnPatchProposalCard";
-import { LEARN_CLUSTER_TONES, learnNodeKindMeta, learnReadingMinutes } from "./learnNodeMeta";
+import { learnNodeKindMeta, learnReadingMinutes } from "./learnNodeMeta";
 import {
   LearnQuizCanvas,
   type LearnQuizOpenRequest,
@@ -354,15 +354,6 @@ export function LearnLessonReader({
                             data-testid="learn-article-eyebrow"
                             className="flex items-center gap-2 text-2xs font-semibold tracking-wider text-muted-foreground uppercase"
                           >
-                            {cluster ? (
-                              <span
-                                aria-hidden="true"
-                                className={cn(
-                                  "size-1.5 shrink-0 rounded-full",
-                                  LEARN_CLUSTER_TONES[cluster.color].accent,
-                                )}
-                              />
-                            ) : null}
                             {eyebrow.join(" · ")}
                           </p>
                         ) : null}

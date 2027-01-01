@@ -18,7 +18,9 @@ import {
   useLearnConnectedCourseText,
 } from "./LearnConnectedCourseMenu";
 import { learnConnectedCourseAbilities } from "./learnConnectedCourses.logic";
+import { useLearnIslandInks } from "./learnIslandInks";
 import type { LearnMapIslandTitle } from "./LearnMapSurface";
+import { learnIslandMark } from "./learnMapTerrain";
 
 interface CourseListProps {
   readonly courses: ReadonlyArray<LearnConnectedCourse>;
@@ -56,8 +58,9 @@ export function LearnMapIslandOverlay({
   readonly onShowIsland: (id: string) => void;
 }) {
   const gt = useGT();
+  const { dark } = useLearnIslandInks();
   const bySourceId = new Map(courses.map((course) => [course.sourceId, course]));
-  return islands.map(({ id, title, detail, own }) => {
+  return islands.map(({ id, title, detail, own, tint }) => {
     const course = own ? undefined : bySourceId.get(id);
     const open = own || openSourceIds.has(id);
     const menu = (place: "name" | "edge") =>
@@ -79,6 +82,13 @@ export function LearnMapIslandOverlay({
             data-testid="learn-island-name"
             className="invisible absolute top-0 left-0 flex items-start gap-1 whitespace-nowrap ps-6.25"
           >
+            {tint === undefined ? null : (
+              <span
+                aria-hidden="true"
+                className="absolute start-2.5 top-1.5 size-2 rounded-full"
+                style={{ backgroundColor: learnIslandMark(tint, dark) }}
+              />
+            )}
             <button
               type="button"
               data-connected-course-control

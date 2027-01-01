@@ -6,6 +6,8 @@ import type {
   LearnTreeSnapshot,
 } from "@heurel/contracts/learn";
 import {
+  isLearnNodeDone,
+  resolveLearnNodeKind,
   resolveLearnNodeRole,
   unmetLearnPrerequisites,
   skippedLearnSlugs,
@@ -43,12 +45,7 @@ import {
 } from "./learnHandsOn.logic";
 import { CheckListBlock, NeedsFirstBlock } from "./LearnLessonChecks";
 import { LearnMasteryRule } from "./LearnMasteryRule";
-import {
-  findLearnCluster,
-  LEARN_CLUSTER_TONES,
-  LEARN_NODE_ICONS,
-  learnNodeKindMeta,
-} from "./learnNodeMeta";
+import { findLearnCluster, LEARN_NODE_ICONS, learnNodeKindMeta } from "./learnNodeMeta";
 import { LearnNodeStatus } from "./LearnNodeStatus";
 import { useLearnShortcutLabel } from "./learnShortcuts";
 import {
@@ -270,10 +267,6 @@ export function ExpandedModuleContent({
           </Badge>
           {cluster ? (
             <Badge variant="outline" size="control" data-testid="learn-details-cluster">
-              <span
-                aria-hidden="true"
-                className={cn("size-2 rounded-full", LEARN_CLUSTER_TONES[cluster.color].accent)}
-              />
               <span className="max-w-36 truncate">{cluster.title}</span>
             </Badge>
           ) : null}
@@ -299,7 +292,14 @@ export function ExpandedModuleContent({
             </Badge>
           ) : null}
         </div>
-        {!lessonOpen && selected.cognitiveType && selected.hasCheck && visual !== "owned" ? (
+        {/* The open lesson shows the rule itself, hands-on practice only after a pass. */}
+        {(!lessonOpen ||
+          (resolveLearnNodeKind(selected) === "hands-on" &&
+            !isLearnNodeDone(selected) &&
+            doc?.lastCheck?.passed !== true)) &&
+        selected.cognitiveType &&
+        selected.hasCheck &&
+        visual !== "owned" ? (
           <LearnMasteryRule
             cognitiveType={selected.cognitiveType}
             status={selected.status}

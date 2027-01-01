@@ -15,7 +15,7 @@ import {
   type PlacedLessonLabel,
 } from "./learnMapLessonPaint";
 import { createLearnMapOverlay } from "./learnMapOverlay";
-import { learnPathLand, paintLearnPath } from "./learnMapPathPaint";
+
 import type { LearnMapLand } from "./learnMapScene";
 import { mixColor, traceLearnIslandCoast, type LearnTerrainBox } from "./learnMapTerrain";
 import { createLearnTerrainLayer } from "./learnMapTerrainLayer";
@@ -96,6 +96,7 @@ export interface LearnMapIslandTitle {
   readonly title: string;
   readonly detail: string | null;
   readonly own: boolean;
+  readonly tint?: number;
 }
 
 interface Props {
@@ -103,16 +104,16 @@ interface Props {
   size: { width: number; height: number };
   /** Room on the right that the details card covers. */
   readonly insetRight: number;
-  readonly graph: boolean;
+  readonly flying: boolean;
   nodes: readonly SkillTokenNodeData[];
-  /** Graph mode's islands and links; null in Path. */
+
   readonly land: LearnMapLand | null;
   readonly islands: ReadonlyArray<LearnMapIslandTitle>;
   /** The lesson pointed at or reached with the keyboard: the rest steps back. */
   readonly probe: string | null;
   /** Course names, edge pills and buttons that `createLearnMapOverlay` puts in place. */
   readonly overlay?: ReactNode | undefined;
-  routeActive: boolean;
+
   onReveal: (id: string) => void;
   onMenu: (e: React.MouseEvent<HTMLElement>, id: string) => void;
   onMove: (view: Viewport) => void;
@@ -145,13 +146,13 @@ export function MapSurface({
   camera,
   size,
   insetRight,
-  graph,
+  flying,
   nodes,
   land,
   islands,
   probe,
   overlay,
-  routeActive,
+
   onMove,
   onMenu,
   onReveal,
@@ -165,13 +166,11 @@ export function MapSurface({
   const focusedKeyRef = useRef<string | null>(null);
   const [keyboardNode, setKeyboardNode] = useState<string | null>(null);
   // Keep full controls on small maps. Above this size only the active lessons need rich DOM.
-  const large = nodes.length > 64;
-  const compact = large && graph;
-  const virtual = large && !graph;
+  const compact = nodes.length > 64;
   // Graph lessons follow the zoom in CSS, so only the change to another level of detail renders them.
   const zoom = useSyncExternalStore(camera.subscribe, () => {
     const now = camera.get().zoom;
-    return graph ? LOD_ZOOM[learnSkillTreeLod(now)] : Math.round(now * 100) / 100;
+    return LOD_ZOOM[learnSkillTreeLod(now)];
   });
   const pointers = useRef(new Map<number, XYPosition>());
   const gesture = useRef<Gesture | null>(null);
@@ -193,7 +192,6 @@ export function MapSurface({
     readonly labels: ReadonlyArray<PlacedLessonLabel>;
   } | null>(null);
   const zoomed = useRef({ zoom: 0, at: 0 });
-  const [range, setRange] = useState({ min: -512, max: 1536 });
 
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- the canvas needs plain colors read from the theme, again whenever it changes
   useLayoutEffect(() => {
@@ -257,16 +255,7 @@ export function MapSurface({
       const camView = camera.get();
       const { x, y, zoom: scale } = camView;
       buttons.style.transform = `translate(${x}px,${y}px) scale(${scale})`;
-      if (virtual) {
-        const min = Math.floor(-y / scale / 512) * 512 - 512,
-          max = Math.ceil((height - y) / scale / 512) * 512 + 512;
-        setRange((prev) => (prev.min === min && prev.max === max ? prev : { min, max }));
-      }
-      if (!graph || !land) {
-        buttons.style.setProperty("--map-zoom", String(scale));
-        paintLearnPath(ctx, { view: camView, size, ratio, nodes, palette });
-        return;
-      }
+      if (!land) return;
       const now = performance.now();
       if (zoomed.current.zoom !== scale) {
         const first = zoomed.current.zoom === 0;
@@ -347,6 +336,7 @@ export function MapSurface({
       const boxes = names.names.map(({ box }) => box);
       terrain.draw(ctx, camView, size, ratio, resting, () => boxes);
 
+      if (flying) return;
       // A name keeps its size, so only its place follows the zoom.
       const grown = scale / names.zoom;
       const nameSpots = new Map(
@@ -425,7 +415,7 @@ export function MapSurface({
       clearTimeout(rest);
       redraw.current = () => {};
     };
-  }, [camera, size, insetRight, graph, nodes, land, islands, probe, overlay, palette, virtual]);
+  }, [camera, size, insetRight, flying, nodes, land, islands, probe, overlay, palette]);
 
   const move = (next: Viewport) => {
     camera.move(next, 0);
@@ -497,10 +487,9 @@ export function MapSurface({
     let best: SkillTokenNodeData | undefined;
     let nearest = Infinity;
     for (const data of nodes) {
-      if (data.offRoute) continue;
       const at = center(data);
       const distance = Math.hypot(at.x * v.zoom + v.x - p.x, at.y * v.zoom + v.y - p.y);
-      const radius = graph ? learnLessonRadius(data, v.zoom) : (data.entry.size / 2) * v.zoom;
+      const radius = learnLessonRadius(data, v.zoom);
       if (distance >= nearest || distance > radius + 7) continue;
       best = data;
       nearest = distance;
@@ -527,20 +516,12 @@ export function MapSurface({
     gesture.current = next ? { start: next, view: camera.get(), distance: 0, moved: true } : null;
     suppress.current = !!g?.moved;
   };
-  const pathLand = palette && !graph ? learnPathLand(palette).middle : undefined;
   return (
     <div
       className="group/canvas absolute inset-0 touch-none overflow-hidden bg-background"
       data-slot="learn-map"
       data-testid="learn-skill-tree-canvas"
       data-lod={learnSkillTreeLod(zoom)}
-      data-route-mode={routeActive ? "route" : "full"}
-      style={
-        {
-          "--map-land": pathLand,
-          "--map-on-tone": palette?.dark ? "#251B13" : "#ffffff",
-        } as React.CSSProperties
-      }
       onPointerLeave={() => {
         if (compact && !gesture.current) nodes[0]?.onHover(null);
       }}
@@ -629,12 +610,7 @@ export function MapSurface({
       >
         {nodes.map((data) => {
           const { id, entry, selected, spotlight } = data;
-          if (
-            keyboardNode !== id &&
-            !selected &&
-            !spotlight &&
-            ((virtual && (entry.y < range.min || entry.y > range.max)) || compact)
-          ) {
+          if (keyboardNode !== id && !selected && !spotlight && compact) {
             return (
               <button
                 key={id}
@@ -656,7 +632,7 @@ export function MapSurface({
               </button>
             );
           }
-          const at = graph ? center(data) : entry;
+          const at = center(data);
           return (
             <div
               key={id}
@@ -686,7 +662,7 @@ export function MapSurface({
                 zIndex: spotlight ? 2 : selected ? 1 : 0,
               }}
             >
-              <SkillTokenNode data={data} zoom={zoom} />
+              <SkillTokenNode data={data} />
             </div>
           );
         })}

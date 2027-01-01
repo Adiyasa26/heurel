@@ -573,7 +573,7 @@ export function LearnCourseMaterials({
   const addMenu = list ? (
     <LearnMaterialMenu
       trigger={
-        <Button variant="ghost" size="xs">
+        <Button variant="ghost" size="compact">
           <PlusIcon />
           <T>Add</T>
         </Button>

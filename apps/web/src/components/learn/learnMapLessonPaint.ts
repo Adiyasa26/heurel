@@ -897,7 +897,7 @@ function drawnWord(
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.lineJoin = "round";
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 4;
   ctx.strokeStyle = halo;
   ctx.strokeText(text, 0, 0);
   ctx.fillStyle = color;
@@ -983,7 +983,7 @@ export function paintLearnLessons(
   if (chosen) lesson(chosen);
 
   const byId = new Map(nodes.map((data) => [data.id, data]));
-  const halo = withAlpha(ground, 0.72);
+  const halo = withAlpha(ground, 0.85);
   const say = (
     text: string,
     x: number,
@@ -1061,7 +1061,7 @@ export function paintLearnLessons(
         x,
         y + label.size * (1.2 * label.lines.length + 0.55),
         `400 ${label.size * 0.86}px ${palette.font}`,
-        label.strong ? primary : palette.muted,
+        label.strong ? primary : ink,
         textDirection(label.detail),
       );
   }

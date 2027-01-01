@@ -53,6 +53,7 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useReducer,
   useRef,
   useState,
 } from "react";
@@ -582,7 +583,12 @@ export function LearnWorkspaceView({
       routeGoalSlug !== resolveLearnRecommendedGoal(tree.nodes, tree.recommendedGoal));
   const [loadingTree, setLoadingTree] = useState(false);
   const [nodeDocs, setNodeDocs] = useState<Readonly<Record<string, LearnNodeDocument>>>({});
-  const [error, setError] = useState<string | null>(null);
+  // The same problem again is a new message, which shows even after the learner hid the first.
+  const [{ text: error, id: errorId }, setError] = useReducer(
+    (last: { readonly text: string | null; readonly id: number }, text: string | null) =>
+      text === null && last.text === null ? last : { text, id: last.id + 1 },
+    { text: null, id: 0 },
+  );
   const unsaved = useLearnUnsavedAnswers(environmentId, workspaceRoot, setError);
   const [busyId, setBusyId] = useState<string | null>(null);
   const whileBusy =
@@ -665,6 +671,7 @@ export function LearnWorkspaceView({
       ? null
       : !lessonOpen &&
           mapMode === "path" &&
+          !menuOpen &&
           tree &&
           mapSteps.length &&
           (!initialSlug || !mapSteps.includes(initialSlug))
@@ -2803,6 +2810,19 @@ export function LearnWorkspaceView({
   const backLabel = lessonTitle ? tree?.title : (returnLabel ?? gt`All courses`);
   const currentView = notebookShown ? "notebook" : mapMode;
   const writingIndicator = courseWriting?.detailsIndicator;
+  const pathSuggestion =
+    currentView === "path" && !lessonShown && tree?.pendingSuggestions?.[0]?.op.op === "split";
+  const suggestions =
+    tree?.pendingSuggestions && !tree.resultsIssue ? (
+      <LearnSuggestionsBanner
+        tree={tree}
+        suggestions={tree.pendingSuggestions}
+        canResolve={permissions.canResolvePatch}
+        busyPatchId={busyPatchId}
+        inline={pathSuggestion}
+        onResolve={(patch, action) => void resolveSuggestion(patch, action)}
+      />
+    ) : null;
   const content = (
     <LearnQuickHelpContext value={quickHelp}>
       <div
@@ -3039,7 +3059,7 @@ export function LearnWorkspaceView({
           <LearnCourseMessages>
             {error && tree ? (
               <div
-                key={error}
+                key={errorId}
                 role="alert"
                 className="shrink-0 px-5 py-1.5 text-xs text-destructive"
               >
@@ -3076,15 +3096,7 @@ export function LearnWorkspaceView({
                 onOpenLesson={openLesson}
               />
             ) : null}
-            {tree?.pendingSuggestions && !tree.resultsIssue ? (
-              <LearnSuggestionsBanner
-                tree={tree}
-                suggestions={tree.pendingSuggestions}
-                canResolve={permissions.canResolvePatch}
-                busyPatchId={busyPatchId}
-                onResolve={(patch, action) => void resolveSuggestion(patch, action)}
-              />
-            ) : null}
+            {!pathSuggestion && suggestions}
             {freshness ? <LearnFreshnessBanner freshness={freshness} /> : null}
             {showPretestBanner ? (
               <div
@@ -3652,7 +3664,9 @@ export function LearnWorkspaceView({
                   }}
                   onOpenNode={openLesson}
                   routeGoalSlug={routeGoalSlug}
-                  routeSlugs={mapMode === "path" ? mapSteps : []}
+                  routeSlugs={mapSteps}
+                  suggestion={pathSuggestion ? suggestions : null}
+                  writing={courseWriting}
                   routeChosen={routeChosen}
                   onRouteGoalChange={changeRouteGoal}
                   arrival={mapArrival}
