@@ -611,9 +611,9 @@ export function LearnThreadsSidebar({
       <div
         className={cn(
           "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1 pl-2",
-          mode === "inline" && !layoutControls ? "pr-20" : "pr-3",
+          mode === "inline" && !layoutControls ? "pr-32" : "pr-3",
           ownsDesktopTitleBar && "drag-region",
-          ownsDesktopTitleBar && "wco:pr-(--workspace-native-controls-inset)",
+          ownsDesktopTitleBar && "wco:pr-(--learn-corner-inset)",
           mode === "inline" && maximized && "pl-(--workspace-controls-left)",
         )}
         data-right-panel-tabbar

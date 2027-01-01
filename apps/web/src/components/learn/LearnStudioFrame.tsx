@@ -11,6 +11,7 @@ import { useLearnHome } from "./useLearnHome";
 import { useLearnHomeLists } from "./useLearnHomeLists";
 import { LearnLibraryContext, type useLearnLibrary } from "./useLearnLibrary";
 
+export const CoursePanelContext = createContext<ReturnType<typeof useLearnPanel> | null>(null);
 type Spot = "head" | "body" | "middle" | "corner";
 const SpotsContext = createContext<Readonly<Record<Spot, HTMLElement | null>> | null>(null);
 
@@ -87,14 +88,16 @@ function Frame({
       corner={
         <>
           <div ref={setCorner} className="contents" />
-          <LearnCorner environmentId={studio.environmentId} />
+          {isHome && <LearnCorner environmentId={studio.environmentId} />}
         </>
       }
     >
       <Activity mode={isHome ? "visible" : "hidden"}>
         <LearnHomeView studio={studio} home={home} list={list} />
       </Activity>
-      <SpotsContext value={{ head, body, middle, corner }}>{children}</SpotsContext>
+      <SpotsContext value={{ head, body, middle, corner }}>
+        <CoursePanelContext value={panel}>{children}</CoursePanelContext>
+      </SpotsContext>
     </LearnShell>
   );
 }

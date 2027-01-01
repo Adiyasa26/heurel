@@ -1,3 +1,6 @@
+import { LearnShellSpot } from "./LearnStudioFrame";
+import { MapTool } from "./LearnMapTool";
+import { Popover, PopoverTrigger, PopoverPopup } from "../ui/popover";
 import { observeResize } from "~/lib/observeResize";
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type { ContextMenuItem } from "@heurel/contracts/ipc";
@@ -34,7 +37,6 @@ import {
   ScanIcon,
   SearchIcon,
   Share2Icon,
-  SquareMenuIcon,
   TriangleAlertIcon,
 } from "lucide-react";
 import {
@@ -57,7 +59,7 @@ import {
 } from "~/components/chat/threadDetailsPanelStyles";
 import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
-import { ScrollArea } from "~/components/ui/scroll-area";
+
 import {
   Select,
   SelectItem,
@@ -69,7 +71,7 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import type { LearnSkillTreeFilter } from "~/learnStudioStore";
 import { readLocalApi } from "~/localApi";
-import { createPortal } from "react-dom";
+
 import { cn } from "~/lib/utils";
 
 import { learnReadinessLabel, type SkillTokenNodeData } from "./LearnSkillTreeNode";
@@ -253,10 +255,9 @@ function cameraDuration(): number {
 
 export interface LearnSkillTreeCanvasProps {
   readonly environmentId?: EnvironmentId | null | undefined;
-  readonly onOpenDetails?: (() => void) | undefined;
-  readonly footerHost?: HTMLDivElement | null;
-  readonly controlsHost?: HTMLDivElement | null;
-  readonly graphControlsHost?: HTMLDivElement | null;
+  readonly onConnectedMenu?: (selection: LearnConnectedLessonSelection) => void;
+  readonly onLessonMenu?: (slug: string) => void;
+  readonly enrichment?: ReactNode;
   readonly mode?: "path" | "graph";
   readonly onModeChange?: (mode: "path" | "graph") => void;
   readonly tree: LearnTreeSnapshot;
@@ -289,10 +290,8 @@ export interface LearnSkillTreeCanvasProps {
     | undefined;
   readonly onOpenConnected?: ((selection: LearnConnectedLessonSelection) => void) | undefined;
   readonly filter: LearnSkillTreeFilter;
-  /** Room the floating details card covers on the right, so Fit centers in what stays visible. */
+  /** Room the zoom tools cover on the right, so Fit centers in what stays visible. */
   readonly insetRight: number;
-  /** The details card is open: it owns the strong actions, so the canvas quiets. */
-  readonly detailsShown: boolean;
   readonly onFilterChange: (filter: LearnSkillTreeFilter) => void;
   readonly onSelectNode: (slug: string) => void;
   readonly onOpenNode: (slug: string) => void;
@@ -360,14 +359,13 @@ export function LearnSkillTreeCanvas({
   onOpenConnected,
   filter,
   insetRight,
-  detailsShown,
+
   onFilterChange,
   onSelectNode,
   onOpenNode,
-  onOpenDetails,
-  footerHost,
-  controlsHost,
-  graphControlsHost,
+  onConnectedMenu,
+  onLessonMenu,
+  enrichment,
   mode: controlledMode,
   onModeChange,
   routeGoalSlug: pathGoal = null,
@@ -389,7 +387,8 @@ export function LearnSkillTreeCanvas({
   }));
   const previousView =
     ownGraphView.courseKey === courseKey ? ownGraphView.view : initialGraphView(courseKey);
-  const graphView = graph ? layoutGraphView(tree, previousView) : previousView;
+  const [sharing, setSharing] = useState(false);
+  const graphView = graph || sharing ? layoutGraphView(tree, previousView) : previousView;
   if (ownGraphView.courseKey !== courseKey || graphView !== previousView) {
     setOwnGraphView({ courseKey, view: graphView });
   }
@@ -397,8 +396,9 @@ export function LearnSkillTreeCanvas({
   const updateGraphView = (look: { readonly nodeScale?: number; readonly labels?: string }) => {
     setOwnGraphView({ courseKey, view: { ...graphView, ...look } });
   };
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [finding, setFinding] = useState(false);
-  const [sharing, setSharing] = useState(false);
+
   const islandDetail = useLearnIslandDetail();
   const [origin, setOrigin] = useState<LearnMapOrigin | null>(null);
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
@@ -510,7 +510,7 @@ export function LearnSkillTreeCanvas({
   const openStep = (slug: string) => {
     const node = bySlug.get(slug);
     if (!node || (routeActive && !pathSlugs.has(slug))) return;
-    if (isLearnStepUnavailable(node)) onSelectNode(slug);
+    if (isLearnStepUnavailable(node)) (onLessonMenu ?? onSelectNode)(slug);
     else onOpenNode(slug);
   };
   const filterEmptyNote =
@@ -925,15 +925,17 @@ export function LearnSkillTreeCanvas({
     viewportRef.current?.focus({ preventScroll: true });
   };
 
-  const zoomBy = (direction: 1 | -1) => {
+  const zoomBy = (direction: 1 | -1 | 0) => {
     const { width, height } = viewportSize;
     const current = viewNow();
     const next = toViewport(
       zoomLearnSkillTreeView(
         current,
-        graph
-          ? current.scale * GRAPH_ZOOM_FACTOR ** direction
-          : current.scale + ZOOM_STEP * direction,
+        direction === 0
+          ? 1
+          : graph
+            ? current.scale * GRAPH_ZOOM_FACTOR ** direction
+            : current.scale + ZOOM_STEP * direction,
         {
           x: Math.max(0, width - insetRight) / 2,
           y: height / 2,
@@ -998,8 +1000,7 @@ export function LearnSkillTreeCanvas({
         event.target.closest("input, textarea, [data-skill-tree-control]"))
     )
       return;
-    const api = readLocalApi();
-    if (!api) return;
+
     event.preventDefault();
     const source = contextMenuSourceOf(event);
     const clicked =
@@ -1010,10 +1011,16 @@ export function LearnSkillTreeCanvas({
       hitSlug ?? clicked ?? (source === "keyboard" ? (activeConnectedKey ?? selectedSlug) : null);
     if (targetId !== null && connectedEntriesByKey.has(targetId)) {
       const target = connectedEntriesByKey.get(targetId)!;
-      onSelectConnected?.({ sourceId: target.sourceId, slug: target.slug });
+      (onConnectedMenu ?? onSelectConnected)?.({ sourceId: target.sourceId, slug: target.slug });
       return;
     }
     const slug = targetId !== null && bySlug.has(targetId) ? targetId : null;
+    if (slug !== null && onLessonMenu) {
+      onLessonMenu(slug);
+      return;
+    }
+    const api = readLocalApi();
+    if (!api) return;
     if (slug !== null && slug !== selectedSlug) {
       onSelectConnected?.(null);
       onSelectNode(slug);
@@ -1231,6 +1238,7 @@ export function LearnSkillTreeCanvas({
     onModeChange?.(next);
   }
   const openSearch = () => {
+    setToolsOpen(false);
     setFinding(true);
     if (!graph) changeMode("graph");
   };
@@ -1318,13 +1326,9 @@ export function LearnSkillTreeCanvas({
       offRoute,
       routeActive,
       analogy: !graph || lens === "fresh" ? undefined : node.analogies?.[lens],
-      quietActions: detailsShown,
+      onExtras: onLessonMenu ? () => onLessonMenu(node.slug) : undefined,
       unmetTitles: unmet.map((prereq) => prereq.title),
       unlocked: unlockedSlugs.has(node.slug),
-      onSelect: () => {
-        onSelectConnected?.(null);
-        onSelectNode(node.slug);
-      },
       onOpen: () => openStep(node.slug),
     };
   });
@@ -1400,11 +1404,10 @@ export function LearnSkillTreeCanvas({
         offRoute: false,
         routeActive: false,
         analogy: undefined,
-        quietActions: true,
         unmetTitles: [],
         unlocked: false,
-        onSelect: () => {
-          onSelectConnected?.({ sourceId: layer.sourceId, slug: cnode.slug });
+        onExtras: () => {
+          (onConnectedMenu ?? onSelectConnected)?.({ sourceId: layer.sourceId, slug: cnode.slug });
         },
         onOpen: () => {
           onOpenConnected?.({ sourceId: layer.sourceId, slug: cnode.slug });
@@ -1550,7 +1553,7 @@ export function LearnSkillTreeCanvas({
               label: relationshipLabel(relationship, fromKey === connectionKey),
             })),
           ),
-          // The details card lists what an own step builds on.
+          // The lesson menu lists prerequisites from other courses.
           ...(activeConnectedKey === null ? [] : connectedCrossEdges).map((edge) => ({
             id: edge.id,
             fromKey: edge.fromKey,
@@ -1652,10 +1655,7 @@ export function LearnSkillTreeCanvas({
         </div>
       </details>
       {connections.length > 0 ? (
-        <details
-          className="group/links px-2 pt-2 pb-2.5"
-          open={Boolean(controlsHost) && connections.length <= 2}
-        >
+        <details className="group/links px-2 pt-2 pb-2.5">
           <ThreadDetailsControl render={<summary />} className={LEARN_MAP_SUMMARY_CLASS}>
             <NetworkIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
             <span className={cn("min-w-0 flex-1 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
@@ -1696,66 +1696,12 @@ export function LearnSkillTreeCanvas({
       ) : null}
     </>
   ) : null;
-  const footer = (
-    <div
-      data-skill-tree-control
-      data-testid="learn-map-footer"
-      className="flex items-center justify-between gap-0.5 border-t border-border/65 px-2 py-1.5"
-    >
-      <Button
-        size="icon-xs"
-        variant="ghost-muted"
-        aria-label={gt`Zoom out`}
-        onClick={() => zoomBy(-1)}
-      >
-        <MinusIcon />
-      </Button>
-      <ZoomReadout camera={camera} />
-      <Button
-        size="icon-xs"
-        variant="ghost-muted"
-        aria-label={gt`Zoom in`}
-        onClick={() => zoomBy(1)}
-      >
-        <PlusIcon />
-      </Button>
-
-      <Button
-        size="icon-xs"
-        variant="ghost-muted"
-        aria-label={gt`Fit`}
-        title={gt`Fit`}
-        onClick={fit}
-      >
-        <ScanIcon />
-      </Button>
-      <Button
-        size="icon-xs"
-        variant="ghost-muted"
-        aria-label={gt`Refocus`}
-        title={gt`Refocus`}
-        onClick={() => refocus()}
-      >
-        <LocateFixedIcon />
-      </Button>
-    </div>
-  );
   const controls = (
     <div
       data-skill-tree-control
       data-testid="learn-map-controls"
       className="divide-y divide-border/65 text-sm"
     >
-      {!detailsShown && onOpenDetails ? (
-        <div className="px-2 pt-2 pb-2.5">
-          <ThreadDetailsControl onClick={onOpenDetails}>
-            <SquareMenuIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-            <span className={cn("min-w-0 flex-1 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-              <T>Open details</T>
-            </span>
-          </ThreadDetailsControl>
-        </div>
-      ) : null}
       {graph ? (
         <details className="group/filters px-2 pt-2 pb-2.5">
           <ThreadDetailsControl render={<summary />} className={LEARN_MAP_SUMMARY_CLASS}>
@@ -1940,7 +1886,8 @@ export function LearnSkillTreeCanvas({
           </div>
         </details>
       ) : null}
-      {graphControlsHost ? null : graphControls}
+      {graphControls}
+      {enrichment}
     </div>
   );
   const mapOverlay = graph ? (
@@ -1953,39 +1900,6 @@ export function LearnSkillTreeCanvas({
         actions={courseActions}
         onShowIsland={showIsland}
       />
-      <div
-        data-map-corner="top"
-        data-skill-tree-control
-        className={cn(
-          "pointer-events-auto absolute top-3 left-3 flex gap-2",
-          finding && "invisible",
-        )}
-      >
-        <span className="flex rounded-lg bg-card shadow-sm">
-          <Button
-            size="sm"
-            variant="outline"
-            data-testid="learn-map-find"
-            aria-keyshortcuts="/"
-            onClick={openSearch}
-          >
-            <SearchIcon />
-            <T>Find a step</T>
-            <Kbd>/</Kbd>
-          </Button>
-        </span>
-        <span className="flex rounded-lg bg-card shadow-sm">
-          <Button
-            size="sm"
-            variant="outline"
-            data-testid="learn-map-share"
-            onClick={() => setSharing(true)}
-          >
-            <Share2Icon />
-            <T>Share map</T>
-          </Button>
-        </span>
-      </div>
       <div
         data-map-corner="bottom"
         data-skill-tree-control
@@ -2145,30 +2059,62 @@ export function LearnSkillTreeCanvas({
           </div>
         ) : null}
 
-        {detailsShown ? (
-          <>
-            {graph && controlsHost ? createPortal(controls, controlsHost) : null}
-            {footerHost ? createPortal(footer, footerHost) : null}
-          </>
-        ) : (
-          <div
-            data-skill-tree-control
-            className="dropdown-glass absolute top-3 right-3 z-10 grid max-h-[calc(100%-1.5rem)] w-46 max-w-[calc(100%-1.5rem)] grid-rows-[minmax(0,1fr)_auto] cursor-default overflow-hidden rounded-xl has-[details[open]]:w-64"
+        <LearnShellSpot name="middle">
+          <button
+            type="button"
+            aria-label={gt`Share map`}
+            className="relative"
+            data-testid="learn-map-share"
+            onClick={() => setSharing(true)}
           >
-            <ScrollArea scrollFade observeContent radius="none">
-              {controls}
-            </ScrollArea>
-            {footer}
-          </div>
-        )}
-        {graphControlsHost && graphControls
-          ? createPortal(
-              <div data-skill-tree-control className="divide-y divide-border/65 text-sm">
-                {graphControls}
-              </div>,
-              graphControlsHost,
-            )
-          : null}
+            <Share2Icon className="block! size-3.5" />
+          </button>
+        </LearnShellSpot>
+        <div
+          data-skill-tree-control
+          data-testid="learn-map-footer"
+          className="learn-home-panel absolute right-3 bottom-3 flex flex-col items-center p-0.75"
+        >
+          <Popover open={toolsOpen} onOpenChange={setToolsOpen}>
+            <PopoverTrigger
+              render={<Button size="icon-sm" variant="ghost-muted" aria-label={gt`Map tools`} />}
+            >
+              <SlidersHorizontalIcon />
+            </PopoverTrigger>
+            <PopoverPopup side="left" align="end" width="md" padding="none">
+              <div className="max-h-[65dvh] overflow-auto">
+                {graph && (
+                  <Button
+                    size="sm"
+                    variant="ghost-muted"
+                    data-testid="learn-map-find"
+                    aria-keyshortcuts="/"
+                    onClick={openSearch}
+                  >
+                    <SearchIcon />
+                    <T>Find a step</T>
+                    <Kbd>/</Kbd>
+                  </Button>
+                )}
+                {controls}
+              </div>
+            </PopoverPopup>
+          </Popover>
+          <hr className="my-0.75 w-5" />
+          <MapTool label={gt`Zoom in`} icon={PlusIcon} onClick={() => zoomBy(1)} />
+          <button
+            type="button"
+            aria-label={gt`Reset zoom to 100%`}
+            className="h-5 cursor-pointer rounded hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-ring"
+            onClick={() => zoomBy(0)}
+          >
+            <ZoomReadout camera={camera} />
+          </button>
+          <MapTool label={gt`Zoom out`} icon={MinusIcon} onClick={() => zoomBy(-1)} />
+          <hr className="my-0.75 w-5" />
+          <MapTool label={gt`Fit`} icon={ScanIcon} onClick={fit} />
+          <MapTool label={gt`Refocus`} icon={LocateFixedIcon} onClick={() => refocus()} />
+        </div>
       </div>
     </section>
   );

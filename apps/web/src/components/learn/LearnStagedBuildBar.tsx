@@ -1467,41 +1467,6 @@ export function LearnCourseWritingStatus({
   );
 }
 
-/** A collapsed section's hint that the course is still being written or needs attention. */
-export function LearnCourseWritingIndicator({ writing }: { readonly writing: LearnCourseWriting }) {
-  const gt = useGT();
-  const progress = writing.progress;
-  const isAttention = writing.detailsIndicator === "attention";
-  return (
-    <span
-      data-testid="learn-course-writing-indicator"
-      data-state={writing.state}
-      className={cn(
-        "flex shrink-0 items-center gap-1 text-xs font-normal tabular-nums",
-        isAttention ? "text-warning-foreground" : "text-muted-foreground",
-      )}
-    >
-      {writing.state === "writing" ? (
-        <Spinner size="sm" className="size-3" />
-      ) : writing.state === "ready" ? (
-        <CheckCircle2Icon aria-hidden="true" className="size-3 text-success" />
-      ) : isAttention ? (
-        <TriangleAlertIcon aria-hidden="true" className="size-3" />
-      ) : (
-        <PenLineIcon aria-hidden="true" className="size-3" />
-      )}
-      {progress !== null ? (
-        <>
-          <span aria-hidden="true">{`${progress.ready}/${progress.total}`}</span>
-          <span className="sr-only">
-            {gt`${{ written: progress.ready }} of ${{ total: progress.total }} lessons written`}
-          </span>
-        </>
-      ) : null}
-    </span>
-  );
-}
-
 /** What a selected planned or broken lesson on the map is waiting for. */
 export function LearnStepWritingStatus({
   writing,

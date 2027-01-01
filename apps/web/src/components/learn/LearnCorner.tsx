@@ -24,7 +24,13 @@ import { Button } from "../ui/button";
 import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuSeparator } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
-export function LearnCorner({ environmentId }: { readonly environmentId: EnvironmentId }) {
+export function LearnCorner({
+  environmentId,
+  children,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly children?: React.ReactNode;
+}) {
   const gt = useGT();
   const navigate = useNavigate();
   const entries = useUtilityEntries();
@@ -79,6 +85,7 @@ export function LearnCorner({ environmentId }: { readonly environmentId: Environ
           )}
         </MenuTrigger>
         <MenuPopup align="end">
+          {children}
           {entries.map(({ id, icon, label, to }) => (
             <MenuItem key={id} onClick={() => void navigate({ to })}>
               <span className="relative">{icon}</span>

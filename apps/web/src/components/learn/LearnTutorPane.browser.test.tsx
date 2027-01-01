@@ -57,9 +57,11 @@ import { appAtomRegistry, AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { environmentSession } from "~/state/session";
 import { environmentShell } from "~/state/shell";
 import { SidebarProvider } from "../ui/sidebar";
-import { CourseDetailsCard } from "./CourseDetailsCard";
+import { LearnCoursePanel } from "./LearnCoursePanel";
 import { type LearnActivityTarget, LearnCourseGeneration } from "./LearnCourseGeneration";
-import { LearnLibraryCollection } from "./LearnLibraryCollection";
+import { LearnCourseRows } from "./LearnCourseRows";
+import { useLearnHome } from "./useLearnHome";
+import { use } from "react";
 import { LearnPlanningView } from "./LearnPlanningView";
 import {
   LearnCourseWritingStatus,
@@ -73,6 +75,12 @@ import { LearnLibraryContext, useLearnLibrary } from "./useLearnLibrary";
 import type { LearnTutorController } from "./useLearnTutor";
 import { LEARN_SNAP_PROMPTS, learnCaptureToComposerImage } from "./learnTutor.logic";
 import { clearLearnBrowserSnaps } from "./learnWindowSnap";
+
+function CourseRows() {
+  const studio = use(LearnLibraryContext)!;
+  const home = useLearnHome(studio, false);
+  return <LearnCourseRows studio={studio} home={home} archived={false} query="" />;
+}
 
 // The socket is the only fake layer.
 vi.mock(
@@ -538,6 +546,7 @@ it("leaves non-Learn composer attach buttons untouched without Snap window", asy
 });
 
 it("shows tutor approval and helper question states on the generation page and library card, opens the helper chat in place, and restores focus on close", async () => {
+  await page.viewport(1400, 900);
   const parentBase = threadWithHistory("course-writer", 1);
   const at = parentBase.items[0]!.updatedAt;
   const sessionId = ProviderSessionId.make("session-learn");
@@ -639,7 +648,7 @@ it("shows tutor approval and helper question states on the generation page and l
     return (
       <LearnLibraryContext value={studio}>
         <div className="flex h-screen flex-col">
-          <LearnLibraryCollection query="" activeWorkspaceRoot={null} activeDraftId={null} />
+          <CourseRows />
           <LearnPlanningView
             search={{ draft: generatingDraft.id }}
             environmentId={ENVIRONMENT_ID}
@@ -661,8 +670,8 @@ it("shows tutor approval and helper question states on the generation page and l
     .toBeVisible();
   // Library draft folder also reflects the helper question state.
   await expect
-    .element(screen.getByRole("button", { name: "TypeScript basics, draft" }))
-    .toHaveAttribute("aria-description", "Your tutor has a question");
+    .element(screen.getByRole("button", { name: /^TypeScript basics/ }))
+    .toMatchTextContent(/Your tutor has a question/);
 
   const answerButton = screen.getByRole("button", { name: "Answer question" });
   await expect.element(answerButton).toBeVisible();
@@ -1226,7 +1235,7 @@ it("drives staged chapter writing states over the real stream, preserves focus, 
     expect(onStageSent).toHaveBeenCalledTimes(1);
   }
 
-  // 4. CourseDetailsCard single placement (Project on map vs above lesson in lesson),
+  // 4. LearnCoursePanel single placement (Project on map vs above lesson in lesson),
   //    LearnThreadsSidebar chapter naming, and Library course tags behind missing/results issues.
   {
     const oldInitial = {
@@ -1400,12 +1409,18 @@ it("drives staged chapter writing states over the real stream, preserves focus, 
       const studio = useLearnLibrary(ENVIRONMENT_ID);
       return (
         <SidebarProvider>
-          <LearnLibraryContext value={{ ...studio, groups: groupCourses(taggedCourses) }}>
+          <LearnLibraryContext
+            value={{
+              ...studio,
+              library: { courses: taggedCourses, drafts: [] },
+              groups: groupCourses(taggedCourses),
+            }}
+          >
             <div className="flex flex-col gap-4">
               <div className="relative h-96">
-                <CourseDetailsCard
+                <LearnCoursePanel
                   materials={materials}
-                  mapMode="path"
+
                   tree={tree}
                   selected={tree.nodes[0]!}
                   nodeDoc={doc}
@@ -1441,8 +1456,14 @@ it("drives staged chapter writing states over the real stream, preserves focus, 
                 maximized={false}
                 layoutControls={null}
               />
-              <LearnLibraryContext value={{ ...studio, groups: groupCourses(taggedCourses) }}>
-                <LearnLibraryCollection query="" activeWorkspaceRoot={null} activeDraftId={null} />
+              <LearnLibraryContext
+                value={{
+                  ...studio,
+                  library: { courses: taggedCourses, drafts: [] },
+                  groups: groupCourses(taggedCourses),
+                }}
+              >
+                <CourseRows />
               </LearnLibraryContext>
             </div>
           </LearnLibraryContext>
@@ -1457,30 +1478,22 @@ it("drives staged chapter writing states over the real stream, preserves focus, 
     );
 
     const details = screen.getByTestId("learn-course-details");
-    await userEvent.click(details.getByTestId("learn-details-project-toggle"));
     expect(details.getByTestId("learn-course-writing").elements()).toHaveLength(1);
-    expect(
-      details
-        .getByRole("region", { name: "Project" })
-        .element()
-        .querySelector('[data-testid="learn-course-writing"]'),
-    ).not.toBeNull();
-
     // Library book tags
     await expect
-      .element(screen.getByRole("button", { name: "Limit Course" }))
+      .element(screen.getByRole("button", { name: /^Limit Course/ }))
       .toMatchTextContent(/Paused/);
     await expect
-      .element(screen.getByRole("button", { name: "Approval Course" }))
+      .element(screen.getByRole("button", { name: /^Approval Course/ }))
       .toMatchTextContent(/Needs your OK/);
     await expect
-      .element(screen.getByRole("button", { name: "Unfinished Course" }))
+      .element(screen.getByRole("button", { name: /^Unfinished Course/ }))
       .toMatchTextContent(/Not finished/);
     expect(
-      screen.getByRole("button", { name: "Missing Course" }).element().textContent,
+      screen.getByRole("button", { name: /^Missing Course/ }).element().textContent,
     ).not.toMatch(/Paused/);
     expect(
-      screen.getByRole("button", { name: "Results Issue Course" }).element().textContent,
+      screen.getByRole("button", { name: /^Results Issue Course/ }).element().textContent,
     ).not.toMatch(/Needs your OK/);
 
     // Removing a course from the live writing stream clears its book tag even while cached course.writing remains.
@@ -1490,7 +1503,7 @@ it("drives staged chapter writing states over the real stream, preserves focus, 
       workspaceRoot: "/study/paused",
     });
     await expect
-      .element(screen.getByRole("button", { name: "Limit Course" }))
+      .element(screen.getByRole("button", { name: /^Limit Course/ }))
       .not.toMatchTextContent(/Paused/);
 
     // Creation activity sidebar labels

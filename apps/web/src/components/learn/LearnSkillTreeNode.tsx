@@ -1,7 +1,7 @@
 import type { LearnCluster, LearnTreeNodeSummary } from "@heurel/contracts/learn";
 import { resolveLearnNodeKind } from "@heurel/shared/learnTree";
 import { part, plural, T, useGT, useMessages } from "gt-react";
-import { BookOpenIcon, ChevronsRightIcon, TriangleAlertIcon } from "lucide-react";
+import { EllipsisIcon, BookOpenIcon, ChevronsRightIcon, TriangleAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Badge } from "~/components/ui/badge";
@@ -80,12 +80,10 @@ export interface SkillTokenNodeData extends Record<string, unknown> {
   readonly routeActive: boolean;
   /** The chosen analogy lens's bridge for this step, if it has one. */
   readonly analogy: string | undefined;
-  /** Outlines the selected token's actions while another surface owns the primary ones. */
-  readonly quietActions: boolean;
   readonly unmetTitles: ReadonlyArray<string>;
   /** A pass just opened it: it eases out of the locked look once. */
   readonly unlocked: boolean;
-  readonly onSelect: () => void;
+  readonly onExtras?: (() => void) | undefined;
   readonly onOpen: () => void;
 }
 
@@ -161,10 +159,9 @@ export function SkillTokenNode({
     dimmed,
     offRoute,
     routeActive,
-    quietActions,
     unmetTitles,
     unlocked,
-    onSelect,
+
     onOpen,
   } = data;
 
@@ -296,8 +293,7 @@ export function SkillTokenNode({
         if (data.graph && event.currentTarget.matches(":focus-visible")) data.onFocusNode(data.id);
       }}
       onBlur={() => data.onFocusNode(null)}
-      onClick={onSelect}
-      onDoubleClick={onOpen}
+      onClick={onOpen}
       onKeyDown={(event) => {
         if (event.key !== "Enter") return;
         event.preventDefault();
@@ -355,6 +351,21 @@ export function SkillTokenNode({
           sideOffset={Math.max(8, Math.ceil(ACTION_CLEARANCE * tooltipScale))}
           render={button}
         />
+      )}
+      {data.onExtras && !offRoute && (
+        <button
+          type="button"
+          aria-label={gt`Lesson actions for ${{ title: node.title }}`}
+          tabIndex={-1}
+          className={cn(
+            "absolute top-0 left-full z-10 hidden size-6 cursor-pointer items-center justify-center rounded-full bg-popover text-foreground shadow group-hover/token:flex group-focus-within/token:flex focus-visible:outline-2 focus-visible:outline-ring",
+            data.graph &&
+              "origin-left -translate-x-1/2 -translate-y-full scale-[calc(1/var(--map-zoom))]",
+          )}
+          onClick={data.onExtras}
+        >
+          <EllipsisIcon className="size-4" />
+        </button>
       )}
       {data.graph ? null : (
         <>
@@ -424,13 +435,8 @@ export function SkillTokenNode({
           </span>
         </>
       )}
-      {selected && !offRoute && !unavailable && !isConnected && !(data.graph && quietActions) ? (
-        <SkillTokenActionsToolbar
-          title={node.title}
-          graph={data.graph}
-          quietActions={quietActions}
-          onOpen={onOpen}
-        />
+      {selected && !offRoute && !unavailable && !isConnected && !data.graph ? (
+        <SkillTokenActionsToolbar title={node.title} onOpen={onOpen} />
       ) : null}
     </div>
   );
@@ -450,39 +456,23 @@ function StepTag({ testId, children }: { readonly testId?: string; readonly chil
 
 function SkillTokenActionsToolbar({
   title,
-  graph,
-  quietActions,
   onOpen,
 }: {
   readonly title: string;
-  readonly graph: boolean;
-  readonly quietActions: boolean;
   readonly onOpen: () => void;
 }) {
   const gt = useGT();
   return (
     // Button's will-change gives each one a layer Chrome rasters once, so it stays blurry when the map zooms.
     <div
-      className={cn(
-        "absolute top-1/2 left-full z-20 flex -translate-y-1/2 items-center [&_button]:will-change-auto!",
-        !graph && "group-data-[lod=overview]/canvas:hidden",
-      )}
-      // The graph's lessons shrink with the zoom; the button beside one keeps its size.
-      style={
-        graph
-          ? {
-              scale: "calc(1 / var(--map-zoom))",
-              transformOrigin: "left center",
-              marginInlineStart: `calc(${ACTION_CLEARANCE}px / var(--map-zoom))`,
-            }
-          : { marginInlineStart: ACTION_CLEARANCE }
-      }
+      className="absolute top-1/2 left-full z-20 flex -translate-y-1/2 items-center group-data-[lod=overview]/canvas:hidden [&_button]:will-change-auto!"
+      style={{ marginInlineStart: ACTION_CLEARANCE }}
     >
       <span className="inline-flex rounded-sm bg-background">
         <Button
           data-skill-tree-control
           size="micro"
-          variant={quietActions ? "outline" : "default"}
+          variant="outline"
           aria-label={gt`Open ${{ title }}`}
           onClick={onOpen}
         >

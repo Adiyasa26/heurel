@@ -516,7 +516,12 @@ export function MapSurface({
       distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
     };
   };
+  const hold = useRef<number | undefined>(undefined);
+  const cancelHold = () => window.clearTimeout(hold.current);
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- cancel a pending touch when leaving the map
+  useLayoutEffect(() => () => window.clearTimeout(hold.current), []);
   const finish = (e: React.PointerEvent<HTMLDivElement>) => {
+    cancelHold();
     if (!pointers.current.delete(e.pointerId)) return;
     const g = gesture.current;
     const next = pointers.current.values().next().value;
@@ -551,6 +556,15 @@ export function MapSurface({
         )
           return;
         const p = point(e);
+        cancelHold();
+        if (e.pointerType === "touch" && !pointers.current.size) {
+          const token = hit(p);
+          if (token?.onExtras)
+            hold.current = window.setTimeout(() => {
+              if (gesture.current) gesture.current.moved = true;
+              token.onExtras?.();
+            }, 500);
+        }
         camera.cancel();
         pointers.current.set(e.pointerId, p);
         const pair = pinch();
@@ -581,6 +595,7 @@ export function MapSurface({
         const dx = p.x - g.start.x,
           dy = p.y - g.start.y;
         if (!g.moved && Math.hypot(dx, dy) < 3) return;
+        cancelHold();
         g.moved = true;
         move({ ...g.view, x: g.view.x + dx, y: g.view.y + dy });
       }}
@@ -606,8 +621,7 @@ export function MapSurface({
         }}
         className="absolute inset-0 size-full"
         aria-hidden="true"
-        onClick={(e) => hit(point(e))?.onSelect()}
-        onDoubleClick={(e) => hit(point(e))?.onOpen()}
+        onClick={(e) => hit(point(e))?.onOpen()}
       />
       <div
         ref={layer}
@@ -637,7 +651,7 @@ export function MapSurface({
                   setKeyboardNode(id);
                   onReveal(id);
                 }}
-                onClick={data.onSelect}
+                onClick={data.onOpen}
               >
                 {entry.node.title}
               </button>

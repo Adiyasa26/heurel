@@ -67,8 +67,6 @@ interface LearnStudioState extends LearnTreeViewState {
   readonly projectId: ProjectId | null;
   readonly hoistSlug: string | null;
   readonly activeRouteGoalSlug: string | null;
-  readonly sheet: "details" | null;
-  setSheet: (sheet: LearnStudioState["sheet"]) => void;
   /** Whether the page shows its threads sidebar; the command palette toggles it too. */
   readonly tutorOpen: boolean;
   readonly threadsView: LearnThreadsView;
@@ -82,7 +80,6 @@ interface LearnStudioState extends LearnTreeViewState {
   /** The depth of the loaded course. */
   readonly depth: LearnCourseDepth | null;
   readonly selectedFilter: LearnSkillTreeFilter;
-  readonly detailsOpen: boolean;
   /** The center stage reads the selected node's lesson instead of showing the skill tree. */
   readonly lessonOpen: boolean;
   readonly studioMode: LearnStudioMode;
@@ -108,7 +105,6 @@ interface LearnStudioState extends LearnTreeViewState {
   /** Closes the files that left the course's list. */
   keepListedFiles: (courseUid: string, list: LearnMaterialList) => void;
   setSelectedFilter: (filter: LearnSkillTreeFilter) => void;
-  setDetailsOpen: (open: boolean) => void;
   setLessonOpen: (open: boolean) => void;
   setHandsOnPreviewOpen: (open: boolean) => void;
   setWorkspaceActions: (actions: LearnWorkspaceActions | null) => void;
@@ -128,7 +124,6 @@ const INITIAL_STATE = {
   activeSlug: null,
   hoistSlug: null,
   activeRouteGoalSlug: null,
-  sheet: null,
   tutorOpen: false,
   threadsView: "list",
   threadTabs: NO_THREAD_TABS,
@@ -139,7 +134,6 @@ const INITIAL_STATE = {
   courseMissing: false,
   depth: null,
   selectedFilter: "all",
-  detailsOpen: true,
   lessonOpen: false,
   studioMode: "plan",
   handsOnPreviewOpen: false,
@@ -231,11 +225,8 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
     set((state) =>
       state.activeRouteGoalSlug === activeRouteGoalSlug ? state : { activeRouteGoalSlug },
     ),
-  setSheet: (sheet) => set({ sheet, ...(sheet ? { tutorOpen: false } : {}) }),
   setTutorOpen: (tutorOpen) =>
-    set((state) =>
-      state.tutorOpen === tutorOpen ? state : { tutorOpen, ...(tutorOpen ? { sheet: null } : {}) },
-    ),
+    set((state) => (state.tutorOpen === tutorOpen ? state : { tutorOpen })),
   setThreadsView: (threadsView) =>
     set((state) => (state.threadsView === threadsView ? state : { threadsView })),
   setThreadTabs: (threadTabs) =>
@@ -257,7 +248,6 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
         : [...state.files, file],
       shownFile: file.key,
       tutorOpen: true,
-      sheet: null,
     })),
   showFile: (shownFile) => set((state) => (state.shownFile === shownFile ? state : { shownFile })),
   closeFile: (key) =>
@@ -277,8 +267,7 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
     }),
   setSelectedFilter: (selectedFilter) =>
     set((state) => (state.selectedFilter === selectedFilter ? state : { selectedFilter })),
-  setDetailsOpen: (detailsOpen) =>
-    set((state) => (state.detailsOpen === detailsOpen ? state : { detailsOpen })),
+
   setStudioMode: (studioMode) => set({ studioMode, lessonOpen: studioMode !== "plan" }),
   setLessonOpen: (lessonOpen) => set({ lessonOpen, studioMode: lessonOpen ? "do" : "plan" }),
   setHandsOnPreviewOpen: (handsOnPreviewOpen) =>

@@ -1,3 +1,4 @@
+import { MapTool } from "./LearnMapTool";
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { LocateFixedIcon, MaximizeIcon, MinusIcon, PlusIcon } from "lucide-react";
@@ -7,7 +8,7 @@ import { isAppModalPage } from "../sidebar/mainAppLocation";
 import { LearnMapLabels, type LearnMapList } from "./LearnHomeLists";
 
 import { Button } from "../ui/button";
-import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+
 import { Spinner } from "../ui/spinner";
 import { LearnReconnectDialog } from "./LearnReconnectDialog";
 import { LearnFirstCourse } from "./LearnFirstCourse";
@@ -279,25 +280,5 @@ function HomeMap({
         <LearnReconnectDialog studio={studio} folder={missing} onClose={() => setMissing(null)} />
       )}
     </>
-  );
-}
-
-function MapTool({
-  label,
-  icon: Icon,
-  onClick,
-}: {
-  readonly label: string;
-  readonly icon: typeof PlusIcon;
-  readonly onClick: () => void;
-}) {
-  return (
-    <SharedTooltipTrigger
-      side="left"
-      label={label}
-      render={<Button size="icon-sm" variant="ghost-muted" aria-label={label} onClick={onClick} />}
-    >
-      <Icon />
-    </SharedTooltipTrigger>
   );
 }
