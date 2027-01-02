@@ -4,7 +4,13 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "../ui/button";
 
-export function LearnCourseMessages({ children }: { children: ReactNode }) {
+export function LearnCourseMessages({
+  children,
+  lesson,
+}: {
+  children: ReactNode;
+  lesson?: boolean;
+}) {
   const gt = useGT();
   const host = useRef<HTMLDivElement>(null);
   const [count, setCount] = useState(0);
@@ -39,7 +45,7 @@ export function LearnCourseMessages({ children }: { children: ReactNode }) {
   }, [current]);
   return (
     <div
-      className="learn-home-panel absolute top-[max(48px,3rem)] left-1/2 z-10 max-h-[50dvh] w-[min(36rem,95%)] -translate-x-1/2 overflow-auto max-[889px]:top-[max(92px,6rem)] data-folded:w-auto [&:has(>div:only-child:empty)]:hidden"
+      className={`learn-home-panel absolute ${lesson ? "bottom-4" : "top-[max(48px,3rem)] max-[889px]:top-[max(92px,6rem)]"} left-1/2 z-10 max-h-[50dvh] w-[min(36rem,95%)] -translate-x-1/2 overflow-auto data-folded:w-auto [&:has(>div:only-child:empty)]:hidden`}
       data-folded={folded || undefined}
     >
       {count > 0 && (

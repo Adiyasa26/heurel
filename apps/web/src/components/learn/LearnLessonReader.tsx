@@ -57,10 +57,16 @@ import type { LearnSimplifier } from "./useLearnSimplifications";
 import { LearnWidgetResultContext, type LearnWidgetResultHandler } from "./learnWidgetResult";
 import { type LearnHandsOnSessionView, LearnTwinRepPrompt } from "./notch/LearnHandsOnParts";
 
-/** The prose at its reading measure, with a column of cards beside it. */
-const NOTES_MARGIN_MIN_WIDTH = 928;
+import { useLessonLayout } from "./useLessonLayout";
+import { LessonStepNav } from "./LearnLessonActions";
 
 export interface LearnLessonReaderProps extends LearnEvidenceActions {
+  readonly slug?: string | undefined;
+  readonly chapter?: readonly LearnTreeNodeSummary[] | undefined;
+  readonly stepSlugs?: readonly string[];
+  readonly sidebarOpen?: boolean;
+  readonly overlay?: boolean;
+  readonly onPaneWidth?: (width: number) => void;
   readonly lessonTools?: ReactNode;
   readonly node: LearnNodeDocument | null;
   readonly loading: boolean;
@@ -153,6 +159,12 @@ export interface LearnLessonReaderProps extends LearnEvidenceActions {
  * quiz, and a hands-on node adds its practice card. The exercise itself happens in the target app.
  */
 export function LearnLessonReader({
+  slug,
+  chapter,
+  stepSlugs = [],
+  sidebarOpen = false,
+  overlay = false,
+  onPaneWidth,
   lessonTools,
   node,
   loading,
@@ -210,7 +222,7 @@ export function LearnLessonReader({
   const pageRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
   const [rail, setRail] = useState<HTMLElement | null>(null);
-  const [hasMargin, setHasMargin] = useState(false);
+  const hasMargin = useLessonLayout(pageRef, sidebarOpen, overlay, onPaneWidth);
   const [reanchoringPatch, setReanchoringPatch] = useState<LearnPatchRecord | null>(null);
   // Re-anchoring belongs to one module's orphaned patch; stepping to another module drops it.
   const activeReanchoringPatch =
@@ -248,19 +260,30 @@ export function LearnLessonReader({
     };
   }, []);
 
-  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- side panes change the lesson's width without a render, and the cards need room beside the text
-  useEffect(() => {
-    const page = pageRef.current;
-    if (!page) return;
-    return observeResize(page, ([entry]) => {
-      if (entry) setHasMargin(entry.contentRect.width >= NOTES_MARGIN_MIN_WIDTH);
-    });
-  }, []);
+  const nav = (footer: boolean) =>
+    slug ? (
+      <LessonStepNav
+        slug={slug}
+        stepSlugs={stepSlugs}
+        onSelectNode={onSelectNode}
+        footer={footer}
+      />
+    ) : null;
+  const count = node?.pendingProposals.length ?? 0;
+  const lessonNotes =
+    notes && node
+      ? {
+          ...notes,
+          review: { patches: node.pendingProposals, canResolvePatch, busyPatchId, onResolvePatch },
+        }
+      : notes;
   const showsRail =
     hasMargin &&
     !beats &&
     notes !== null &&
-    (notes.notes.length > 0 || notes.questions.some(({ noteId }) => noteId === undefined));
+    (count > 0 ||
+      notes.notes.length > 0 ||
+      notes.questions.some(({ noteId }) => noteId === undefined));
 
   const minutes = node === null ? 0 : learnReadingMinutes(node.zoomContent.material);
   const eyebrow =
@@ -304,7 +327,7 @@ export function LearnLessonReader({
       data-slot="learn-reader"
       data-testid="learn-lesson-reader"
       data-kind={kind ?? undefined}
-      className="relative flex min-h-0 flex-1 flex-col lg:min-w-80"
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col"
     >
       <div
         ref={progressRef}
@@ -315,16 +338,12 @@ export function LearnLessonReader({
         )}
       />
       <LearnWidgetResultContext value={onConfirmWidgetResult ?? null}>
-        <ScrollArea scrollFade className="min-h-0 flex-1">
+        <ScrollArea className="min-h-0 flex-1">
           <div ref={contentRef} data-testid="learn-lesson-content">
-            <div ref={pageRef} className="flex w-full justify-center">
+            <div ref={pageRef} className="flex items-stretch pb-14">
               <div
                 data-slot="learn-page"
-                className={cn(
-                  "flex w-full min-w-0 flex-col gap-4 px-6 pt-5 pb-8",
-                  // Prose keeps a ~68-character measure at its 16.5px body; figures break out to the full column.
-                  beats ? "max-w-6xl" : "max-w-212 [--learn-measure:36rem]",
-                )}
+                className="learn-notebook-paper flex w-full min-w-0 shrink-0 flex-col gap-4 rounded-2xl bg-card px-5 pt-8.5 pb-11 wrap-anywhere [--learn-measure:36rem]"
                 style={
                   beats
                     ? undefined
@@ -333,6 +352,33 @@ export function LearnLessonReader({
                       } as CSSProperties)
                 }
               >
+                {(!node || beats || node.status === "locked") && (
+                  <div className="mx-auto flex w-full max-w-(--learn-measure) justify-end">
+                    {nav(false)}
+                  </div>
+                )}
+                {count > 0 && (
+                  <div className="mx-auto w-full max-w-(--learn-measure)">
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() => {
+                        const first = node?.pendingProposals[0];
+                        const key = Array.from(
+                          pageRef.current?.querySelectorAll<HTMLElement>("[data-passage-key]") ??
+                            [],
+                        ).find((el) => el.dataset.passageKey === first?.id);
+                        if (key) {
+                          key.scrollIntoView({ block: "center" });
+                          key.click();
+                        } else
+                          pageRef.current
+                            ?.querySelector("[data-learn-proposal-id]")
+                            ?.scrollIntoView({ block: "center" });
+                      }}
+                    >{gt`${plural({ count }, { one: part`${{ count }} change to review`, other: part`${{ count }} changes to review` })}`}</Button>
+                  </div>
+                )}
                 {node?.status === "locked" ? (
                   <LearnLockedPreview
                     node={node}
@@ -347,17 +393,41 @@ export function LearnLessonReader({
                       <header
                         data-testid="learn-article-header"
                         data-landmark={node.landmark === true || undefined}
-                        className="mx-auto flex w-full max-w-(--learn-measure) flex-col pt-6 pb-8"
+                        className="mx-auto flex w-full max-w-(--learn-measure) flex-col border-b-3 border-double pb-5 mb-2"
                       >
-                        {eyebrow.length > 0 ? (
-                          <p
-                            data-testid="learn-article-eyebrow"
-                            className="flex items-center gap-2 text-2xs font-semibold tracking-wider text-muted-foreground uppercase"
-                          >
-                            {eyebrow.join(" · ")}
-                          </p>
-                        ) : null}
-                        <h1 className="learn-article-title mt-2.5 font-semibold text-balance text-foreground">
+                        <div className="flex flex-wrap items-center justify-between gap-1">
+                          {eyebrow.length > 0 ? (
+                            <p
+                              data-testid="learn-article-eyebrow"
+                              className="flex min-w-0 items-center gap-2 text-2xs font-semibold tracking-wider text-muted-foreground uppercase"
+                            >
+                              {chapter && chapter.length > 1 && chapter.length <= 8 && (
+                                <span
+                                  aria-hidden="true"
+                                  className="hidden shrink-0 items-center sm:flex"
+                                >
+                                  {chapter.map((item) => (
+                                    <span
+                                      key={item.slug}
+                                      className={cn(
+                                        "size-2.5 rounded-full border border-muted-foreground not-first:ml-3 not-first:before:relative not-first:before:top-1 not-first:before:right-3.5 not-first:before:block not-first:before:w-3 not-first:before:border-t not-first:before:border-muted-foreground/60",
+                                        isLearnNodeDone(item) && "border-warning bg-warning",
+                                        item.slug === slug &&
+                                          "border-2 border-primary ring-2 ring-primary/30",
+                                      )}
+                                    />
+                                  ))}
+                                </span>
+                              )}
+                              <span dir="auto">{eyebrow.join(" · ")}</span>
+                            </p>
+                          ) : null}
+                          {nav(false)}
+                        </div>
+                        <h1
+                          dir="auto"
+                          className="learn-article-title mt-2.5 font-learn-display text-balance text-foreground"
+                        >
                           {node.title}
                         </h1>
                         {lede ? (
@@ -366,7 +436,7 @@ export function LearnLessonReader({
                             text={lede}
                             cwd={workspaceRoot}
                             environmentId={environmentId ?? undefined}
-                            className="learn-article-lede mt-3 block leading-relaxed text-pretty text-muted-foreground"
+                            className="learn-article-lede mt-3 block font-learn-display italic leading-normal text-pretty text-muted-foreground"
                           />
                         ) : null}
                       </header>
@@ -502,14 +572,14 @@ export function LearnLessonReader({
                         lesson={beatLesson}
                         cwd={workspaceRoot}
                         environmentId={environmentId}
-                        notes={notes}
+                        notes={lessonNotes}
                         simplifier={simplifier}
                         onAskTutor={onAskTutor}
                       />
                     ) : (
                       <LearnMaterialCanvas
                         node={node}
-                        notes={notes}
+                        notes={lessonNotes}
                         simplifier={simplifier}
                         hasMargin={hasMargin}
                         rail={showsRail ? rail : null}
@@ -690,7 +760,7 @@ export function LearnLessonReader({
                         </nav>
                       ) : null}
                       <LearnPatchProposalCard
-                        node={node}
+                        node={notes && count ? { ...node, pendingProposals: [] } : node}
                         canResolvePatch={canResolvePatch}
                         busyPatchId={busyPatchId}
                         reanchoringPatchId={activeReanchoringPatch?.id ?? null}
@@ -714,13 +784,16 @@ export function LearnLessonReader({
                     <T>Select a step on the map to read it.</T>
                   </p>
                 )}
+                <div className="mx-auto flex w-full max-w-(--learn-measure) justify-end">
+                  {nav(true)}
+                </div>
               </div>
               {showsRail ? (
                 <aside
                   ref={setRail}
                   aria-label={gt`Your cards`}
                   data-testid="learn-margin-rail"
-                  className="relative ms-3 me-6 mt-5 mb-8 w-68 shrink-0"
+                  className="relative ml-[12px] w-[288px] shrink-0"
                 />
               ) : null}
             </div>

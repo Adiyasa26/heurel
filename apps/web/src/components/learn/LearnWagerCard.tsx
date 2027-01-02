@@ -160,7 +160,7 @@ export function LearnWagerCard({
   const correct = recorded?.correct ?? selected === wager.correctOptionId;
   const graded = wager.verificationTier !== "ungraded-study-aid";
   return (
-    <section className="mx-auto flex w-full max-w-xl flex-col items-start gap-3 rounded-xl border bg-card p-4 text-sm">
+    <section className="mx-auto flex w-full max-w-[var(--learn-measure,36rem)] flex-col items-start gap-3 rounded-lg border bg-background p-4 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <strong>
           <T>The Wager</T>

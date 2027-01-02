@@ -178,7 +178,7 @@ import {
   resolveHandsOnTargetLockInput,
 } from "./learnHandsOn.logic";
 import { keepLearnTree, readKeptLearnTree } from "./learnKeptTrees";
-import { LessonStepNav } from "./LearnLessonActions";
+import { lessonLayout } from "./useLessonLayout";
 import { LearnLessonReader } from "./LearnLessonReader";
 import { LearnLessonTools } from "./LearnLessonTools";
 import { findLearnCluster, findLearnPracticeNode } from "./learnNodeMeta";
@@ -506,9 +506,13 @@ export function LearnWorkspaceView({
       setConnectedSelection(null);
     }
   }
-  const shouldUseRightPanelSheet = useMediaQuery(
+  const smallLesson = useMediaQuery("(max-width: 767px)");
+  const [paneWidth, setPaneWidth] = useState(0);
+  const [paneOverlay, setPaneOverlay] = useState(false);
+  const narrowPanel = useMediaQuery(
     lessonOpen || view === "notebook" ? "(max-width: 1219px)" : "(max-width: 980px)",
   );
+  const shouldUseRightPanelSheet = (lessonOpen && paneWidth > 0 && paneOverlay) || narrowPanel;
   const [cardsHost, setCardsHost] = useState<HTMLDivElement | null>(null);
   const browserOpen = useLearnStudioStore((state) => state.surfaces.includes("browser"));
   // A stable portal keeps the page and its session when the panel closes or changes layout.
@@ -2996,11 +3000,6 @@ export function LearnWorkspaceView({
         <LearnShellSpot name="middle">
           {lessonShown && selected ? (
             <>
-              <LessonStepNav
-                slug={selected.slug}
-                stepSlugs={lessonStepSlugs}
-                onSelectNode={selectNode}
-              />
               {returnLabel && (
                 <button
                   type="button"
@@ -3076,7 +3075,12 @@ export function LearnWorkspaceView({
           {threadsAvailable && tutorEnabled && !threadsShown && (
             <Button variant="ghost" size="sm" aria-label={gt`Ask Tutor`} onClick={askInChat}>
               <GraduationCapIcon />
-              <span className="font-semibold max-[680px]:sr-only">
+              <span
+                className={cn(
+                  "font-semibold",
+                  lessonShown ? "max-[1183px]:sr-only" : "max-[680px]:sr-only",
+                )}
+              >
                 <T>Ask Tutor</T>
               </span>
             </Button>
@@ -3110,7 +3114,7 @@ export function LearnWorkspaceView({
           )}
           inert={rightPanelMaximized}
         >
-          <LearnCourseMessages>
+          <LearnCourseMessages lesson={lessonShown}>
             {error && tree ? (
               <div
                 key={errorId}
@@ -3196,7 +3200,7 @@ export function LearnWorkspaceView({
             data-slot="learn-stage"
             className={cn(
               "relative flex min-h-0 min-w-0 flex-1 flex-col",
-              (lessonShown || notebookShown) && "pt-12 max-[889px]:pt-24",
+              notebookShown && "pt-12 max-[889px]:pt-24",
             )}
           >
             {lessonShown && nodeDoc && nodeDoc.status !== "locked" ? (
@@ -3219,6 +3223,16 @@ export function LearnWorkspaceView({
               <div className="flex min-h-0 flex-1 flex-col">
                 <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
                   <LearnLessonReader
+                    chapter={
+                      nodeDoc?.cluster
+                        ? tree?.nodes.filter((item) => item.cluster === nodeDoc.cluster)
+                        : undefined
+                    }
+                    stepSlugs={lessonStepSlugs}
+                    slug={selected?.slug}
+                    sidebarOpen={threadsShown}
+                    overlay={overlayPanel}
+                    onPaneWidth={setPaneWidth}
                     lessonTools={
                       nodeDoc ? (
                         <LearnLessonTools
@@ -3434,6 +3448,7 @@ export function LearnWorkspaceView({
                         cardsHost,
                         cardsOpen,
                         setListOpen: (open) => {
+                          if (smallLesson && !cardsOpen) return notes.setListOpen(open);
                           const studio = useLearnStudioStore.getState();
                           if (open) {
                             keepCurrentChat();
@@ -3460,7 +3475,7 @@ export function LearnWorkspaceView({
                     }
                   />
                   {editorOpen && environmentId && editablePath && nodeDoc ? (
-                    <div className="flex min-h-0 min-w-0 flex-1 flex-col border-l">
+                    <div className="flex min-h-0 min-w-0 flex-1 flex-col border-l pt-12 lg:w-[min(480px,45vw)] lg:flex-none">
                       <Suspense fallback={null}>
                         <LearnExerciseEditor
                           environmentId={environmentId}
@@ -3898,6 +3913,8 @@ export function LearnWorkspaceView({
           )}
         {threadsShown && environmentId !== null ? (
           <LearnThreadsPanel
+            paneWidth={lessonShown ? paneWidth : 0}
+            onOverlay={setPaneOverlay}
             sheet={overlayPanel}
             maximized={rightPanelMaximized}
             workspaceLayoutElement={workspaceLayoutElement}
@@ -4203,6 +4220,8 @@ function SidebarBrowser({
 
 /** The threads sidebar, resizable beside the stage or a sheet over it on narrow windows. */
 function LearnThreadsPanel(props: {
+  readonly paneWidth: number;
+  readonly onOverlay: (overlay: boolean) => void;
   readonly sheet: boolean;
   readonly maximized: boolean;
   readonly workspaceLayoutElement: HTMLElement | null;
@@ -4218,6 +4237,19 @@ function LearnThreadsPanel(props: {
     maxWidthFraction: THREADS_PANEL_MAX_WIDTH_FRACTION,
     minSiblingWidth: THREADS_PANEL_MIN_SIBLING_WIDTH,
   });
+  const { paneWidth, onOverlay } = props;
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- a resizable second pane limits the width left for a docked tutor
+  useLayoutEffect(() => {
+    const update = () =>
+      onOverlay(
+        paneWidth > 0 &&
+          lessonLayout(window.innerWidth, inlineSize.width, paneWidth, 0, 16).overlay,
+      );
+    update();
+    if (!paneWidth) return;
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, [paneWidth, inlineSize.width, onOverlay]);
   const panel = (
     <PreviewPanelShell
       workspaceArea

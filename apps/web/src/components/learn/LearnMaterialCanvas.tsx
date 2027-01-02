@@ -157,6 +157,7 @@ export function LearnMaterialCanvas({
     scopeKey,
   });
   const { selection } = toolbar;
+  const marginReview = notes?.review !== undefined;
 
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- registers CSS Custom Highlight ranges for anchored overlay patches
   useEffect(() => {
@@ -172,20 +173,20 @@ export function LearnMaterialCanvas({
         const range = resolveAssistantCitationRange(source, patch.anchor);
         return range ? [range] : [];
       });
-    const disposePending = setNamedHighlights(
-      PENDING_HIGHLIGHT_NAME,
-      resolveRanges(node.pendingProposals),
-    );
+    const disposePending = marginReview
+      ? undefined
+      : setNamedHighlights(PENDING_HIGHLIGHT_NAME, resolveRanges(node.pendingProposals));
     const disposeActive = setNamedHighlights(
       ACTIVE_HIGHLIGHT_NAME,
       resolveRanges(node.activePatches),
     );
     return () => {
-      disposePending();
+      disposePending?.();
       disposeActive();
     };
   }, [
     selectionEnabled,
+    marginReview,
     node.pendingProposals,
     node.activePatches,
     displayedMarkdown,

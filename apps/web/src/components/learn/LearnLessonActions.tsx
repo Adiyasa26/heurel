@@ -565,21 +565,17 @@ function CognitiveTypeBadge({ cognitiveType }: { readonly cognitiveType: LearnCo
 }
 
 export function ClusterMasteryBlock({
-  lessonOpen,
   tree,
   clusterId,
   clusterTitle,
-  selectedSlug,
   canRedoCluster,
   busy,
   onOpenLesson,
   onRedoCluster,
 }: {
   readonly tree: LearnTreeSnapshot;
-  readonly lessonOpen: boolean;
   readonly clusterId: string;
   readonly clusterTitle: string;
-  readonly selectedSlug: string;
   readonly canRedoCluster: boolean;
   readonly busy: boolean;
   readonly onOpenLesson: (slug: string) => void;
@@ -599,16 +595,10 @@ export function ClusterMasteryBlock({
     (node) => node.status !== "owned" && node.cognitiveType === "procedure",
   ).length;
   const diagnosticQuizNode = members.find(
-    (node) =>
-      (node.hasQuiz === true || node.kind === "quiz") &&
-      node.status !== "locked" &&
-      node.slug !== selectedSlug,
+    (node) => (node.hasQuiz === true || node.kind === "quiz") && node.status !== "locked",
   );
 
-  if (
-    testedOutCount === 0 &&
-    (lessonOpen || unownedTestableCount === 0 || diagnosticQuizNode === undefined)
-  ) {
+  if (testedOutCount === 0 && (unownedTestableCount === 0 || diagnosticQuizNode === undefined)) {
     return null;
   }
 
@@ -665,11 +655,13 @@ export function ClusterMasteryBlock({
 }
 
 export function LessonStepNav({
+  footer = false,
   slug,
   stepSlugs,
   onSelectNode,
 }: Pick<LearnCoursePanelProps, "onSelectNode"> & {
   readonly slug: string;
+  readonly footer?: boolean;
   readonly stepSlugs: ReadonlyArray<string>;
 }) {
   const gt = useGT();
@@ -680,13 +672,15 @@ export function LessonStepNav({
 
   return (
     <nav
-      aria-label={gt({ context: "the steps of the open route or course" })`Steps`}
+      aria-label={
+        footer ? gt`Lessons` : gt({ context: "the steps of the open route or course" })`Steps`
+      }
       className="flex items-center justify-between gap-1"
     >
       <Button
         size="icon-xs"
         variant="ghost"
-        aria-label={gt`Previous step`}
+        aria-label={footer ? gt`Previous lesson` : gt`Previous step`}
         disabled={previousSlug === undefined}
         onClick={() => {
           if (previousSlug !== undefined) onSelectNode(previousSlug);
@@ -694,13 +688,16 @@ export function LessonStepNav({
       >
         <ChevronLeftIcon className="block!" />
       </Button>
-      <span data-testid="learn-lesson-step" className="text-xs text-muted-foreground tabular-nums">
+      <span
+        data-testid={footer ? undefined : "learn-lesson-step"}
+        className="text-xs text-muted-foreground tabular-nums"
+      >
         {gt`${{ step: stepIndex + 1 }} of ${{ total: stepSlugs.length }}`}
       </span>
       <Button
         size="icon-xs"
         variant="ghost"
-        aria-label={gt`Next step`}
+        aria-label={footer ? gt`Next lesson` : gt`Next step`}
         disabled={nextSlug === undefined}
         onClick={() => {
           if (nextSlug !== undefined) onSelectNode(nextSlug);
