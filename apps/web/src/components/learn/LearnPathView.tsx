@@ -2,7 +2,8 @@ import type { LearnPathPlace } from "@heurel/client-runtime/state/learn-path";
 import { isLearnNodeDone, learnContinueSlug } from "@heurel/shared/learnTree";
 import { T, useGT } from "gt-react";
 import { GraduationCapIcon, LocateFixedIcon } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { startTransition, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
@@ -186,9 +187,32 @@ export function LearnPathView({
     if (element && column.current)
       element.scrollTo(0, column.current.offsetTop + y - element.clientHeight / 2);
   };
+  // The lessons near the opening place come first, the others just after that picture.
+  const [opening] = useState(() => scrollPlaces.get(courseKey));
+  const [isWhole, setIsWhole] = useState(graph || arrival !== null);
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- waits for the first picture, and for a flight to land
+  useEffect(() => {
+    if (!layout || isWhole || flying) return;
+    const show = () => startTransition(() => setIsWhole(true));
+    const frame = requestAnimationFrame(show);
+    // A hidden tab runs no frames.
+    const timer = setTimeout(show, 1000);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [layout, isWhole, flying]);
+  const openingStep = opening && places.get(opening.slug);
+  const openingY = opening && openingStep ? openingStep.y + opening.offset : (homeY ?? 0);
+  const drawn = (layout?.places ?? []).filter(
+    ({ slug, y }) => isWhole || slug === now || Math.abs(y - openingY) < (page?.height ?? 0),
+  );
+  // Keys and jumps look for their lesson in the page.
+  const drawAll = () => flushSync(() => setIsWhole(true));
   const jump = (slug: string) => {
     const step = places.get(slug);
     if (!step) return;
+    drawAll();
     center(step.y);
     column.current
       ?.querySelector<HTMLElement>(`[data-slug="${CSS.escape(slug)}"]`)
@@ -290,7 +314,7 @@ export function LearnPathView({
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- rasterize each lesson only as it approaches the scroll window
   useLayoutEffect(() => {
     const root = scroll.current;
-    if (graph || !root || !page || !column.current) return;
+    if (graph || !root || !page || !column.current || !drawn.length) return;
     const draw = (canvas: HTMLCanvasElement) => {
       const step = places.get(canvas.dataset.picture!);
       if (!step) return;
@@ -325,7 +349,7 @@ export function LearnPathView({
       else observer.observe(canvas);
     }
     return () => observer.disconnect();
-  }, [page, places, scroll, arrival, graph, column, played]);
+  }, [page, places, scroll, arrival, graph, column, played, drawn]);
 
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- release the canvas frame even when Notebook replaces a flight
   useLayoutEffect(
@@ -416,6 +440,7 @@ export function LearnPathView({
             if (event.altKey || event.ctrlKey || event.metaKey) return;
             const forward = ["ArrowRight", "ArrowDown", "l", "j"].includes(event.key);
             if (!forward && !["ArrowLeft", "ArrowUp", "h", "k"].includes(event.key)) return;
+            drawAll();
             const buttons = Array.from(
               event.currentTarget.querySelectorAll<HTMLButtonElement>("button[data-slug]"),
             );
@@ -494,7 +519,7 @@ export function LearnPathView({
                     </div>
                   ),
               )}
-              {layout.places.map((place) => {
+              {drawn.map((place) => {
                 const step = places.get(place.slug);
                 if (!step && (place.slug || !suggestion)) return null;
                 if (!step)
