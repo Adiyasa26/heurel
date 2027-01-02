@@ -204,7 +204,7 @@ export function LearnBeatLesson({
       tabIndex={0}
       onKeyDown={handleKeyDown}
       onPointerDown={unlockAudioOnGesture}
-      className="flex min-w-0 flex-col gap-4 outline-none focus-visible:rounded-xl focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+      className="relative flex min-w-0 flex-col gap-4 outline-none focus-visible:rounded-xl focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
     >
       <header className="flex items-center gap-3">
         <ol aria-label={gt`Lesson progress`} className="flex flex-wrap items-center gap-1">

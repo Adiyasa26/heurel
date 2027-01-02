@@ -790,25 +790,6 @@ export function nearestLearnMapNode(
   return best?.id ?? null;
 }
 
-/** Keyboard travel between tokens: the nearest one whose center lies in that direction. */
-export function nearestLearnSkillNode(
-  nodes: ReadonlyArray<Pick<LearnSkillTreeLayoutNode, "node" | "x" | "y" | "width" | "height">>,
-  fromSlug: string | null,
-  direction: "left" | "right" | "up" | "down",
-): string | null {
-  return nearestLearnMapNode(
-    nodes.map((entry) => ({
-      id: entry.node.slug,
-      x: entry.x,
-      y: entry.y,
-      width: entry.width,
-      height: entry.height,
-    })),
-    fromSlug,
-    direction,
-  );
-}
-
 export interface LearnSkillTreeView {
   readonly x: number;
   readonly y: number;

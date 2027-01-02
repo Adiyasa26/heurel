@@ -1,6 +1,7 @@
 import type { EnvironmentId } from "@heurel/contracts/baseSchemas";
 import type {
   LearnManualNote,
+  LearnPatchRecord,
   LearnMarginQaNote,
   LearnNodeDocument,
   LearnLessonNote,
@@ -10,6 +11,9 @@ import type {
 import type { ModelSelection } from "@heurel/contracts/modelSelection";
 import { useEffect, useRef, useState } from "react";
 
+import type { LearnChangeReview } from "./LearnPatchProposalCard";
+import { useGT } from "gt-react";
+import { toastManager } from "~/components/ui/toast";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { randomUUID } from "~/lib/utils";
 import { type LearnCallResult, useLearnPermissions, useLearnRpcClient } from "~/rpc/learn";
@@ -48,6 +52,7 @@ export type LearnNoteTarget =
 
 /** The learner's notes on the lesson that is open, and what can be done with them. */
 export interface LearnNotes {
+  readonly review?: LearnChangeReview & { readonly patches: readonly LearnPatchRecord[] };
   readonly notes: ReadonlyArray<LearnLessonNote>;
   readonly questions: ReadonlyArray<LearnOpenQuestion>;
   readonly drafts: ReadonlyMap<string, string>;
@@ -87,6 +92,12 @@ export interface LearnNotes {
   readonly continueInTutor: ((note: LearnMarginQaNote) => void) | undefined;
 }
 
+const waitingDeletes = new Set<() => Promise<void>>();
+
+/** Sends the deletes that still offer Undo, before something reads the notes again. */
+export const finishLearnNoteDeletes = () =>
+  Promise.all([...waitingDeletes].map((finish) => finish()));
+
 const NO_NOTES: ReadonlyArray<LearnLessonNote> = [];
 
 /** Null while the lesson cannot have notes: locked, or on a server or connection without them. */
@@ -109,6 +120,7 @@ export function useLearnNotes({
   readonly target?: LearnNoteTarget | null;
   readonly onTargetSettled?: () => void;
 }): LearnNotes | null {
+  const gt = useGT();
   const client = useLearnRpcClient(environmentId);
   const { canUseNotes } = useLearnPermissions(environmentId);
   const configs = useServerConfigs();
@@ -143,6 +155,7 @@ export function useLearnNotes({
   const [reattachId, setReattachId] = useState<string | null>(null);
   const [reattachProblem, setReattachProblem] = useState<LearnNoteOutcome>(null);
   const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(new Map());
+  const [pendingDeletes, setPendingDeletes] = useState<readonly string[]>([]);
   const [prevKey, setPrevKey] = useState(key);
   if (prevKey !== key) {
     setPrevKey(key);
@@ -155,6 +168,9 @@ export function useLearnNotes({
 
   const list = useStableCallback(async (isCurrent: () => boolean) => {
     if (lesson === null || key === null) return;
+    // A page that hides none of them would show the card again until the server deletes it.
+    if (pendingDeletes.length === 0) await finishLearnNoteDeletes();
+    if (!isCurrent()) return;
     const before = changes.current;
     const result = await client.listNotes(lesson);
     if (!isCurrent()) return;
@@ -253,7 +269,10 @@ export function useLearnNotes({
         else next.set(id, text);
         return next;
       }),
-    notes: loaded !== null && loaded.key === key ? loaded.notes : NO_NOTES,
+    notes:
+      loaded !== null && loaded.key === key
+        ? loaded.notes.filter((note) => !pendingDeletes.includes(note.id))
+        : NO_NOTES,
     questions: questions.filter((question) => question.key === key),
     loadError: failure !== null && failure.key === key ? failure.message : null,
     reload: () => setAttempt((current) => current + 1),
@@ -301,9 +320,46 @@ export function useLearnNotes({
       }
     },
     remove: async (noteId) => {
-      const result = await client.deleteNote({ ...course, noteId });
-      if (!result.ok) return problemOf(result);
-      edit((notes) => notes.filter(({ id }) => id !== noteId));
+      setActiveId(null);
+      setListOpen(false);
+      setPendingDeletes((ids) => [...ids, noteId]);
+      const reveal = () => setPendingDeletes((ids) => ids.filter((id) => id !== noteId));
+      // Wait for the undo window so even a private question retains its original id and all replies.
+      let settled: Promise<void> | undefined;
+      const onLeave = () => void finish();
+      const forget = () => {
+        waitingDeletes.delete(finish);
+        window.removeEventListener("beforeunload", onLeave);
+      };
+      const finish = () => {
+        if (settled) return settled;
+        window.removeEventListener("beforeunload", onLeave);
+        settled = client.deleteNote({ ...course, noteId }).then((result) => {
+          if (result.ok) edit((notes) => notes.filter((note) => note.id !== noteId));
+          else toastManager.add({ title: result.message, type: "error" });
+          forget();
+          reveal();
+        });
+        toastManager.close(toast);
+        return settled;
+      };
+      waitingDeletes.add(finish);
+      window.addEventListener("beforeunload", onLeave);
+      const toast = toastManager.add({
+        title: gt`Card deleted`,
+        timeout: 7000,
+        actionProps: {
+          children: gt`Undo`,
+          onClick: () => {
+            if (settled) return;
+            settled = Promise.resolve();
+            forget();
+            reveal();
+            toastManager.close(toast);
+          },
+        },
+        onClose: () => void finish(),
+      });
       return null;
     },
     continueInTutor,

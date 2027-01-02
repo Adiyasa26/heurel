@@ -33,6 +33,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  startTransition,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -392,6 +393,19 @@ export function LearnSkillTreeCanvas({
         cameraDuration() > 0,
     );
   }
+  const [mapReady, setMapReady] = useState(graph);
+  if (!mapReady && (graph || flying)) setMapReady(true);
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- Path paints first, then the hidden map mounts so that the switch to it is quick
+  useEffect(() => {
+    if (mapReady) return;
+    const show = () => startTransition(() => setMapReady(true));
+    if (typeof requestIdleCallback === "function") {
+      const id = requestIdleCallback(show, { timeout: 1000 });
+      return () => cancelIdleCallback(id);
+    }
+    const id = setTimeout(show, 300);
+    return () => clearTimeout(id);
+  }, [mapReady]);
   const [ownGraphView, setOwnGraphView] = useState(() => ({
     courseKey,
     view: initialGraphView(courseKey),
@@ -1298,17 +1312,18 @@ export function LearnSkillTreeCanvas({
 
   const tokens = [...ownTokens, ...connectedTokens];
 
-  const land = geometry
-    ? buildLearnMapLand(
-        geometry,
-        connectedArrangement,
-        (slug) => {
-          const node = bySlug.get(slug);
-          return node !== undefined && isLearnNodeDone(node);
-        },
-        tints,
-      )
-    : null;
+  const land =
+    geometry && mapReady
+      ? buildLearnMapLand(
+          geometry,
+          connectedArrangement,
+          (slug) => {
+            const node = bySlug.get(slug);
+            return node !== undefined && isLearnNodeDone(node);
+          },
+          tints,
+        )
+      : null;
   const ownIslandRect = learnIslandRect(layout.nodes);
   const islands: LearnMapIslandTitle[] = [
     {
@@ -1862,22 +1877,24 @@ export function LearnSkillTreeCanvas({
             data-graph=""
             className={cn("absolute inset-0", !graph && !flying && "invisible")}
           >
-            <MapSurface
-              graph={graph}
-              camera={camera}
-              size={viewportSize}
-              insetRight={insetRight}
-              flying={flying}
-              nodes={tokens}
-              land={land}
-              islands={islands}
-              probe={probe}
-              overlay={mapOverlay}
+            {mapReady ? (
+              <MapSurface
+                graph={graph}
+                camera={camera}
+                size={viewportSize}
+                insetRight={insetRight}
+                flying={flying}
+                nodes={tokens}
+                land={land}
+                islands={islands}
+                probe={probe}
+                overlay={mapOverlay}
 
-              onReveal={bringIntoView}
-              onMenu={showMapMenu}
-              onMove={handleMove}
-            />
+                onReveal={bringIntoView}
+                onMenu={showMapMenu}
+                onMove={handleMove}
+              />
+            ) : null}
             {graph && connectedCourseList.length > 0 ? (
               <nav aria-label={gt`Course steps`} data-course-steps-nav className="sr-only">
                 <details>

@@ -5,6 +5,7 @@ import { GraduationCapIcon, LocateFixedIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
+import { Button } from "../ui/button";
 import type { LearnConnectedBuildsOnLink } from "./learnConnectedCourses.logic";
 import {
   learnLessonRadius,
@@ -148,11 +149,7 @@ export function LearnPathView({
   onSelect,
 }: Props) {
   const gt = useGT();
-  const { scroll, page } = usePathPage(
-    tree,
-    !tree.resultsIssue && tree.pendingSuggestions?.[0]?.op.op === "split",
-    graph,
-  );
+  const { scroll, page } = usePathPage(tree, Boolean(suggestion), graph);
   const column = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
   const back = useRef<HTMLButtonElement>(null);
@@ -555,9 +552,11 @@ export function LearnPathView({
               {writing?.clusterName && (
                 <p>{gt`Next chapter · ${{ chapter: writing.clusterName }}`}</p>
               )}
-              <button type="button" onClick={onWholeCourse}>
-                <T>Whole course</T>
-              </button>
+              {chosen && (
+                <Button variant="outline" size="sm" onClick={onWholeCourse}>
+                  <T>Whole course</T>
+                </Button>
+              )}
             </div>
           )}
         </div>

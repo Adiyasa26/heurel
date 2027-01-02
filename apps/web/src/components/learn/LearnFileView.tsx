@@ -5,6 +5,7 @@ import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { InlineButton } from "../ui/button";
 import { useProjectFileQuery } from "../files/projectFilesQueryState";
 import { AttachmentFilePreview } from "../files/AttachmentFilePreview";
+import { Spinner } from "../ui/spinner";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import type { LearnOpenFile } from "./learnPane.logic";
 import { LearnSources } from "./LearnSourceLink";
@@ -28,9 +29,14 @@ function WorkspaceSource({
         </InlineButton>
       </div>
     );
-  if (!data) return null;
+  const loading = (
+    <div className="grid flex-1 place-items-center">
+      <Spinner size="sm" />
+    </div>
+  );
+  if (!data) return loading;
   return (
-    <Suspense>
+    <Suspense fallback={loading}>
       {data.truncated && (
         <p className="p-2 text-xs text-muted-foreground">
           <T>Showing the start of this file.</T>

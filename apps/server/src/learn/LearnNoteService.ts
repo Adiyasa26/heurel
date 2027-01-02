@@ -726,7 +726,8 @@ const make = Effect.gen(function* () {
         }
       }),
     );
-  });
+    // The page can close right after it sends this, and its connection closes with it.
+  }, Effect.uninterruptible);
 
   return LearnNoteService.of({
     listSharedNotes,

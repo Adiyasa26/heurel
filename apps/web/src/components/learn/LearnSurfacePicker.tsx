@@ -55,14 +55,18 @@ export function LearnSurfacePicker({
       event.ctrlKey ||
       event.altKey ||
       event.isComposing ||
-      (event.target instanceof Element &&
-        event.target.closest('[data-testid="learn-skill-tree"]')) ||
       isEditableFocused(event.target)
     )
       return;
     if (
       !menu &&
-      document.querySelector("[role=menu],[role=alertdialog],[role=dialog]:not(#learn-panel-body)")
+      (document.querySelector(
+        "[role=menu],[role=alertdialog],[role=dialog]:not(#learn-panel-body)",
+      ) ||
+        // The map, the lesson and the left panel have letters of their own.
+        (event.target instanceof Element &&
+          event.target !== document.body &&
+          !event.target.closest('[data-testid="learn-threads-sidebar"],[data-right-panel-toggle]')))
     )
       return;
     const action = actions.find((item) => item.key.toLowerCase() === surfaceShortcutKey(event));

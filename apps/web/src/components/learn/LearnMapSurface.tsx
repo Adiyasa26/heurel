@@ -1,4 +1,11 @@
-import { type ReactNode, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { LearnLessonTooltip, SkillTokenNode, type SkillTokenNodeData } from "./LearnSkillTreeNode";
 import { LEARN_MAP_UNIT } from "./learnMapIslands.logic";
@@ -135,6 +142,8 @@ const LOD_ZOOM = {
 } as const;
 /** The zoom counts as resting after this long, and the land is painted sharp again. */
 const REST_MS = 120;
+/** A hidden map gives its painted land back after this long. */
+const HIDDEN_MS = 20_000;
 /** Names and labels keep their places while the zoom stays this close to the one they fit. */
 const isNearZoom = (zoom: number, placed: number) => zoom / placed >= 0.6 && zoom / placed <= 1.7;
 
@@ -230,6 +239,16 @@ export function MapSurface({
     };
   }, []);
 
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- the painted land takes tens of megabytes, so it goes when the learner stays on Path
+  useEffect(() => {
+    if (graph || flying) return;
+    const id = setTimeout(() => {
+      terrainRef.current?.release();
+      terrainRef.current = null;
+    }, HIDDEN_MS);
+    return () => clearTimeout(id);
+  }, [graph, flying]);
+
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- synchronize the canvas, the lesson buttons and the course names with the camera
   useLayoutEffect(() => {
     if (!graph && !flying) return;
@@ -302,6 +321,19 @@ export function MapSurface({
         };
         placedNames.current = names;
       }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = mixColor(palette.paper, palette.terrain.ground, 0.5);
+      ctx.fillRect(0, 0, pixelWidth, pixelHeight);
+      const terrain = (terrainRef.current ??= createLearnTerrainLayer(
+        () => redraw.current(),
+        LEARN_MAP_UNIT,
+      ));
+      const { terrain: colors } = palette;
+      terrain.setScene(land.key + JSON.stringify(colors), { ...land, colors });
+      const boxes = names.names.map(({ box }) => box);
+      terrain.draw(ctx, camView, size, ratio, resting, () => boxes);
+
+      if (flying) return;
       let labels = placedLabels.current;
       if (
         !labels ||
@@ -327,19 +359,6 @@ export function MapSurface({
         placedLabels.current = labels;
       }
 
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.fillStyle = mixColor(palette.paper, palette.terrain.ground, 0.5);
-      ctx.fillRect(0, 0, pixelWidth, pixelHeight);
-      const terrain = (terrainRef.current ??= createLearnTerrainLayer(
-        () => redraw.current(),
-        LEARN_MAP_UNIT,
-      ));
-      const { terrain: colors } = palette;
-      terrain.setScene(land.key + JSON.stringify(colors), { ...land, colors });
-      const boxes = names.names.map(({ box }) => box);
-      terrain.draw(ctx, camView, size, ratio, resting, () => boxes);
-
-      if (flying) return;
       // A name keeps its size, so only its place follows the zoom.
       const grown = scale / names.zoom;
       const nameSpots = new Map(

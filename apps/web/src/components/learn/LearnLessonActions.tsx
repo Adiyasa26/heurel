@@ -25,6 +25,7 @@ import {
   SquareIcon,
   SquareArrowOutUpRightIcon,
 } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
 
 import { ThreadDetailsControl } from "~/components/chat/ThreadDetailsControl";
 import {
@@ -565,21 +566,17 @@ function CognitiveTypeBadge({ cognitiveType }: { readonly cognitiveType: LearnCo
 }
 
 export function ClusterMasteryBlock({
-  lessonOpen,
   tree,
   clusterId,
   clusterTitle,
-  selectedSlug,
   canRedoCluster,
   busy,
   onOpenLesson,
   onRedoCluster,
 }: {
   readonly tree: LearnTreeSnapshot;
-  readonly lessonOpen: boolean;
   readonly clusterId: string;
   readonly clusterTitle: string;
-  readonly selectedSlug: string;
   readonly canRedoCluster: boolean;
   readonly busy: boolean;
   readonly onOpenLesson: (slug: string) => void;
@@ -599,16 +596,10 @@ export function ClusterMasteryBlock({
     (node) => node.status !== "owned" && node.cognitiveType === "procedure",
   ).length;
   const diagnosticQuizNode = members.find(
-    (node) =>
-      (node.hasQuiz === true || node.kind === "quiz") &&
-      node.status !== "locked" &&
-      node.slug !== selectedSlug,
+    (node) => (node.hasQuiz === true || node.kind === "quiz") && node.status !== "locked",
   );
 
-  if (
-    testedOutCount === 0 &&
-    (lessonOpen || unownedTestableCount === 0 || diagnosticQuizNode === undefined)
-  ) {
+  if (testedOutCount === 0 && (unownedTestableCount === 0 || diagnosticQuizNode === undefined)) {
     return null;
   }
 
@@ -664,15 +655,36 @@ export function ClusterMasteryBlock({
   );
 }
 
+/** Where a step button was used last. Each lesson is a new page, so its own button takes the focus over. */
+const lastStep = { slug: "", direction: "next", at: 0 };
+
 export function LessonStepNav({
+  footer = false,
   slug,
   stepSlugs,
   onSelectNode,
 }: Pick<LearnCoursePanelProps, "onSelectNode"> & {
   readonly slug: string;
+  readonly footer?: boolean;
   readonly stepSlugs: ReadonlyArray<string>;
 }) {
   const gt = useGT();
+  const navRef = useRef<HTMLElement>(null);
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- the button that was pressed left the page with its lesson, and the focus with it
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (!nav || footer || lastStep.slug !== slug || Date.now() - lastStep.at > 10_000) return;
+    if (nav.ownerDocument.activeElement !== nav.ownerDocument.body) return;
+    const button = nav.querySelector<HTMLElement>(`[data-step="${lastStep.direction}"]:enabled`);
+    const target = button ?? nav.closest<HTMLElement>('[data-slot="learn-page"]');
+    target?.focus({ preventScroll: true });
+    lastStep.at = Date.now();
+  }, [slug, footer]);
+  const go = (direction: "previous" | "next", to: string | undefined) => {
+    if (to === undefined) return;
+    Object.assign(lastStep, { slug: to, direction, at: Date.now() });
+    onSelectNode(to);
+  };
   const stepIndex = stepSlugs.indexOf(slug);
   if (stepIndex < 0) return null;
   const previousSlug = stepIndex > 0 ? stepSlugs[stepIndex - 1] : undefined;
@@ -680,31 +692,35 @@ export function LessonStepNav({
 
   return (
     <nav
-      aria-label={gt({ context: "the steps of the open route or course" })`Steps`}
+      ref={navRef}
+      aria-label={
+        footer ? gt`Lessons` : gt({ context: "the steps of the open route or course" })`Steps`
+      }
       className="flex items-center justify-between gap-1"
     >
       <Button
         size="icon-xs"
         variant="ghost"
-        aria-label={gt`Previous step`}
+        aria-label={footer ? gt`Previous lesson` : gt`Previous step`}
         disabled={previousSlug === undefined}
-        onClick={() => {
-          if (previousSlug !== undefined) onSelectNode(previousSlug);
-        }}
+        data-step="previous"
+        onClick={() => go("previous", previousSlug)}
       >
         <ChevronLeftIcon className="block!" />
       </Button>
-      <span data-testid="learn-lesson-step" className="text-xs text-muted-foreground tabular-nums">
+      <span
+        data-testid={footer ? undefined : "learn-lesson-step"}
+        className="text-xs text-muted-foreground tabular-nums"
+      >
         {gt`${{ step: stepIndex + 1 }} of ${{ total: stepSlugs.length }}`}
       </span>
       <Button
         size="icon-xs"
         variant="ghost"
-        aria-label={gt`Next step`}
+        aria-label={footer ? gt`Next lesson` : gt`Next step`}
         disabled={nextSlug === undefined}
-        onClick={() => {
-          if (nextSlug !== undefined) onSelectNode(nextSlug);
-        }}
+        data-step="next"
+        onClick={() => go("next", nextSlug)}
       >
         <ChevronRightIcon className="block!" />
       </Button>

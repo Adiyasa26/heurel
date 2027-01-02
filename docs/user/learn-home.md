@@ -20,3 +20,5 @@ The arrow beside the search field, or `Cmd/Ctrl+B`, opens the list of your cours
 When something waits, buttons appear beside the search field. Each one shows on the map where it is, and lists the lessons in the panel. Press it again, or `Esc`, to get the whole map back.
 
 **Shared ideas** shows lessons of different courses that teach the same thing. Heurel only suggests them: you decide with **Same idea** or **Not the same**, and **Separate** takes a lesson out again. Your results stay as they are.
+
+A lesson can ask the same question when you open it. If you already showed the idea alone in another course, the lesson offers **Check now**: answer that chapter's check-in without help, and with all answers right the lesson is marked as read. Choose **Learn it normally** to read it as usual.

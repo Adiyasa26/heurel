@@ -877,7 +877,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(heurel-m
     background-color: color-mix(in oklab, var(--primary) 38%, transparent);
   }
   ::highlight(heurel-learn-anchor-pending) {
-    background-color: color-mix(in oklab, var(--warning) 28%, transparent);
+    text-decoration: underline dashed 2px var(--primary);
   }
   ::highlight(heurel-learn-anchor-active) {
     background-color: color-mix(in oklab, var(--info) 22%, transparent);
@@ -3085,16 +3085,15 @@ code {
   margin-bottom: 0;
 }
 
-/* The article header steps up from the 16.5px body without shouting. */
 .learn-article-title {
-  font-size: 2rem;
+  font-size: 2.75rem;
   line-height: 1.15;
   letter-spacing: -0.02em;
 }
 
 .learn-article-lede,
 .chat-markdown.learn-article-lede {
-  font-size: 1.0625rem;
+  font-size: 1.1875rem;
 }
 
 /* A lesson a pass just opened gives off one ring, on the way back to the map. */
@@ -3122,8 +3121,7 @@ code {
    with auto margins rather than a grid, so vertical margins still collapse. The reader renders
    the title, so the material's own leading H1 stays in the DOM (for patch anchors) but hidden. */
 .chat-markdown.learn-lesson-markdown.learn-article-markdown {
-  font-size: 1.03125rem;
-  line-height: 1.72;
+  font: 1.125rem/1.667 var(--font-learn-display);
   color: color-mix(in oklab, var(--foreground) 92%, var(--background));
 }
 
@@ -3995,6 +3993,9 @@ code {
     &[data-away] {
       opacity: 0;
       visibility: hidden;
+      &:not([data-moving]) .learn-path-scroll {
+        content-visibility: hidden;
+      }
     }
     &[data-moving] {
       visibility: visible;
@@ -4034,8 +4035,22 @@ code {
       top: max(92px, 6rem);
     }
   }
-  [data-flying] [data-graph] > div > div {
+  /* The buttons and names of a map that is hidden or in flight cost no style or layout. */
+  [data-graph][inert] > div > div {
     visibility: hidden;
+    content-visibility: hidden;
+  }
+  .learn-shell {
+    &[data-hide-left] .learn-left,
+    &[data-hide-corner] .learn-corner {
+      @media (prefers-reduced-motion: no-preference) {
+        transition: transform 150ms ease-out;
+      }
+    }
+    &[data-reading][data-hide-left] .learn-left:not(:focus-within),
+    &[data-reading][data-hide-corner] .learn-corner:not(:focus-within) {
+      transform: translateY(calc(-100% - 16px));
+    }
   }
   .learn-notebook-paper {
     box-shadow:

@@ -84,7 +84,6 @@ interface LearnStudioState extends LearnTreeViewState {
   readonly workspaceRoot: string | null;
   readonly courseId: string | undefined;
   readonly projectId: ProjectId | null;
-  readonly hoistSlug: string | null;
   readonly activeRouteGoalSlug: string | null;
   /** Whether the page shows its threads sidebar; the command palette toggles it too. */
   readonly tutorOpen: boolean;
@@ -116,7 +115,6 @@ interface LearnStudioState extends LearnTreeViewState {
   reloadResults: () => void;
   syncCourseSnapshot: (snapshot: LearnCourseSnapshot) => void;
   setActiveSlug: (slug: string | null) => void;
-  setHoistSlug: (slug: string | null) => void;
   setActiveRouteGoalSlug: (slug: string | null) => void;
   setTutorOpen: (open: boolean) => void;
   setAddress: (address: string) => void;
@@ -148,7 +146,6 @@ const INITIAL_STATE = {
   projectId: null,
   tree: null,
   activeSlug: null,
-  hoistSlug: null,
   activeRouteGoalSlug: null,
   tutorOpen: false,
   threadsView: "home",
@@ -254,7 +251,6 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
         courseMissing: snapshot.courseMissing,
         // The page reports node changes itself; a snapshot only fills in a missing selection.
         activeSlug,
-        hoistSlug: sameWorkspace ? state.hoistSlug : null,
         activeRouteGoalSlug,
         selectedFilter: switchedWorkspace ? "all" : selectedFilter,
         ...(switchedWorkspace ||
@@ -286,8 +282,6 @@ export const useLearnStudioStore = create<LearnStudioState>()((set) => ({
     }),
   setActiveSlug: (activeSlug) =>
     set((state) => (state.activeSlug === activeSlug ? state : { activeSlug })),
-  setHoistSlug: (hoistSlug) =>
-    set((state) => (state.hoistSlug === hoistSlug ? state : { hoistSlug })),
   setActiveRouteGoalSlug: (activeRouteGoalSlug) =>
     set((state) =>
       state.activeRouteGoalSlug === activeRouteGoalSlug ? state : { activeRouteGoalSlug },

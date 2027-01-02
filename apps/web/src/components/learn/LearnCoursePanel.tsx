@@ -270,11 +270,9 @@ function Chapters({
               })}
             </div>
             <ClusterMasteryBlock
-              lessonOpen={false}
               tree={tree}
               clusterId={id}
               clusterTitle={title}
-              selectedSlug=""
               canRedoCluster={props.canRedoCluster ?? false}
               busy={props.busyId === id}
               onOpenLesson={onOpenLesson}

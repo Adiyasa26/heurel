@@ -93,6 +93,7 @@ export interface LearnNoteFormProps {
   readonly defaultText?: string;
   readonly onEdit?: (text: string) => void;
   readonly defaultPrivate: boolean;
+  readonly onPrivacyChange?: (isPrivate: boolean) => void;
   /** An answered card keeps its own privacy, so its follow-ups cannot choose another. */
   readonly canChoosePrivacy: boolean;
   readonly autoFocus?: boolean;
@@ -108,6 +109,7 @@ export function LearnNoteForm({
   autoFocus = false,
   canChoosePrivacy,
   defaultPrivate,
+  onPrivacyChange,
   defaultText = "",
   onEdit,
   label,
@@ -120,7 +122,11 @@ export function LearnNoteForm({
 }: LearnNoteFormProps) {
   const gt = useGT();
   const [text, setText] = useState(defaultText);
-  const [chosenPrivate, setIsPrivate] = useState(defaultPrivate);
+  const [chosenPrivate, setChosenPrivate] = useState(defaultPrivate);
+  const setIsPrivate = (value: boolean) => {
+    setChosenPrivate(value);
+    onPrivacyChange?.(value);
+  };
   const isPrivate = canChoosePrivacy ? chosenPrivate : defaultPrivate;
   const [saving, setSaving] = useState(false);
   const [saveProblem, setSaveProblem] = useState<LearnNoteOutcome>(null);

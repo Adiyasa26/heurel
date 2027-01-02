@@ -538,8 +538,9 @@ describe("LearnSkillTreeCanvas", () => {
   it("keeps the learner's zoom and pan when they come back to the map this session", async () => {
     await using _viewport = await widenViewport();
     await using screen = await render(<Harness graph width={WIDE} tree={ROLE_TREE} />);
+    const start = zoomPercent();
     await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
-    await userEvent.click(page.getByRole("button", { name: "Zoom out" }));
+    await expect.poll(zoomPercent).toBeLessThan(start);
     const zoomed = zoomPercent();
     const transform = mapTransform();
 

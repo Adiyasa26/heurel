@@ -27,6 +27,7 @@ import {
   buildLearnRouteSlugs,
   isLearnNodeDone,
   learnContinueSlug,
+  learnNodeCompletesOnRead,
   resolveLearnRecommendedGoal,
   resolveLearnNodeKind,
   resolveLearnNodeRole,
@@ -178,7 +179,8 @@ import {
   resolveHandsOnTargetLockInput,
 } from "./learnHandsOn.logic";
 import { keepLearnTree, readKeptLearnTree } from "./learnKeptTrees";
-import { LessonStepNav } from "./LearnLessonActions";
+import { lessonLayout } from "./useLessonLayout";
+import { useLearnKnownIdea } from "./useLearnKnownIdea";
 import { LearnLessonReader } from "./LearnLessonReader";
 import { LearnLessonTools } from "./LearnLessonTools";
 import { findLearnCluster, findLearnPracticeNode } from "./learnNodeMeta";
@@ -506,9 +508,13 @@ export function LearnWorkspaceView({
       setConnectedSelection(null);
     }
   }
-  const shouldUseRightPanelSheet = useMediaQuery(
+  const smallLesson = useMediaQuery("(max-width: 767px)");
+  const [paneWidth, setPaneWidth] = useState(0);
+  const [paneOverlay, setPaneOverlay] = useState(false);
+  const narrowPanel = useMediaQuery(
     lessonOpen || view === "notebook" ? "(max-width: 1219px)" : "(max-width: 980px)",
   );
+  const shouldUseRightPanelSheet = (lessonOpen && paneWidth > 0 && paneOverlay) || narrowPanel;
   const [cardsHost, setCardsHost] = useState<HTMLDivElement | null>(null);
   const browserOpen = useLearnStudioStore((state) => state.surfaces.includes("browser"));
   // A stable portal keeps the page and its session when the panel closes or changes layout.
@@ -591,6 +597,7 @@ export function LearnWorkspaceView({
   );
   const [prevPlannedRequestKey, setPrevPlannedRequestKey] = useState<string | null>(null);
   const [suppressedPlannedKey, setSuppressedPlannedKey] = useState<string | null>(null);
+  const [knownResult, setKnownResult] = useState<string | null>(null);
   const [pretestOpen, setPretestOpen] = useState(false);
   const [dismissingPretestKey, setDismissingPretestKey] = useState<string | null>(null);
   const [finalProjectBusyKey, setFinalProjectBusyKey] = useState<string | null>(null);
@@ -624,6 +631,7 @@ export function LearnWorkspaceView({
     setUpdatingConnectedSourceIds(new Set());
     setConnectingCourse(false);
     setPretestOpen(false);
+    setKnownResult(null);
     setDismissingPretestKey(null);
     setFinalProjectBusyKey(null);
   } else if (prevLoadedCourseId === null && loadedCourseKey !== null) {
@@ -750,6 +758,7 @@ export function LearnWorkspaceView({
   const [prevSelectedSlug, setPrevSelectedSlug] = useState(selectedSlug);
   if (selectedSlug !== prevSelectedSlug) {
     setPrevSelectedSlug(selectedSlug);
+    setKnownResult(null);
     if (quizOpenRequest !== null && quizOpenRequest.nodeSlug !== selectedSlug) {
       setQuizOpenRequest(null);
     }
@@ -2240,6 +2249,7 @@ export function LearnWorkspaceView({
     workspaceRoot,
     courseId: tree?.courseId,
     reading: !lessonOpen,
+    isShown: view === "notebook",
     revision: [
       ...(tree?.journal ?? []).map(({ id }) => id),
       ...(tree?.nodes ?? []).map(({ slug }) => slug),
@@ -2448,7 +2458,14 @@ export function LearnWorkspaceView({
       const studio = useLearnStudioStore.getState();
       if (
         command === "rightPanel.toggle" ||
-        (event.key === "Escape" && tutorOpen && !event.repeat)
+        (event.key === "Escape" &&
+          tutorOpen &&
+          !event.repeat &&
+          !event.altKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.shiftKey &&
+          !isEditableFocused(event.target))
       ) {
         event.preventDefault();
         studio.setTutorOpen(!tutorOpen);
@@ -2466,7 +2483,7 @@ export function LearnWorkspaceView({
           workspaceLayoutElement
             ?.querySelector<HTMLButtonElement>(
               command === "rightPanel.close"
-                ? "[data-active-tab=true] button[aria-label]"
+                ? "[data-active-tab=true] [data-tab-close]"
                 : "[data-learn-add-surface]",
             )
             ?.click();
@@ -2700,6 +2717,44 @@ export function LearnWorkspaceView({
           .map((node) => node.slug)
       : [];
   const selectedKind = selected ? resolveLearnNodeKind(selected) : null;
+  const knownIdea = useLearnKnownIdea({
+    environmentId,
+    client,
+    ideas: library,
+    chapter: selected?.cluster,
+    article:
+      openedLesson &&
+      tree?.courseUid &&
+      workspaceRoot &&
+      selected &&
+      selectedKind === "article" &&
+      !selectedLocked &&
+      !isLearnNodeDone(selected) &&
+      learnNodeCompletesOnRead(selected) &&
+      permissions.canSubmitKnownIdeas &&
+      !background &&
+      !showPretestBanner &&
+      !pretestOpen
+        ? {
+            workspaceRoot,
+            courseUid: tree.courseUid,
+            courseId: tree.courseId,
+            nodeSlug: openedLesson,
+            lessonId: nodeDoc?.lessonId,
+            resultsKey: tree.resultsKey,
+          }
+        : null,
+    onPassed: (next, counted) => {
+      if (!isCurrentCourse() || !selected) return;
+      applyTree(next);
+      void refreshActiveNodeAfterClusterChange(next);
+      setKnownResult(
+        counted
+          ? gt`${{ title: selected.title }} is marked as read. The check-in counts as tested out.`
+          : gt`${{ title: selected.title }} is marked as read. The check-in still comes later.`,
+      );
+    },
+  });
   const lessonPractice =
     tree && lessonShown && selected && selectedKind === "article"
       ? findLearnPracticeNode(tree.nodes, selected.slug)
@@ -2989,11 +3044,6 @@ export function LearnWorkspaceView({
         <LearnShellSpot name="middle">
           {lessonShown && selected ? (
             <>
-              <LessonStepNav
-                slug={selected.slug}
-                stepSlugs={lessonStepSlugs}
-                onSelectNode={selectNode}
-              />
               {returnLabel && (
                 <button
                   type="button"
@@ -3069,7 +3119,12 @@ export function LearnWorkspaceView({
           {threadsAvailable && tutorEnabled && !threadsShown && (
             <Button variant="ghost" size="sm" aria-label={gt`Ask Tutor`} onClick={askInChat}>
               <GraduationCapIcon />
-              <span className="font-semibold max-[680px]:sr-only">
+              <span
+                className={cn(
+                  "font-semibold",
+                  lessonShown ? "max-[1183px]:sr-only" : "max-[680px]:sr-only",
+                )}
+              >
                 <T>Ask Tutor</T>
               </span>
             </Button>
@@ -3103,7 +3158,18 @@ export function LearnWorkspaceView({
           )}
           inert={rightPanelMaximized}
         >
-          <LearnCourseMessages>
+          <LearnCourseMessages lesson={lessonShown}>
+            {knownResult && lessonShown ? (
+              <div
+                role="status"
+                className="flex items-center justify-between gap-2 px-4 pb-3 text-sm wrap-anywhere"
+              >
+                {knownResult}
+                <Button variant="ghost" size="sm" onClick={() => setKnownResult(null)}>
+                  <T>Close</T>
+                </Button>
+              </div>
+            ) : null}
             {error && tree ? (
               <div
                 key={errorId}
@@ -3189,7 +3255,7 @@ export function LearnWorkspaceView({
             data-slot="learn-stage"
             className={cn(
               "relative flex min-h-0 min-w-0 flex-1 flex-col",
-              (lessonShown || notebookShown) && "pt-12 max-[889px]:pt-24",
+              notebookShown && "pt-12 max-[889px]:pt-24",
             )}
           >
             {lessonShown && nodeDoc && nodeDoc.status !== "locked" ? (
@@ -3212,6 +3278,17 @@ export function LearnWorkspaceView({
               <div className="flex min-h-0 flex-1 flex-col">
                 <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
                   <LearnLessonReader
+                    knownIdea={knownIdea}
+                    chapter={
+                      nodeDoc?.cluster
+                        ? tree?.nodes.filter((item) => item.cluster === nodeDoc.cluster)
+                        : undefined
+                    }
+                    stepSlugs={lessonStepSlugs}
+                    slug={selected?.slug}
+                    sidebarOpen={threadsShown}
+                    overlay={overlayPanel}
+                    onPaneWidth={setPaneWidth}
                     lessonTools={
                       nodeDoc ? (
                         <LearnLessonTools
@@ -3427,6 +3504,7 @@ export function LearnWorkspaceView({
                         cardsHost,
                         cardsOpen,
                         setListOpen: (open) => {
+                          if (smallLesson && !cardsOpen) return notes.setListOpen(open);
                           const studio = useLearnStudioStore.getState();
                           if (open) {
                             keepCurrentChat();
@@ -3453,7 +3531,7 @@ export function LearnWorkspaceView({
                     }
                   />
                   {editorOpen && environmentId && editablePath && nodeDoc ? (
-                    <div className="flex min-h-0 min-w-0 flex-1 flex-col border-l">
+                    <div className="flex min-h-0 min-w-0 flex-1 flex-col border-l pt-12 lg:w-[min(480px,45vw)] lg:flex-none">
                       <Suspense fallback={null}>
                         <LearnExerciseEditor
                           environmentId={environmentId}
@@ -3891,6 +3969,8 @@ export function LearnWorkspaceView({
           )}
         {threadsShown && environmentId !== null ? (
           <LearnThreadsPanel
+            paneWidth={lessonShown ? paneWidth : 0}
+            onOverlay={setPaneOverlay}
             sheet={overlayPanel}
             maximized={rightPanelMaximized}
             workspaceLayoutElement={workspaceLayoutElement}
@@ -4196,6 +4276,8 @@ function SidebarBrowser({
 
 /** The threads sidebar, resizable beside the stage or a sheet over it on narrow windows. */
 function LearnThreadsPanel(props: {
+  readonly paneWidth: number;
+  readonly onOverlay: (overlay: boolean) => void;
   readonly sheet: boolean;
   readonly maximized: boolean;
   readonly workspaceLayoutElement: HTMLElement | null;
@@ -4211,6 +4293,19 @@ function LearnThreadsPanel(props: {
     maxWidthFraction: THREADS_PANEL_MAX_WIDTH_FRACTION,
     minSiblingWidth: THREADS_PANEL_MIN_SIBLING_WIDTH,
   });
+  const { paneWidth, onOverlay } = props;
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- a resizable second pane limits the width left for a docked tutor
+  useLayoutEffect(() => {
+    const update = () =>
+      onOverlay(
+        paneWidth > 0 &&
+          lessonLayout(window.innerWidth, inlineSize.width, paneWidth, 0, 16).overlay,
+      );
+    update();
+    if (!paneWidth) return;
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, [paneWidth, inlineSize.width, onOverlay]);
   const panel = (
     <PreviewPanelShell
       workspaceArea

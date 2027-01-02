@@ -21,6 +21,9 @@ import { observeResize } from "~/lib/observeResize";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 
 import { LearnNoteCard, LearnQuestionCard } from "./LearnNoteCard";
+import { LearnPendingChange } from "./LearnPatchProposalCard";
+import { LearnPassageControls } from "./LearnPassageControls";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { LearnNoteForm } from "./LearnNoteForm";
 import {
   findLearnAnchorRanges,
@@ -65,14 +68,73 @@ export function LearnNoteComposer({
 }: {
   readonly draft: LearnNoteDraft;
   readonly notes: LearnNotes;
-  /** Without a margin the new card opens in the sheet. */
   readonly hasMargin: boolean;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
   const { anchor, range, simplified, source } = draft;
+  const draftKey = JSON.stringify([anchor, simplified]);
+  const privacyKey = draftKey + ":private";
+  const small = useMediaQuery("(max-width: 767px)");
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- keeps the passage marked with CSS.highlights while focus is in the field
   useEffect(() => setNamedHighlights(DRAFT_HIGHLIGHT_NAME, [range]), [range]);
+  const form = (
+    <LearnNoteForm
+      autoFocus
+      defaultText={notes.drafts.get(draftKey) ?? ""}
+      onEdit={(text) => notes.setDraft(draftKey, text)}
+      label={notes.canAsk ? gt`Your question or note` : gt`Your note`}
+      placeholder={notes.canAsk ? gt`Ask a question, or write a note…` : gt`Write a note`}
+      defaultPrivate={notes.drafts.has(privacyKey)}
+      onPrivacyChange={(isPrivate) => notes.setDraft(privacyKey, isPrivate ? "private" : undefined)}
+      canChoosePrivacy
+      modelLabel={notes.modelLabel}
+      onCancel={() => {
+        notes.setDraft(draftKey, undefined);
+        notes.setDraft(privacyKey, undefined);
+        onClose();
+      }}
+      onAsk={
+        notes.canAsk
+          ? (question, isPrivate) => {
+              notes.ask({ anchor, simplified, question, isPrivate });
+              notes.setDraft(draftKey, undefined);
+              notes.setDraft(privacyKey, undefined);
+              if (small) notes.setListOpen(true);
+              onClose();
+            }
+          : undefined
+      }
+      onSave={async (body, isPrivate) => {
+        const outcome = await notes.create({ anchor, simplified, body, isPrivate });
+        if (outcome === null) {
+          notes.setDraft(draftKey, undefined);
+          notes.setDraft(privacyKey, undefined);
+          if (small) notes.setListOpen(true);
+          onClose();
+        }
+        return outcome;
+      }}
+    />
+  );
+  if (small)
+    return (
+      <Sheet
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+      >
+        <SheetPopup side="bottom">
+          <SheetHeader>
+            <SheetTitle>
+              <T>Your note</T>
+            </SheetTitle>
+          </SheetHeader>
+          <div className="px-4 pb-6">{form}</div>
+        </SheetPopup>
+      </Sheet>
+    );
   return (
     <Popover
       open
@@ -81,7 +143,7 @@ export function LearnNoteComposer({
       }}
     >
       <PopoverPopup
-        side="bottom"
+        side={hasMargin ? "right" : "bottom"}
         align="start"
         anchor={{
           contextElement: source,
@@ -92,32 +154,7 @@ export function LearnNoteComposer({
         padding="compact"
         onPointerDown={(event) => event.stopPropagation()}
       >
-        <LearnNoteForm
-          autoFocus
-          label={notes.canAsk ? gt`Your question or note` : gt`Your note`}
-          placeholder={notes.canAsk ? gt`Ask a question, or write a note…` : gt`Write a note`}
-          defaultPrivate={false}
-          canChoosePrivacy
-          modelLabel={notes.modelLabel}
-          onCancel={onClose}
-          onAsk={
-            notes.canAsk
-              ? (question, isPrivate) => {
-                  notes.ask({ anchor, simplified, question, isPrivate });
-                  if (!hasMargin) notes.setListOpen(true);
-                  onClose();
-                }
-              : undefined
-          }
-          onSave={async (body, isPrivate) => {
-            const outcome = await notes.create({ anchor, simplified, body, isPrivate });
-            if (outcome === null) {
-              if (!hasMargin) notes.setListOpen(true);
-              onClose();
-            }
-            return outcome;
-          }}
-        />
+        {form}
       </PopoverPopup>
     </Popover>
   );
@@ -164,11 +201,6 @@ const pointAt = (range: Range) => {
   setTimeout(dispose, SHOWN_NOTE_MS);
 };
 
-const contains = (range: Range, x: number, y: number) =>
-  Array.from(range.getClientRects()).some(
-    (rect) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom,
-  );
-
 /**
  * The learner's cards for the material inside `root`. With a `rail` they stand in the margin, each
  * beside its passage; without one they open in a sheet from the bottom.
@@ -177,7 +209,7 @@ export function LearnMarginNotes({
   cwd,
   environmentId,
   lesson,
-  notes,
+  notes: given,
   onReveal,
   partOf,
   rail,
@@ -196,12 +228,25 @@ export function LearnMarginNotes({
 }) {
   const gt = useGT();
   const view = useOwnerWindow();
+  const notes: LearnNotes = {
+    ...given,
+    remove: (id) => {
+      root
+        ?.closest<HTMLElement>('[data-slot="learn-page"],[data-testid="learn-lesson-pane"]')
+        ?.focus({ preventScroll: true });
+      return given.remove(id);
+    },
+  };
   const { listOpen: sheetOpen, setListOpen: setSheetOpen } = notes;
   const [ranges, setRanges] = useState<ReadonlyMap<string, Range>>(new Map());
   const showAfterReveal = useRef<string | null>(null);
   const cards = useRef(new Map<string, HTMLElement>());
   const orphansRef = useRef<HTMLDivElement>(null);
 
+  const review = notes.review;
+  const changes = review?.patches ?? [];
+  const changeCard = (patch: (typeof changes)[number]) =>
+    review ? <LearnPendingChange key={patch.id} patch={patch} {...review} /> : null;
   const firstQuestions = notes.questions.filter(({ noteId }) => noteId === undefined);
   const inPlace = notes.notes
     .filter((note) => note.orphaned !== true)
@@ -215,6 +260,7 @@ export function LearnMarginNotes({
   const anchors = JSON.stringify(
     [
       ...inPlace,
+      ...changes.map(({ id, anchor }) => ({ id, anchor, simplified: undefined })),
       ...firstQuestions,
       { id: LINKED_PASSAGE, anchor: linked, simplified: undefined },
     ].flatMap(({ anchor, id, simplified }) => {
@@ -248,7 +294,21 @@ export function LearnMarginNotes({
   useEffect(() => {
     if (root === null) return;
     let frame = view.requestAnimationFrame(find);
-    const observer = new MutationObserver(() => {
+    const observer = new MutationObserver((records) => {
+      if (
+        !records.some(
+          (record) =>
+            record.target instanceof Element &&
+            (record.target.closest(LEARN_SOURCE_SELECTOR) ||
+              [...record.addedNodes, ...record.removedNodes].some(
+                (node) =>
+                  node instanceof Element &&
+                  (node.matches(LEARN_SOURCE_SELECTOR) ||
+                    node.querySelector(LEARN_SOURCE_SELECTOR)),
+              )),
+        )
+      )
+        return;
       view.cancelAnimationFrame(frame);
       frame = view.requestAnimationFrame(find);
     });
@@ -261,13 +321,25 @@ export function LearnMarginNotes({
   }, [view, root, lesson.shown, anchors]);
 
   const { activeId } = notes;
+  const changeIds = changes.map(({ id }) => id);
+  const anchoredChanges = changes.filter((patch) => ranges.has(patch.id));
+  const missing = changes.filter((patch) => !ranges.has(patch.id));
+
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- registers CSS Custom Highlight ranges for the passages with cards
   useEffect(() => {
     const active = activeId === null ? undefined : ranges.get(activeId);
     const disposeAll = setNamedHighlights(
       NOTE_HIGHLIGHT_NAME,
-      [...ranges].flatMap(([id, range]) => (id === LINKED_PASSAGE ? [] : [range])),
+      [...ranges].flatMap(([id, range]) =>
+        id === LINKED_PASSAGE || changeIds.includes(id) ? [] : [range],
+      ),
     );
+    const disposeChanges = changeIds.length
+      ? setNamedHighlights(
+          "heurel-learn-anchor-pending",
+          [...ranges].flatMap(([id, range]) => (changeIds.includes(id) ? [range] : [])),
+        )
+      : undefined;
     const disposeActive = setNamedHighlights(
       ACTIVE_NOTE_HIGHLIGHT_NAME,
       active === undefined ? [] : [active],
@@ -275,27 +347,17 @@ export function LearnMarginNotes({
     return () => {
       disposeAll();
       disposeActive();
+      disposeChanges?.();
     };
-  }, [ranges, activeId]);
+  }, [ranges, activeId, changeIds]);
 
-  const openAt = useEffectEvent((event: MouseEvent) => {
-    const target = event.target instanceof Element ? event.target : null;
-    if (event.button !== 0 || target?.closest("a, button, input, textarea, [role=button]")) return;
-    if (view.getSelection()?.isCollapsed === false) return;
-    const hit = [...ranges].findLast(
-      ([id, range]) => id !== LINKED_PASSAGE && contains(range, event.clientX, event.clientY),
-    );
-    if (hit === undefined) return;
-    notes.setActiveId(hit[0]);
-    if (rail === null) setSheetOpen(true);
-  });
-  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- a CSS highlight is no element, so the material listens for clicks on one
-  useEffect(() => {
-    if (root === null) return;
-    root.addEventListener("click", openAt);
-    return () => root.removeEventListener("click", openAt);
-  }, [root]);
-
+  const small = useMediaQuery("(max-width: 767px)");
+  const passages = new Map(ranges);
+  passages.delete(LINKED_PASSAGE);
+  const activate = (id: string | null) => {
+    notes.setActiveId(id);
+    if (small && id !== null) setSheetOpen(true);
+  };
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- a passage in a later beat has a place to scroll to only once that beat is on the page
   useEffect(() => {
     const range =
@@ -358,8 +420,10 @@ export function LearnMarginNotes({
       return;
     }
     notes.setActiveId(note.id);
-    if (hasPassage) showPassage(note);
-    else if (rail === null) setSheetOpen(true);
+    if (hasPassage) {
+      showPassage(note);
+      if (small) setSheetOpen(true);
+    } else if (rail === null) setSheetOpen(true);
     notes.settleTarget();
   });
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- a note chosen in the Notebook can be shown only once the lesson and its passages are on the page
@@ -395,7 +459,7 @@ export function LearnMarginNotes({
   });
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- measures the cards and their passages and places them before paint
   useLayoutEffect(place);
-  const shown = [...inPlace, ...firstQuestions].map(({ id }) => id).join();
+  const shown = [...inPlace, ...firstQuestions, ...anchoredChanges].map(({ id }) => id).join();
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- places the cards again when the lesson, the margin or a card changes size
   useEffect(() => {
     if (root === null || rail === null) return;
@@ -443,6 +507,7 @@ export function LearnMarginNotes({
       </section>
     );
   const count = notes.notes.length + firstQuestions.length;
+  const hasSheet = rail === null && !notes.cardsOpen && (small || notes.cardsHost === undefined);
 
   const cardList = (
     <>
@@ -463,17 +528,56 @@ export function LearnMarginNotes({
       {orphanGroup}
     </>
   );
-  if (notes.cardsOpen && notes.cardsHost)
-    return createPortal(
-      notes.loadError ? <LearnNotesLoadError notes={notes} /> : cardList,
-      notes.cardsHost,
-    );
+  const sidebar =
+    notes.cardsOpen && notes.cardsHost
+      ? createPortal(
+          notes.loadError ? <LearnNotesLoadError notes={notes} /> : cardList,
+          notes.cardsHost,
+        )
+      : null;
   return (
     <>
+      {sidebar}
+      {missing.map(changeCard)}
+      <LearnPassageControls
+        root={root}
+        ranges={passages}
+        activeId={hasSheet && sheetOpen ? null : activeId}
+        onActivate={activate}
+        inline={notes.cardsOpen ? !changeIds.includes(activeId ?? "") : rail !== null}
+        renderCard={(id, close) => {
+          const patch = anchoredChanges.find((item) => item.id === id);
+          if (patch) return changeCard(patch);
+          const note = inPlace.find((item) => item.id === id);
+          const question = firstQuestions.find((item) => item.id === id);
+          return note ? (
+            <LearnNoteCard
+              note={note}
+              notes={{
+                ...notes,
+                activeId: id,
+                setActiveId: (next) => (next === null ? close() : activate(next)),
+              }}
+              cwd={cwd}
+              environmentId={environmentId}
+            />
+          ) : question ? (
+            <LearnQuestionCard question={question} notes={notes} />
+          ) : null;
+        }}
+      />
       {notes.cardsOpen ? null : rail !== null ? (
         createPortal(
           <>
-            {orphanGroup === null ? null : <div ref={orphansRef}>{orphanGroup}</div>}
+            <div ref={orphansRef} className="pt-12 empty:pt-0">
+              {notes.loadError !== null && <LearnNotesLoadError notes={notes} />}
+              {orphanGroup}
+            </div>
+            {anchoredChanges.map((patch) => (
+              <div key={patch.id} ref={keepCard(patch.id)} className="absolute inset-x-0">
+                {changeCard(patch)}
+              </div>
+            ))}
             {inPlace.map((note) => (
               <div key={note.id} ref={keepCard(note.id)} className="absolute inset-x-0">
                 <LearnNoteCard note={note} notes={notes} cwd={cwd} environmentId={environmentId} />
@@ -493,14 +597,20 @@ export function LearnMarginNotes({
             <LearnNotesLoadError notes={notes} />
           ) : count > 0 ? (
             <div className="mx-auto mt-6 w-full max-w-(--learn-measure)">
-              <Button type="button" size="sm" variant="outline" onClick={() => setSheetOpen(true)}>
+              <Button type="button" size="xs" variant="outline" onClick={() => setSheetOpen(true)}>
                 <MessageSquareTextIcon aria-hidden="true" />
                 {gt`${plural({ count }, { one: part`${{ count }} card in this lesson`, other: part`${{ count }} cards in this lesson` })}`}
               </Button>
             </div>
           ) : null}
-          {notes.cardsHost === undefined && (
-            <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
+          {hasSheet && (
+            <Sheet
+              open={sheetOpen}
+              onOpenChange={(open) => {
+                setSheetOpen(open);
+                if (!open) notes.setActiveId(null);
+              }}
+            >
               <SheetPopup side="bottom">
                 <SheetHeader>
                   <SheetTitle>
@@ -508,13 +618,14 @@ export function LearnMarginNotes({
                   </SheetTitle>
                 </SheetHeader>
                 <div className="mx-auto flex max-h-[70dvh] min-h-0 w-full max-w-2xl flex-col gap-2.5 overflow-y-auto px-4 pb-6">
+                  {anchoredChanges.map(changeCard)}
                   {cardList}
                 </div>
               </SheetPopup>
             </Sheet>
           )}
         </>
-      )}{" "}
+      )}
     </>
   );
 }

@@ -11,7 +11,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { type LearnCallResult, useLearnPermissions, useLearnRpcClient } from "~/rpc/learn";
 import { useServerConfigs } from "~/state/entities";
 
-import type { LearnNoteOutcome } from "./useLearnNotes";
+import { finishLearnNoteDeletes, type LearnNoteOutcome } from "./useLearnNotes";
 
 /** Every note of a course, and what the Notebook can do with them. */
 export interface LearnNotebookModel {
@@ -42,6 +42,7 @@ export function useLearnNotebook({
   courseId,
   environmentId,
   onChanged,
+  isShown,
   reading,
   revision,
   workspaceRoot,
@@ -51,6 +52,8 @@ export function useLearnNotebook({
   readonly courseId: string | undefined;
   /** False in a lesson, where notes can change. The list is read again after it. */
   readonly reading: boolean;
+  /** Until then a deleted card can still be undone. */
+  readonly isShown: boolean;
   /** Another value reads the list again. */
   readonly revision: string;
   readonly onChanged: (note: LearnNoteRecord | null) => void;
@@ -79,6 +82,7 @@ export function useLearnNotebook({
 
   const load = useStableCallback(async (isCurrent: () => boolean) => {
     if (course === null || key === null) return;
+    if (isShown) await finishLearnNoteDeletes();
     const result = await client.getNotebook(course);
     if (!isCurrent()) return;
     if (result.ok) {
@@ -96,7 +100,7 @@ export function useLearnNotebook({
       current = false;
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Another attempt or revision asks the server again.
-  }, [key, reading, revision, attempt, load]);
+  }, [key, reading, isShown, revision, attempt, load]);
 
   if (course === null || key === null) return null;
 

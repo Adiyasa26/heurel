@@ -150,7 +150,7 @@ export function LearnNoteCard({
   const gt = useGT();
   const draft = notes.drafts.get(note.id);
   const editing = note.kind === "note" && draft !== undefined;
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
+
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<LearnNoteOutcome>(null);
   const { guard, notice } = usePrivateAskNotice(notes.modelLabel, () => {
@@ -191,6 +191,9 @@ export function LearnNoteCard({
           className="flex w-full min-w-0 flex-col gap-0.5 rounded-xl px-3 py-2 text-start outline-none hover:bg-control-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           onClick={() => open(note.id)}
         >
+          <span className="text-xs text-muted-foreground">
+            {note.kind === "note" ? <T>Your note</T> : <T>Question about this passage</T>}
+          </span>
           <span className="flex w-full min-w-0 items-start gap-1.5">
             <span dir="auto" className="line-clamp-2 min-w-0 flex-1 font-medium wrap-anywhere">
               {title}
@@ -317,85 +320,61 @@ export function LearnNoteCard({
           </p>
         ) : null}
         {notice}
-        {confirmingDelete ? (
-          <div role="alert" className="flex flex-wrap items-center justify-end gap-1.5 text-xs">
-            <span className="me-auto">
-              <T>Delete this card?</T>
-            </span>
+        <div className="-mx-1.5 flex flex-wrap items-center gap-0.5 border-t border-border/60 pt-2">
+          <LearnPrivacyToggle
+            isPrivate={note.isPrivate}
+            disabled={busy || followUps.some((question) => question.problem === undefined)}
+            onChange={(isPrivate) => void run(() => notes.setPrivate(note.id, isPrivate))}
+          />
+          {note.orphaned ? (
             <Button
               type="button"
               size="xs"
-              variant="ghost"
-              onClick={() => setConfirmingDelete(false)}
+              variant="ghost-muted"
+              onClick={() => notes.setReattachId(note.id)}
             >
-              <T>Cancel</T>
+              <CrosshairIcon aria-hidden="true" />
+              <T>Re-attach</T>
             </Button>
+          ) : onShowPassage ? (
+            <Button type="button" size="xs" variant="ghost-muted" onClick={onShowPassage}>
+              <TextSearchIcon aria-hidden="true" />
+              <T>Show in lesson</T>
+            </Button>
+          ) : null}
+          {note.kind === "note" && !editing ? (
             <Button
               type="button"
               size="xs"
-              variant="destructive"
-              disabled={busy}
-              onClick={() => void run(() => notes.remove(note.id))}
+              variant="ghost-muted"
+              onClick={() => notes.setDraft(note.id, note.body)}
             >
-              <T>Delete</T>
+              <PencilIcon aria-hidden="true" />
+              <T>Edit</T>
             </Button>
-          </div>
-        ) : (
-          <div className="-mx-1.5 flex flex-wrap items-center gap-0.5 border-t border-border/60 pt-2">
-            <LearnPrivacyToggle
-              isPrivate={note.isPrivate}
-              disabled={busy || followUps.some((question) => question.problem === undefined)}
-              onChange={(isPrivate) => void run(() => notes.setPrivate(note.id, isPrivate))}
-            />
-            {note.orphaned ? (
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost-muted"
-                onClick={() => notes.setReattachId(note.id)}
-              >
-                <CrosshairIcon aria-hidden="true" />
-                <T>Re-attach</T>
-              </Button>
-            ) : onShowPassage ? (
-              <Button type="button" size="xs" variant="ghost-muted" onClick={onShowPassage}>
-                <TextSearchIcon aria-hidden="true" />
-                <T>Show in lesson</T>
-              </Button>
-            ) : null}
-            {note.kind === "note" && !editing ? (
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost-muted"
-                onClick={() => notes.setDraft(note.id, note.body)}
-              >
-                <PencilIcon aria-hidden="true" />
-                <T>Edit</T>
-              </Button>
-            ) : null}
-            {note.kind === "margin-qa" && notes.continueInTutor ? (
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost-muted"
-                onClick={() => guard(note.isPrivate, () => notes.continueInTutor?.(note))}
-              >
-                <MessageCircleQuestionMarkIcon aria-hidden="true" />
-                <T>Continue in tutor chat</T>
-              </Button>
-            ) : null}
+          ) : null}
+          {note.kind === "margin-qa" && notes.continueInTutor ? (
             <Button
               type="button"
               size="xs"
-              variant="ghost-destructive"
-              onClick={() => setConfirmingDelete(true)}
+              variant="ghost-muted"
+              onClick={() => guard(note.isPrivate, () => notes.continueInTutor?.(note))}
             >
-              <Trash2Icon aria-hidden="true" />
-              <T>Delete</T>
+              <MessageCircleQuestionMarkIcon aria-hidden="true" />
+              <T>Continue in tutor chat</T>
             </Button>
-          </div>
-        )}
+          ) : null}
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost-destructive"
+            disabled={busy || followUps.some((question) => question.problem === undefined)}
+            onClick={() => void run(() => notes.remove(note.id))}
+          >
+            <Trash2Icon aria-hidden="true" />
+            <T>Delete</T>
+          </Button>
+        </div>
       </div>
     </CardFrame>
   );

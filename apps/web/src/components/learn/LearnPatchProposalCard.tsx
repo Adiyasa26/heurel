@@ -286,72 +286,15 @@ export function LearnPatchProposalCard({
               </T>
             </h2>
           </div>
-          {node.pendingProposals.map((patch) => {
-            const isBusy = busyPatchId !== null;
-            const acceptButton = (
-              <Button
-                disabled={!canResolvePatch || isBusy}
-                size="xs"
-                variant="default"
-                onClick={() => onResolvePatch(patch.id, "accept")}
-              >
-                <CheckIcon />
-                <T>Accept</T>
-              </Button>
-            );
-            const discardButton = (
-              <Button
-                disabled={!canResolvePatch || isBusy}
-                size="xs"
-                variant="outline"
-                onClick={() => onResolvePatch(patch.id, "discard")}
-              >
-                <Trash2Icon />
-                <T>Discard</T>
-              </Button>
-            );
-
-            return (
-              <article
-                key={patch.id}
-                data-learn-proposal-id={patch.id}
-                className="rounded-lg border border-border/80 bg-card/60 p-3 shadow-xs/5"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-                    <PatchOpBadge op={patch.op.op} />
-                    <span className="min-w-0 text-xs font-medium text-foreground">
-                      {patch.summary || gt`Proposed overlay update`}
-                    </span>
-                    <PatchSource sourceId={patch.sourceId} />
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    {canResolvePatch ? (
-                      <>
-                        {discardButton}
-                        {acceptButton}
-                      </>
-                    ) : (
-                      <SharedTooltipTrigger
-                        label={writeDisabledTooltip}
-                        render={<span>{acceptButton}</span>}
-                      />
-                    )}
-                  </div>
-                </div>
-                {patch.anchor?.text && patch.op.op !== "rewrite" ? (
-                  <blockquote className="mt-2 border-l-2 border-primary/40 pl-2 text-xs text-muted-foreground">
-                    “{patch.anchor.text.slice(0, 180)}
-                    {patch.anchor.text.length > 180 ? "…" : ""}”
-                  </blockquote>
-                ) : null}
-                {patch.reason ? (
-                  <p className="mt-2 text-xs text-muted-foreground">{patch.reason}</p>
-                ) : null}
-                <PatchBodyPreview patch={patch} />
-              </article>
-            );
-          })}
+          {node.pendingProposals.map((patch) => (
+            <LearnPendingChange
+              key={patch.id}
+              patch={patch}
+              canResolvePatch={canResolvePatch}
+              busyPatchId={busyPatchId}
+              onResolvePatch={onResolvePatch}
+            />
+          ))}
         </div>
       ) : null}
 
@@ -563,5 +506,80 @@ export function LearnPatchProposalCard({
         </Collapsible>
       ) : null}
     </section>
+  );
+}
+
+export type LearnChangeReview = Pick<
+  LearnPatchProposalCardProps,
+  "canResolvePatch" | "busyPatchId" | "onResolvePatch"
+>;
+export function LearnPendingChange({
+  patch,
+  canResolvePatch,
+  busyPatchId,
+  onResolvePatch,
+}: LearnChangeReview & { readonly patch: LearnPatchRecord }) {
+  const gt = useGT();
+  const writeDisabledTooltip = gt`Your connection does not have filesystem write permission.`;
+  const isBusy = busyPatchId !== null;
+  const acceptButton = (
+    <Button
+      disabled={!canResolvePatch || isBusy}
+      size="xs"
+      variant="default"
+      onClick={() => onResolvePatch(patch.id, "accept")}
+    >
+      <CheckIcon />
+      <T>Accept</T>
+    </Button>
+  );
+  const discardButton = (
+    <Button
+      disabled={!canResolvePatch || isBusy}
+      size="xs"
+      variant="outline"
+      onClick={() => onResolvePatch(patch.id, "discard")}
+    >
+      <Trash2Icon />
+      <T>Discard</T>
+    </Button>
+  );
+
+  return (
+    <article
+      data-learn-proposal-id={patch.id}
+      className="rounded-lg border border-border/80 bg-card p-3 shadow-md wrap-anywhere"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex min-w-32 flex-1 flex-wrap items-center gap-1.5">
+          <PatchOpBadge op={patch.op.op} />
+          <span className="min-w-0 text-xs font-medium text-foreground">
+            {patch.summary || gt`Proposed overlay update`}
+          </span>
+          <PatchSource sourceId={patch.sourceId} />
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {canResolvePatch ? (
+            <>
+              {discardButton}
+              {acceptButton}
+            </>
+          ) : (
+            <SharedTooltipTrigger
+              label={writeDisabledTooltip}
+              render={<span>{acceptButton}</span>}
+            />
+          )}
+        </div>
+      </div>
+      {patch.anchor?.text && patch.op.op !== "rewrite" ? (
+        <blockquote className="mt-2 border-l-2 border-primary/40 pl-2 text-xs text-muted-foreground">
+          “{patch.anchor.text.slice(0, 180)}
+          {patch.anchor.text.length > 180 ? "…" : ""}”
+        </blockquote>
+      ) : null}
+      {patch.reason ? <p className="mt-2 text-xs text-muted-foreground">{patch.reason}</p> : null}
+      <PatchBodyPreview patch={patch} />
+    </article>
   );
 }
