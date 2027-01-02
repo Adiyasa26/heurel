@@ -132,7 +132,6 @@ export function useLearnPanel(page: string | null) {
     if (
       !open ||
       event.key !== "Escape" ||
-      document.querySelector('[data-testid="learn-threads-sidebar"]') ||
       event.defaultPrevented ||
       event.isComposing ||
       isAppModalPage(router.state.location.pathname)
@@ -144,12 +143,11 @@ export function useLearnPanel(page: string | null) {
       !event.target.closest('[data-slot="learn-home"],.learn-shell')
     )
       return;
-    // What the learner types into, the terminal and the tutor keep their own Escape.
+    // The right sidebar, the terminal and what the learner types into go first, unless this panel has the focus.
     if (
-      event.target instanceof Element &&
-      !event.target.closest(".learn-left") &&
+      !(event.target instanceof Element && event.target.closest(".learn-left")) &&
       (isEditableFocused(event.target) ||
-        event.target.closest('[data-testid="learn-threads-sidebar"]'))
+        document.querySelector('[data-testid="learn-threads-sidebar"]'))
     )
       return;
     if (

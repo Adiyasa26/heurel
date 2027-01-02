@@ -2448,7 +2448,14 @@ export function LearnWorkspaceView({
       const studio = useLearnStudioStore.getState();
       if (
         command === "rightPanel.toggle" ||
-        (event.key === "Escape" && tutorOpen && !event.repeat)
+        (event.key === "Escape" &&
+          tutorOpen &&
+          !event.repeat &&
+          !event.altKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.shiftKey &&
+          !isEditableFocused(event.target))
       ) {
         event.preventDefault();
         studio.setTutorOpen(!tutorOpen);
@@ -2466,7 +2473,7 @@ export function LearnWorkspaceView({
           workspaceLayoutElement
             ?.querySelector<HTMLButtonElement>(
               command === "rightPanel.close"
-                ? "[data-active-tab=true] button[aria-label]"
+                ? "[data-active-tab=true] [data-tab-close]"
                 : "[data-learn-add-surface]",
             )
             ?.click();

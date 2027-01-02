@@ -36,7 +36,6 @@ import {
   learnSkillTreeOpenRegion,
   matchesLearnSkillTreeFilter,
   nearestLearnMapNode,
-  nearestLearnSkillNode,
   refocusLearnSkillTree,
   revealLearnSkillTreeNode,
   summarizeLearnClusters,
@@ -524,8 +523,8 @@ describe("route focus and Continue", () => {
   });
 
   it("steps to the nearest star in a direction, preferring straight ahead", () => {
-    const at = (slug: string, x: number, y: number) => ({
-      node: node(slug),
+    const at = (id: string, x: number, y: number) => ({
+      id,
       x,
       y,
       width: 100,
@@ -537,10 +536,10 @@ describe("route focus and Continue", () => {
       at("diagonal", 420, 480),
       at("up", 300, 100),
     ];
-    expect(nearestLearnSkillNode(stars, "center", "right")).toBe("ahead");
-    expect(nearestLearnSkillNode(stars, "center", "up")).toBe("up");
-    expect(nearestLearnSkillNode(stars, "center", "left")).toBeNull();
-    expect(nearestLearnSkillNode(stars, null, "down")).toBe("center");
+    expect(nearestLearnMapNode(stars, "center", "right")).toBe("ahead");
+    expect(nearestLearnMapNode(stars, "center", "up")).toBe("up");
+    expect(nearestLearnMapNode(stars, "center", "left")).toBeNull();
+    expect(nearestLearnMapNode(stars, null, "down")).toBe("center");
   });
 
   it("names the same next step on the map as the pager names on the way out", () => {

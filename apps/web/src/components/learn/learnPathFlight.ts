@@ -69,7 +69,9 @@ export function createLearnPathFlight(canvas: HTMLCanvasElement) {
   };
   const end = () => {
     view.cancelAnimationFrame(frame);
-    wipe();
+    // Gives the full-screen buffer back: a flight is rare and short.
+    canvas.width = canvas.height = 0;
+    painted = [];
     const ended = current;
     current = null;
     ended?.plan.onEnd();
@@ -90,28 +92,44 @@ export function createLearnPathFlight(canvas: HTMLCanvasElement) {
       painted = [];
     }
     const isInView = ({ y, radius }: LearnFlightPlace) => y > -radius && y < height + radius;
-    const travellers = plan.lessons.flatMap(({ data, from: start, to }) => {
+    const moving = plan.lessons.flatMap(({ data, from: start, to }) => {
       const from = midway?.get(data.id) ?? start;
       if (!isInView(from) && !isInView(to)) return [];
       const radius = Math.max(from.radius, to.radius);
-      const half = Math.ceil(radius * SPRITE_ROOM * ratio);
-      const sprite = new OffscreenCanvas(half * 2, half * 2);
-      const paint = sprite.getContext("2d")!;
-      paint.scale(ratio, ratio);
-      const dot = learnLessonDot(data, plan.palette, plan.land, half / ratio, half / ratio, radius);
-      paintLearnLesson(paint, dot, plan.palette, 1, true);
-      return [
-        {
-          id: data.id,
-          from,
-          to,
-          radius,
-          sprite,
-          isLead: data.id === plan.lead,
-          low: isInView(from) && isInView(to) ? 0.72 : 0.085,
-          title: data.entry.node.title,
-        },
-      ];
+      return [{ data, from, to, radius, side: 2 * Math.ceil(radius * SPRITE_ROOM * ratio) }];
+    });
+    // One sheet for all lessons: a canvas each makes the first frame late.
+    const cell = Math.max(1, ...moving.map(({ side }) => side));
+    const columns = Math.ceil(Math.sqrt(moving.length)) || 1;
+    const sheet = new OffscreenCanvas(
+      cell * columns,
+      cell * Math.max(1, Math.ceil(moving.length / columns)),
+    );
+    const paint = sheet.getContext("2d")!;
+    const travellers = moving.map(({ data, from, to, radius, side }, index) => {
+      const left = (index % columns) * cell,
+        top = Math.floor(index / columns) * cell;
+      paint.setTransform(ratio, 0, 0, ratio, left, top);
+      const half = side / ratio / 2;
+      paintLearnLesson(
+        paint,
+        learnLessonDot(data, plan.palette, plan.land, half, half, radius),
+        plan.palette,
+        1,
+        true,
+      );
+      return {
+        id: data.id,
+        from,
+        to,
+        radius,
+        left,
+        top,
+        side,
+        isLead: data.id === plan.lead,
+        low: isInView(from) && isInView(to) ? 0.72 : 0.085,
+        title: data.entry.node.title,
+      };
     });
     const lead = travellers.find(({ isLead }) => isLead);
     const name = lead && paintName(lead.title, plan.palette, ratio);
@@ -130,34 +148,30 @@ export function createLearnPathFlight(canvas: HTMLCanvasElement) {
       const moved = ease(time);
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       wipe();
-      const draw = (sprite: OffscreenCanvas, x: number, y: number, w: number, h: number) => {
-        ctx.drawImage(sprite, x, y, w, h);
-        painted.push([x - 1, y - 1, w + 2, h + 2]);
-      };
-      for (const { id, from, to, radius, sprite, isLead, low } of travellers) {
+      for (const { id, from, to, radius, left, top, side, isLead, low } of travellers) {
         const at = {
           x: from.x + (to.x - from.x) * moved,
           y: from.y + (to.y - from.y) * moved,
           radius: from.radius + (to.radius - from.radius) * moved,
         };
         places.set(id, at);
-        const size = (sprite.width / ratio) * (at.radius / radius);
+        const size = (side / ratio) * (at.radius / radius);
         if (!isInView(at)) continue;
         ctx.globalAlpha = isLead ? 1 : dip(time, low, low < 0.5 ? 0.16 : 0.35, 0.8);
-        draw(sprite, at.x - size / 2, at.y - size / 2, size, size);
+        const x = at.x - size / 2,
+          y = at.y - size / 2;
+        ctx.drawImage(sheet, left, top, side, side, x, y, size, size);
+        painted.push([x - 1, y - 1, size + 2, size + 2]);
       }
       const at = lead && places.get(lead.id);
       if (at && name) {
         const w = name.width / ratio,
           h = name.height / ratio;
         ctx.globalAlpha = Math.max(0, Math.min(1, time / 0.21, (0.89 - time) / 0.17));
-        draw(
-          name,
-          Math.max(8, Math.min(width - w - 8, at.x - w / 2)),
-          Math.max(8, Math.min(height - h - 8, at.y + at.radius + 7)),
-          w,
-          h,
-        );
+        const x = Math.max(8, Math.min(width - w - 8, at.x - w / 2)),
+          y = Math.max(8, Math.min(height - h - 8, at.y + at.radius + 7));
+        ctx.drawImage(name, x, y, w, h);
+        painted.push([x - 1, y - 1, w + 2, h + 2]);
       }
       ctx.globalAlpha = 1;
       frame = view.requestAnimationFrame(step);

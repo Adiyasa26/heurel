@@ -18,6 +18,8 @@ export function LearnCourseMessages({ children }: { children: ReactNode }) {
     const sync = (records: ReadonlyArray<MutationRecord> = []) => {
       const items = Array.from(root.children);
       setCount(items.length);
+      setIndex((at) => Math.min(at, Math.max(0, items.length - 1)));
+      if (items.length === 0) setFolded(false);
       items.forEach((item, i) => {
         if (item instanceof HTMLElement) item.hidden = i !== Math.min(current, items.length - 1);
       });

@@ -156,7 +156,7 @@ export function LearnPathLesson({
       </button>
       <div
         className={cn(
-          "absolute flex flex-col gap-0.75 overflow-hidden",
+          "absolute flex flex-col gap-0.75 overflow-hidden [content-visibility:auto]",
           side === "left" ? "items-end text-right" : "items-start text-left",
         )}
         style={{
@@ -164,6 +164,7 @@ export function LearnPathLesson({
           top,
           width: caption.right - caption.left,
           maxHeight: caption.bottom - top,
+          containIntrinsicHeight: `auto ${caption.bottom - top}px`,
         }}
       >
         <button

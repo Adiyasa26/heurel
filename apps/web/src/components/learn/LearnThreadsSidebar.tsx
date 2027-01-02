@@ -108,7 +108,6 @@ export interface LearnThreadsSidebarProps {
   readonly readSessionHandoff: () => LearnSessionHandoff | null;
   readonly mode: "inline" | "sheet";
   readonly maximized: boolean;
-  /** The panel toggle, shown in the tab bar when the panel is a sheet. */
 }
 
 /** The chat on screen: a thread, or the unsent draft of one. */
@@ -689,7 +688,7 @@ export function LearnThreadsSidebar({
     openFile({
       key: JSON.stringify([environmentId, cwd, path]),
       environmentId,
-      name: path.split("/").at(-1) ?? path,
+      name: path.split(/[\\/]/).at(-1) ?? path,
       mimeType: "application/octet-stream",
       sizeBytes: 0,
       source: { kind: "workspace", path, cwd },
@@ -756,6 +755,7 @@ export function LearnThreadsSidebar({
               />
             ))}
             {opened.map((id) => {
+              if ((id === "browser" && !canBrowse) || (id === "files" && !cwd)) return null;
               const { title, icon: Icon } = surfaces[id];
               return (
                 <SidebarTab
@@ -834,7 +834,7 @@ export function LearnThreadsSidebar({
           <div className="flex items-center justify-between border-b px-3 py-2 text-sm">
             <T>Course planning</T>
             <Button variant="ghost" size="xs" onClick={showList}>
-              <T>Back to tutor</T>
+              <T>Conversations</T>
             </Button>
           </div>
           <BoundLearnPlanningChat

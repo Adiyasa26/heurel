@@ -3995,6 +3995,9 @@ code {
     &[data-away] {
       opacity: 0;
       visibility: hidden;
+      &:not([data-moving]) .learn-path-scroll {
+        content-visibility: hidden;
+      }
     }
     &[data-moving] {
       visibility: visible;
@@ -4034,8 +4037,10 @@ code {
       top: max(92px, 6rem);
     }
   }
-  [data-flying] [data-graph] > div > div {
+  /* The buttons and names of a map that is hidden or in flight cost no style or layout. */
+  [data-graph][inert] > div > div {
     visibility: hidden;
+    content-visibility: hidden;
   }
   .learn-notebook-paper {
     box-shadow:

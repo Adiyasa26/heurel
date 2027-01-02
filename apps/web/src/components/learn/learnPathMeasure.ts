@@ -110,12 +110,13 @@ export function measureLearnPath(
   const patch = suggestion ? tree.pendingSuggestions?.[0] : undefined;
   if (patch?.op.op === "split") {
     const index = lessons.findIndex((lesson) => lesson.slug === patch.nodeSlug);
-    lessons.splice(index + 1, 0, {
-      slug: "",
-      title: patch.op.childTitle,
-      chapter: lessons[index]?.chapter ?? null,
-      prerequisites: [patch.nodeSlug],
-    });
+    if (index >= 0)
+      lessons.splice(index + 1, 0, {
+        slug: "",
+        title: patch.op.childTitle,
+        chapter: lessons[index]?.chapter ?? null,
+        prerequisites: [patch.nodeSlug],
+      });
   }
   const key = JSON.stringify([tree.courseId, width, fonts, clusters, lessons]);
   const known = kept.get(key);
@@ -142,7 +143,7 @@ export function measureLearnPath(
       },
     })),
   });
-  if (kept.size >= 12) kept.clear();
+  if (kept.size >= 12) kept.delete(kept.keys().next().value!);
   kept.set(key, layout);
   return layout;
 }

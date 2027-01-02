@@ -453,5 +453,3 @@ export function LearningJournalSection({
     </section>
   );
 }
-
-/** Course mastery as one meter row, like the thread details panel's context window. */
