@@ -1677,7 +1677,11 @@ export function LearnPaneView({
                         )}
                       >
                         <ScrollArea className="min-h-0 flex-1">
-                          <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-4">
+                          <div
+                            tabIndex={-1}
+                            data-testid="learn-lesson-pane"
+                            className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-4"
+                          >
                             {loadingNode && nodeDoc === null ? (
                               <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
                                 <Spinner size="sm" />

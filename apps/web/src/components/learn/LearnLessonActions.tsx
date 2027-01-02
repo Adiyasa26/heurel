@@ -673,11 +673,12 @@ export function LessonStepNav({
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- the button that was pressed left the page with its lesson, and the focus with it
   useLayoutEffect(() => {
     const nav = navRef.current;
-    if (!nav || footer || lastStep.slug !== slug || Date.now() - lastStep.at > 3000) return;
+    if (!nav || footer || lastStep.slug !== slug || Date.now() - lastStep.at > 10_000) return;
     if (nav.ownerDocument.activeElement !== nav.ownerDocument.body) return;
     const button = nav.querySelector<HTMLElement>(`[data-step="${lastStep.direction}"]:enabled`);
     const target = button ?? nav.closest<HTMLElement>('[data-slot="learn-page"]');
     target?.focus({ preventScroll: true });
+    lastStep.at = Date.now();
   }, [slug, footer]);
   const go = (direction: "previous" | "next", to: string | undefined) => {
     if (to === undefined) return;

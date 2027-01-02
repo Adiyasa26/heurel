@@ -218,7 +218,12 @@ export function LearnKnownIdeaCard({ idea }: { readonly idea: Idea }) {
                       const page = lesson();
                       if (!(await idea.submit(answers))) return;
                       setOpen(false);
-                      page?.focus({ preventScroll: true });
+                      const focused = document.activeElement;
+                      if (
+                        focused === document.body ||
+                        focused?.closest('[data-slot="dialog-popup"]')
+                      )
+                        page?.focus({ preventScroll: true });
                     }}
                   />
                 )}

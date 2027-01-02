@@ -231,7 +231,9 @@ export function LearnMarginNotes({
   const notes: LearnNotes = {
     ...given,
     remove: (id) => {
-      root?.closest<HTMLElement>('[data-slot="learn-page"]')?.focus({ preventScroll: true });
+      root
+        ?.closest<HTMLElement>('[data-slot="learn-page"],[data-testid="learn-lesson-pane"]')
+        ?.focus({ preventScroll: true });
       return given.remove(id);
     },
   };
@@ -505,6 +507,7 @@ export function LearnMarginNotes({
       </section>
     );
   const count = notes.notes.length + firstQuestions.length;
+  const hasSheet = rail === null && !notes.cardsOpen && (small || notes.cardsHost === undefined);
 
   const cardList = (
     <>
@@ -539,7 +542,7 @@ export function LearnMarginNotes({
       <LearnPassageControls
         root={root}
         ranges={passages}
-        activeId={activeId}
+        activeId={hasSheet && sheetOpen ? null : activeId}
         onActivate={activate}
         inline={notes.cardsOpen ? !changeIds.includes(activeId ?? "") : rail !== null}
         renderCard={(id, close) => {
@@ -600,7 +603,7 @@ export function LearnMarginNotes({
               </Button>
             </div>
           ) : null}
-          {(small || notes.cardsHost === undefined) && (
+          {hasSheet && (
             <Sheet
               open={sheetOpen}
               onOpenChange={(open) => {

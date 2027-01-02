@@ -2249,6 +2249,7 @@ export function LearnWorkspaceView({
     workspaceRoot,
     courseId: tree?.courseId,
     reading: !lessonOpen,
+    isShown: view === "notebook",
     revision: [
       ...(tree?.journal ?? []).map(({ id }) => id),
       ...(tree?.nodes ?? []).map(({ slug }) => slug),

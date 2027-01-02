@@ -168,6 +168,9 @@ export function useLearnNotes({
 
   const list = useStableCallback(async (isCurrent: () => boolean) => {
     if (lesson === null || key === null) return;
+    // A page that hides none of them would show the card again until the server deletes it.
+    if (pendingDeletes.length === 0) await finishLearnNoteDeletes();
+    if (!isCurrent()) return;
     const before = changes.current;
     const result = await client.listNotes(lesson);
     if (!isCurrent()) return;
