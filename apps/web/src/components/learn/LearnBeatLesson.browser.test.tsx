@@ -67,7 +67,8 @@ vi.stubGlobal("AudioContext", FakeAudioContext);
 it.each([
   [1600, 0, 0, 1152],
   [1365, 0, 0, 1039],
-  [1365, 360, 0, 679],
+  [1365, 360, 0, 965],
+  [1024, 0, 0, 984],
   [900, 360, 0, 860],
   [400, 0, 0, 400],
 ])("sizes a beats page at %i with sidebar %i and pane %i", (width, sidebar, pane, expected) => {

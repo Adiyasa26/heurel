@@ -277,7 +277,7 @@ export function LearnBeatLesson({
             aria-label={gt`Lesson stage`}
             data-testid="learn-beat-stage"
             data-stage-kind={stage.kind}
-            className="sticky top-0 z-10 max-h-[45dvh] min-w-0 overflow-auto rounded-xl border border-border bg-card p-3 @[744px]:order-2 @[744px]:top-4 @[744px]:max-h-[calc(100dvh-10rem)] @[744px]:self-start"
+            className="sticky top-0 z-10 max-h-[45dvh] min-w-0 overflow-auto rounded-xl border border-border bg-card p-3 @[744px]:order-2 @[744px]:top-14 @[744px]:max-h-[calc(100dvh-10rem)] @[744px]:self-start"
           >
             <LearnBeatStageView
               stage={stage}
