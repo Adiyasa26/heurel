@@ -8,6 +8,7 @@ import {
 const DATABASE_NAME = "heurel:project-favicons";
 const DATABASE_VERSION = 2;
 const STORE_NAME = "images";
+const OPEN_TIMEOUT_MS = 1_000;
 let database: Promise<IDBDatabase> | undefined;
 let connection: IDBDatabase | undefined;
 
@@ -47,6 +48,9 @@ function openDatabase() {
     // A blocked open stays pending until other tabs close their connections, and a new open
     // would queue behind it. Fail fast meanwhile; its eventual success replaces the rejection.
     request.addEventListener("blocked", () => reject(new Error("Project icon cache is blocked.")));
+    // Chrome can freeze a page that is left while it creates this database. The database then stays
+    // locked and this request gets no event at all, while the project list waits for the icons.
+    setTimeout(() => reject(new Error("Project icon cache did not open.")), OPEN_TIMEOUT_MS);
   }));
 }
 
