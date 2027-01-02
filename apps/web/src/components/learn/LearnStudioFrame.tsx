@@ -100,6 +100,7 @@ function Frame({
   return (
     <LearnShell
       middleRef={setMiddle}
+      panelOpen={panel.open}
       left={
         <LearnPanel
           studio={studio}

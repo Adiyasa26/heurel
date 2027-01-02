@@ -12,17 +12,23 @@ export function LearnShell({
   middle,
   middleRef,
   corner,
+  panelOpen = false,
   children,
 }: {
   readonly left: ReactNode;
   readonly middle?: ReactNode;
   readonly middleRef?: Ref<HTMLDivElement>;
   readonly corner: ReactNode;
+  readonly panelOpen?: boolean;
   readonly children?: ReactNode;
 }) {
   return (
     <div data-slot="learn-home" className="relative isolate flex min-h-0 flex-1 overflow-clip">
-      <div className="learn-shell" data-desktop={isElectron || undefined}>
+      <div
+        className="learn-shell"
+        data-desktop={isElectron || undefined}
+        data-panel-open={panelOpen || undefined}
+      >
         {isElectron && (
           <div className="drag-region pointer-events-auto absolute inset-x-0 top-0 h-(--workspace-topbar-height)" />
         )}

@@ -170,6 +170,7 @@ function PlanningShell({
   return (
     <LearnMakingContext value={{ land: home.land, progress }}>
       <LearnShell
+        panelOpen={panel.open}
         left={
           <LearnPanel
             panel={panel}
