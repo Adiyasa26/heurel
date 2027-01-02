@@ -242,7 +242,7 @@ export function PathSection({
   const routeFocusSlug = routeGoalSlug ?? routeSteps.at(-1)?.slug;
   const routeDone = routeSteps.filter(isLearnNodeDone).length;
   const routeComplete = routeSteps.length > 0 && routeDone === routeSteps.length;
-  const suggestions = expanded ? learnPathSuggestions(tree) : [];
+  const suggestions = expanded || routeSteps.length === 0 ? learnPathSuggestions(tree) : [];
   const currentIndex =
     savedRouteName === null
       ? suggestions.findIndex(({ goalSlug }) => goalSlug === routeGoalSlug)
@@ -281,7 +281,7 @@ export function PathSection({
           !isLearnNodeDone(node),
       )
     : [];
-  if (routeSteps.length === 0 && !onOpenPretest) return null;
+  if (routeSteps.length === 0 && suggestions.length === 0 && !onOpenPretest) return null;
 
   return (
     <section aria-label={gt({ context: "a learning path through the course map" })`Path`}>

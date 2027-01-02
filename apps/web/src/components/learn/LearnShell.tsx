@@ -147,6 +147,10 @@ export function useLearnPanel(page: string | null) {
     if (
       !(event.target instanceof Element && event.target.closest(".learn-left")) &&
       (isEditableFocused(event.target) ||
+        (event.target instanceof Element && event.target.closest("[data-learn-note-edit]")) ||
+        // An open card takes no Escape from the top bars.
+        (!(event.target instanceof Element && event.target.closest(".learn-shell")) &&
+          document.querySelector("[data-passage-open]")) ||
         document.querySelector('[data-testid="learn-threads-sidebar"]'))
     )
       return;

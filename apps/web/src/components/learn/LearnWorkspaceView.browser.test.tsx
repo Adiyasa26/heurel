@@ -5235,7 +5235,7 @@ describe("LearnWorkspaceView", () => {
     );
     await expect.element(details.getByRole("region", { name: "Path" })).not.toBeInTheDocument();
     await expect
-      .poll(() => document.querySelector('[data-graph]:not([inert]) [data-slug="tips"]'))
+      .poll(() => document.querySelector('.learn-path:not([inert]) [data-slug="tips"]'))
       .not.toBeNull();
   });
 

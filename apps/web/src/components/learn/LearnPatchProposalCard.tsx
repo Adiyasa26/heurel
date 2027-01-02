@@ -547,6 +547,7 @@ export function LearnPendingChange({
 
   return (
     <article
+      tabIndex={-1}
       data-learn-proposal-id={patch.id}
       className="rounded-lg border border-border/80 bg-card p-3 shadow-md wrap-anywhere"
     >

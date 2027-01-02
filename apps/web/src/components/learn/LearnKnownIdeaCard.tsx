@@ -45,7 +45,7 @@ export function LearnKnownIdeaCard({ idea }: { readonly idea: Idea }) {
       aria-live="polite"
       className="mx-auto w-full min-w-0 max-w-(--learn-measure) space-y-2 rounded-xl border border-primary/25 bg-primary/5 px-4 py-3 text-sm leading-relaxed wrap-anywhere"
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || open) return;
+        if (event.key !== "Escape" || event.defaultPrevented || open) return;
         event.preventDefault();
         event.stopPropagation();
         if (!isBusy) dismiss();
@@ -164,7 +164,7 @@ export function LearnKnownIdeaCard({ idea }: { readonly idea: Idea }) {
             {gt`${plural(
               { count: offer.questions.length },
               {
-                one: "Answer the question of this chapter's check-in.",
+                "=1": "Answer the question of this chapter's check-in.",
                 other: part`Answer the ${{ count: offer.questions.length }} questions of this chapter's check-in.`,
               },
             )}`}{" "}

@@ -243,6 +243,7 @@ export function LearnPathView({
     if (returning && arrival.forceFocus) center(places.get(arrival.slug)?.y ?? 0);
     else if (
       previous &&
+      routeKey !== null &&
       previous.routeKey !== routeKey &&
       !previous.graph &&
       previous.layout === layout

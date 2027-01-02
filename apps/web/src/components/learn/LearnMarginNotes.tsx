@@ -552,6 +552,7 @@ export function LearnMarginNotes({
           const question = firstQuestions.find((item) => item.id === id);
           return note ? (
             <LearnNoteCard
+              key={note.id}
               note={note}
               notes={{
                 ...notes,
@@ -562,7 +563,7 @@ export function LearnMarginNotes({
               environmentId={environmentId}
             />
           ) : question ? (
-            <LearnQuestionCard question={question} notes={notes} />
+            <LearnQuestionCard key={question.id} question={question} notes={notes} />
           ) : null;
         }}
       />
