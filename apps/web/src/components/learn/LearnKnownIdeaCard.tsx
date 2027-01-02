@@ -1,4 +1,4 @@
-import { T, useGT, Var } from "gt-react";
+import { part, plural, T, useGT, Var } from "gt-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import {
@@ -164,9 +164,13 @@ export function LearnKnownIdeaCard({ idea }: { readonly idea: Idea }) {
             )}
           </p>
           <p>
-            <T>
-              Answer the <Var>{offer.questions.length}</Var> questions of this chapter's check-in.
-            </T>{" "}
+            {gt`${plural(
+              { count: offer.questions.length },
+              {
+                one: "Answer the question of this chapter's check-in.",
+                other: part`Answer the ${{ count: offer.questions.length }} questions of this chapter's check-in.`,
+              },
+            )}`}{" "}
             {offer.checkInCounts ? (
               <T>
                 If all are right,{" "}
