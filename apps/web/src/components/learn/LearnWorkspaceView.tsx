@@ -4304,6 +4304,18 @@ function LearnThreadsPanel(props: {
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
   }, [paneWidth, inlineSize.width, onOverlay]);
+  const { sheet, maximized, workspaceLayoutElement } = props;
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- the shell around the course makes room for this panel in CSS, and a :has() rule there slows every map frame
+  useLayoutEffect(() => {
+    const home = workspaceLayoutElement?.closest('[data-slot="learn-home"]');
+    if (!home) return;
+    home.toggleAttribute("data-learn-side-overlay", sheet);
+    home.toggleAttribute("data-learn-preview-maximized", maximized);
+    return () => {
+      home.removeAttribute("data-learn-side-overlay");
+      home.removeAttribute("data-learn-preview-maximized");
+    };
+  }, [workspaceLayoutElement, sheet, maximized]);
   const panel = (
     <PreviewPanelShell
       workspaceArea

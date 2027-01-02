@@ -35,7 +35,9 @@ self.addEventListener("message", ({ data }: MessageEvent<LearnTerrainRequest>) =
   let bitmap: ImageBitmap | null = null;
   if (terrain) {
     const canvas = new OffscreenCanvas(data.piece.width, data.piece.height);
-    paintLearnTerrain(canvas.getContext("2d", { alpha: false })!, terrain, data.piece);
+    // Keep tile rasterization on CPU so Intel GPU work does not stall page frames.
+    const ctx = canvas.getContext("2d", { alpha: false, willReadFrequently: true })!;
+    paintLearnTerrain(ctx, terrain, data.piece);
     bitmap = canvas.transferToImageBitmap();
   }
   const reply: LearnTerrainReply = { jobId: data.jobId, bitmap };

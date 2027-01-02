@@ -183,7 +183,10 @@ export function createLearnHomeMap(
     if (!element || (!isResting && now - percentAt < PERCENT_MS)) return;
     const text = `${Math.round(camera.zoom * 100)}%`;
     percentAt = now;
-    if (element.textContent !== text) element.textContent = text;
+    // Only the letters change: a new text node makes the `:has()` rules around the map match again.
+    const letters = element.firstChild;
+    if (!letters) element.textContent = text;
+    else if (letters.nodeValue !== text) letters.nodeValue = text;
   };
 
   const scaleLabels = () => {
