@@ -27,6 +27,7 @@ import {
   buildLearnRouteSlugs,
   isLearnNodeDone,
   learnContinueSlug,
+  learnNodeCompletesOnRead,
   resolveLearnRecommendedGoal,
   resolveLearnNodeKind,
   resolveLearnNodeRole,
@@ -179,6 +180,7 @@ import {
 } from "./learnHandsOn.logic";
 import { keepLearnTree, readKeptLearnTree } from "./learnKeptTrees";
 import { lessonLayout } from "./useLessonLayout";
+import { useLearnKnownIdea } from "./useLearnKnownIdea";
 import { LearnLessonReader } from "./LearnLessonReader";
 import { LearnLessonTools } from "./LearnLessonTools";
 import { findLearnCluster, findLearnPracticeNode } from "./learnNodeMeta";
@@ -595,6 +597,7 @@ export function LearnWorkspaceView({
   );
   const [prevPlannedRequestKey, setPrevPlannedRequestKey] = useState<string | null>(null);
   const [suppressedPlannedKey, setSuppressedPlannedKey] = useState<string | null>(null);
+  const [knownResult, setKnownResult] = useState<string | null>(null);
   const [pretestOpen, setPretestOpen] = useState(false);
   const [dismissingPretestKey, setDismissingPretestKey] = useState<string | null>(null);
   const [finalProjectBusyKey, setFinalProjectBusyKey] = useState<string | null>(null);
@@ -628,6 +631,7 @@ export function LearnWorkspaceView({
     setUpdatingConnectedSourceIds(new Set());
     setConnectingCourse(false);
     setPretestOpen(false);
+    setKnownResult(null);
     setDismissingPretestKey(null);
     setFinalProjectBusyKey(null);
   } else if (prevLoadedCourseId === null && loadedCourseKey !== null) {
@@ -754,6 +758,7 @@ export function LearnWorkspaceView({
   const [prevSelectedSlug, setPrevSelectedSlug] = useState(selectedSlug);
   if (selectedSlug !== prevSelectedSlug) {
     setPrevSelectedSlug(selectedSlug);
+    setKnownResult(null);
     if (quizOpenRequest !== null && quizOpenRequest.nodeSlug !== selectedSlug) {
       setQuizOpenRequest(null);
     }
@@ -2711,6 +2716,44 @@ export function LearnWorkspaceView({
           .map((node) => node.slug)
       : [];
   const selectedKind = selected ? resolveLearnNodeKind(selected) : null;
+  const knownIdea = useLearnKnownIdea({
+    environmentId,
+    client,
+    ideas: library,
+    chapter: selected?.cluster,
+    article:
+      openedLesson &&
+      tree?.courseUid &&
+      workspaceRoot &&
+      selected &&
+      selectedKind === "article" &&
+      !selectedLocked &&
+      !isLearnNodeDone(selected) &&
+      learnNodeCompletesOnRead(selected) &&
+      permissions.canSubmitKnownIdeas &&
+      !background &&
+      !showPretestBanner &&
+      !pretestOpen
+        ? {
+            workspaceRoot,
+            courseUid: tree.courseUid,
+            courseId: tree.courseId,
+            nodeSlug: openedLesson,
+            lessonId: nodeDoc?.lessonId,
+            resultsKey: tree.resultsKey,
+          }
+        : null,
+    onPassed: (next, counted) => {
+      if (!isCurrentCourse() || !selected) return;
+      applyTree(next);
+      void refreshActiveNodeAfterClusterChange(next);
+      setKnownResult(
+        counted
+          ? gt`${{ title: selected.title }} is marked as read. The check-in counts as tested out.`
+          : gt`${{ title: selected.title }} is marked as read. The check-in still comes later.`,
+      );
+    },
+  });
   const lessonPractice =
     tree && lessonShown && selected && selectedKind === "article"
       ? findLearnPracticeNode(tree.nodes, selected.slug)
@@ -3115,6 +3158,17 @@ export function LearnWorkspaceView({
           inert={rightPanelMaximized}
         >
           <LearnCourseMessages lesson={lessonShown}>
+            {knownResult && lessonShown ? (
+              <div
+                role="status"
+                className="flex items-center justify-between gap-2 px-4 pb-3 text-sm wrap-anywhere"
+              >
+                {knownResult}
+                <Button variant="ghost" size="sm" onClick={() => setKnownResult(null)}>
+                  <T>Close</T>
+                </Button>
+              </div>
+            ) : null}
             {error && tree ? (
               <div
                 key={errorId}
@@ -3223,6 +3277,7 @@ export function LearnWorkspaceView({
               <div className="flex min-h-0 flex-1 flex-col">
                 <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
                   <LearnLessonReader
+                    knownIdea={knownIdea}
                     chapter={
                       nodeDoc?.cluster
                         ? tree?.nodes.filter((item) => item.cluster === nodeDoc.cluster)

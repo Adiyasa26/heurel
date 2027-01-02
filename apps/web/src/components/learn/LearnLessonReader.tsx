@@ -57,6 +57,8 @@ import type { LearnSimplifier } from "./useLearnSimplifications";
 import { LearnWidgetResultContext, type LearnWidgetResultHandler } from "./learnWidgetResult";
 import { type LearnHandsOnSessionView, LearnTwinRepPrompt } from "./notch/LearnHandsOnParts";
 
+import { LearnKnownIdeaCard } from "./LearnKnownIdeaCard";
+import type { useLearnKnownIdea } from "./useLearnKnownIdea";
 import { useLessonLayout } from "./useLessonLayout";
 import { LessonStepNav } from "./LearnLessonActions";
 
@@ -67,6 +69,7 @@ export interface LearnLessonReaderProps extends LearnEvidenceActions {
   readonly sidebarOpen?: boolean;
   readonly overlay?: boolean;
   readonly onPaneWidth?: (width: number) => void;
+  readonly knownIdea?: ReturnType<typeof useLearnKnownIdea>;
   readonly lessonTools?: ReactNode;
   readonly node: LearnNodeDocument | null;
   readonly loading: boolean;
@@ -166,6 +169,7 @@ export function LearnLessonReader({
   overlay = false,
   onPaneWidth,
   lessonTools,
+  knownIdea,
   node,
   loading,
   workspaceRoot,
@@ -342,6 +346,7 @@ export function LearnLessonReader({
           <div ref={contentRef} data-testid="learn-lesson-content">
             <div ref={pageRef} className="flex items-stretch pb-14">
               <div
+                tabIndex={-1}
                 data-slot="learn-page"
                 className="learn-notebook-paper flex w-full min-w-0 shrink-0 flex-col gap-4 rounded-2xl bg-card px-5 pt-8.5 pb-11 wrap-anywhere [--learn-measure:36rem]"
                 style={
@@ -441,6 +446,9 @@ export function LearnLessonReader({
                         ) : null}
                       </header>
                     )}
+                    {knownIdea && (knownIdea.offer || knownIdea.notice) ? (
+                      <LearnKnownIdeaCard key={slug} idea={knownIdea} />
+                    ) : null}
                     {showRecheckBanner && node ? (
                       <div
                         role="region"

@@ -124,8 +124,7 @@ export function useLearnKnownIdea({
     }
     const { outcome } = result.data;
     if (outcome === "saved") lookAgain();
-    else if (outcome === "changed") lookAgain({ kind: "changed" });
-    else close();
+    else lookAgain({ kind: "changed" });
   };
 
   return {
