@@ -179,7 +179,7 @@ import {
   resolveHandsOnTargetLockInput,
 } from "./learnHandsOn.logic";
 import { keepLearnTree, readKeptLearnTree } from "./learnKeptTrees";
-import { lessonLayout } from "./useLessonLayout";
+import { lessonSidebarOverlays } from "./useLessonLayout";
 import { useLearnKnownIdea } from "./useLearnKnownIdea";
 import { LearnLessonReader } from "./LearnLessonReader";
 import { LearnLessonTools } from "./LearnLessonTools";
@@ -500,10 +500,12 @@ export function LearnWorkspaceView({
     : null;
   const routeGoalSlug = useLearnStudioStore((state) => state.activeRouteGoalSlug);
   // Follow a goal chosen on another surface when the map is already mounted.
+  const [wholeCourse, setWholeCourse] = useState(false);
   const [prevRouteGoalSlug, setPrevRouteGoalSlug] = useState(routeGoalSlug);
   if (routeGoalSlug !== prevRouteGoalSlug) {
     setPrevRouteGoalSlug(routeGoalSlug);
     if (routeGoalSlug !== null) {
+      setWholeCourse(false);
       setMapMode("path");
       setConnectedSelection(null);
     }
@@ -620,6 +622,7 @@ export function LearnWorkspaceView({
       loadedCourseKey !== prevLoadedCourseId)
   ) {
     setPrevFolderLocationKey(folderLocationKey);
+    setWholeCourse(false);
     setPrevLoadedCourseId(loadedCourseKey);
     setGraphSelected(false);
     setConnectedSelection(null);
@@ -713,7 +716,7 @@ export function LearnWorkspaceView({
   const preferredSlug = nodeSlug ?? storeActiveSlug;
 
   const recommendedGoal =
-    tree && followedRouteSlugs.length === 0
+    tree && !wholeCourse && followedRouteSlugs.length === 0
       ? resolveLearnRecommendedGoal(tree.nodes, tree.recommendedGoal)
       : null;
   const mapSteps =
@@ -1866,8 +1869,7 @@ export function LearnWorkspaceView({
 
   const changeRouteGoal = (slug: string | null) => {
     if (slug !== null) return followPath(slug);
-    // Leaving the path returns to the whole graph rather than an empty path view.
-    changeMapMode("graph");
+    setWholeCourse(true);
     useLearnStudioStore.getState().setActiveRouteGoalSlug(null);
     setLeftSavedRouteId(savedRoute?.id ?? null);
     rememberRouteGoal(null);
@@ -2249,7 +2251,6 @@ export function LearnWorkspaceView({
     workspaceRoot,
     courseId: tree?.courseId,
     reading: !lessonOpen,
-    isShown: view === "notebook",
     revision: [
       ...(tree?.journal ?? []).map(({ id }) => id),
       ...(tree?.nodes ?? []).map(({ slug }) => slug),
@@ -3309,8 +3310,6 @@ export function LearnWorkspaceView({
                       ) : null
                     }
                     {...evidenceActions}
-                    // A fresh reader per node: the scroll position and quiz attempt start over.
-                    key={selected?.slug}
                     node={nodeDoc}
                     loading={activeSlug !== null && nodeDoc === null && error === null}
                     workspaceRoot={workspaceRoot}
@@ -4298,8 +4297,7 @@ function LearnThreadsPanel(props: {
   useLayoutEffect(() => {
     const update = () =>
       onOverlay(
-        paneWidth > 0 &&
-          lessonLayout(window.innerWidth, inlineSize.width, paneWidth, 0, 16).overlay,
+        paneWidth > 0 && lessonSidebarOverlays(window.innerWidth, inlineSize.width, paneWidth),
       );
     update();
     if (!paneWidth) return;

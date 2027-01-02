@@ -163,7 +163,11 @@ export function LearnNoteForm({
   };
 
   return (
-    <div className="flex flex-col gap-2" onKeyDown={handleKeyDown}>
+    <div
+      data-learn-note-edit={onCancel ? "" : undefined}
+      className="flex flex-col gap-2"
+      onKeyDown={handleKeyDown}
+    >
       <Textarea
         size="sm"
         rows={2}

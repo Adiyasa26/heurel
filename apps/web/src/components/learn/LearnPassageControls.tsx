@@ -90,14 +90,19 @@ export function LearnPassageControls({
     const card = reader?.querySelector<HTMLElement>(
       `[data-learn-note-card="${CSS.escape(activeId)}"],[data-learn-proposal-id="${CSS.escape(activeId)}"]`,
     );
-    card?.querySelector<HTMLElement>("button:enabled")?.focus({ preventScroll: true });
+    const target = card?.hasAttribute("data-learn-proposal-id")
+      ? card
+      : card?.querySelector<HTMLElement>("button:enabled");
+    target?.focus({ preventScroll: true });
   }, [activeId, inline, root]);
   const escape = useEffectEvent((event: KeyboardEvent) => {
     if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.isComposing)
       return;
     if (
       event.target instanceof Element &&
-      event.target.closest(".learn-shell,[data-testid=learn-threads-sidebar]")
+      event.target.closest(
+        ".learn-shell,[data-testid=learn-threads-sidebar],[data-learn-note-edit]",
+      )
     )
       return;
     if (
@@ -110,11 +115,8 @@ export function LearnPassageControls({
       return;
     if (
       inline &&
-      !(
-        event.target instanceof Element &&
-        (event.target.closest("[data-learn-note-card],[data-passage-key]") ||
-          (pinned && (event.target.contains(root) || root?.contains(event.target))))
-      )
+      event.target instanceof Element &&
+      event.target.closest('[role="dialog"],[role="menu"],[role="alertdialog"]')
     )
       return;
     event.preventDefault();
@@ -126,12 +128,45 @@ export function LearnPassageControls({
     if (!root || !ranges.size) return;
     const controller = new AbortController();
     const { signal } = controller;
-    root.addEventListener("click", hit, { signal });
-    root.addEventListener("mousemove", hit, { signal });
-    root.addEventListener("mouseleave", leave, { signal });
+    const view = root.ownerDocument.defaultView!;
+    let frame = 0;
+    let latest: MouseEvent;
+    const stop = () => {
+      view.cancelAnimationFrame(frame);
+      frame = 0;
+    };
+    root.addEventListener(
+      "click",
+      (event) => {
+        stop();
+        hit(event);
+      },
+      { signal },
+    );
+    root.addEventListener(
+      "mousemove",
+      (event) => {
+        latest = event;
+        if (!frame)
+          frame = view.requestAnimationFrame(() => {
+            frame = 0;
+            hit(latest);
+          });
+      },
+      { signal },
+    );
+    root.addEventListener(
+      "mouseleave",
+      () => {
+        stop();
+        leave();
+      },
+      { signal },
+    );
     root.ownerDocument.addEventListener("keydown", escape, { signal, capture: true });
     return () => {
       controller.abort();
+      stop();
       cancel();
     };
   }, [root, ranges.size, leave, cancel]);
@@ -141,8 +176,14 @@ export function LearnPassageControls({
     if (!host || !root || !ranges.size) return;
     const place = () => {
       const origin = host.getBoundingClientRect();
-      for (const key of host.querySelectorAll<HTMLElement>("[data-passage-key]")) {
-        const rect = ranges.get(key.dataset.passageKey!)?.getClientRects()[0];
+      const positions = Array.from(
+        host.querySelectorAll<HTMLElement>("[data-passage-key]"),
+        (key) => ({
+          key,
+          rect: ranges.get(key.dataset.passageKey!)?.getClientRects()[0],
+        }),
+      );
+      for (const { key, rect } of positions) {
         key.hidden = !rect;
         if (!rect) continue;
         key.style.left = rect.left - origin.left + "px";
@@ -156,7 +197,11 @@ export function LearnPassageControls({
   }, [ranges, root]);
   return (
     <>
-      <div ref={keys} className="pointer-events-none absolute inset-0">
+      <div
+        data-passage-open={id && !small ? "" : undefined}
+        ref={keys}
+        className="pointer-events-none absolute inset-0"
+      >
         {[...ranges].map(([key, passage]) => (
           <button
             type="button"
@@ -181,7 +226,13 @@ export function LearnPassageControls({
           <PopoverPopup
             padding="none"
             width="md"
-            initialFocus={pinned}
+            initialFocus={() =>
+              pinned &&
+              (root.ownerDocument.querySelector<HTMLElement>(
+                `[data-slot="popover-popup"] [data-learn-proposal-id="${CSS.escape(id)}"]`,
+              ) ??
+                true)
+            }
             finalFocus={false}
             anchor={{
               contextElement: root,

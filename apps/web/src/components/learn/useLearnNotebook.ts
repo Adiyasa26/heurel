@@ -5,13 +5,13 @@ import type {
   LearnNoteRecord,
   LearnSlug,
 } from "@heurel/contracts/learn";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { type LearnCallResult, useLearnPermissions, useLearnRpcClient } from "~/rpc/learn";
 import { useServerConfigs } from "~/state/entities";
 
-import { finishLearnNoteDeletes, type LearnNoteOutcome } from "./useLearnNotes";
+import { useLearnNoteDeletes, type LearnNoteOutcome } from "./useLearnNotes";
 
 /** Every note of a course, and what the Notebook can do with them. */
 export interface LearnNotebookModel {
@@ -42,7 +42,6 @@ export function useLearnNotebook({
   courseId,
   environmentId,
   onChanged,
-  isShown,
   reading,
   revision,
   workspaceRoot,
@@ -52,8 +51,6 @@ export function useLearnNotebook({
   readonly courseId: string | undefined;
   /** False in a lesson, where notes can change. The list is read again after it. */
   readonly reading: boolean;
-  /** Until then a deleted card can still be undone. */
-  readonly isShown: boolean;
   /** Another value reads the list again. */
   readonly revision: string;
   readonly onChanged: (note: LearnNoteRecord | null) => void;
@@ -80,11 +77,22 @@ export function useLearnNotebook({
   );
   const [attempt, setAttempt] = useState(0);
 
+  const changes = useRef(0);
+  const pendingDeletes = useLearnNoteDeletes((id) => {
+    changes.current += 1;
+    setLoaded(
+      (current) => current && { ...current, items: current.items.filter((note) => note.id !== id) },
+    );
+  });
   const load = useStableCallback(async (isCurrent: () => boolean) => {
     if (course === null || key === null) return;
-    if (isShown) await finishLearnNoteDeletes();
+    const before = changes.current;
     const result = await client.getNotebook(course);
     if (!isCurrent()) return;
+    if (before !== changes.current) {
+      setAttempt((current) => current + 1);
+      return;
+    }
     if (result.ok) {
       setFailure(null);
       const { isMoveUnfinished = false, items } = result.data;
@@ -100,7 +108,7 @@ export function useLearnNotebook({
       current = false;
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Another attempt or revision asks the server again.
-  }, [key, reading, isShown, revision, attempt, load]);
+  }, [key, reading, revision, attempt, load]);
 
   if (course === null || key === null) return null;
 
@@ -124,7 +132,7 @@ export function useLearnNotebook({
 
   const current = loaded?.key === key ? loaded : undefined;
   return {
-    items: current?.items,
+    items: current?.items.filter((note) => !pendingDeletes.includes(note.id)),
     isMoveUnfinished: current?.isMoveUnfinished === true,
     loadError: failure !== null && failure.key === key ? failure.message : null,
     reload,

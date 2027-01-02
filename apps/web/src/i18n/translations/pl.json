@@ -10547,8 +10547,18 @@
   "4caa2ce1cb9ffc2e": "Wybierz zagadnienie, aby zobaczyć linię między jego lekcjami.",
   "7d0f5c8364eb4fb9": "Być może to samo zagadnienie",
   "66b8032a9fb8150f": "Możliwe, że już to znasz",
-  "4296802c0f17755e": [
-    ["count", "plural", { "one": "Odpowiedz na pytanie z check-inu tego rozdziału.", "few": ["Odpowiedz na ", ["count"], " pytania z check-inu tego rozdziału."], "many": ["Odpowiedz na ", ["count"], " pytań z check-inu tego rozdziału."], "other": ["Odpowiedz na ", ["count"], " pytania z check-inu tego rozdziału."] }]
+  "add9b35223914f73": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Odpowiedz na pytanie z check-inu tego rozdziału.",
+        "one": "Odpowiedz na pytanie z check-inu tego rozdziału.",
+        "few": ["Odpowiedz na ", ["count"], " pytania z check-inu tego rozdziału."],
+        "many": ["Odpowiedz na ", ["count"], " pytań z check-inu tego rozdziału."],
+        "other": ["Odpowiedz na ", ["count"], " pytania z check-inu tego rozdziału."]
+      }
+    ]
   ],
   "1ee62b9bb5afdc6d": "Nie wszystkie odpowiedzi były poprawne. Najpierw przeczytaj lekcję.",
   "5dbe91628a71a22b": "To się zmieniło, sprawdź ponownie.",

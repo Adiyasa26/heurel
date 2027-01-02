@@ -161,7 +161,14 @@ export interface LearnLessonReaderProps extends LearnEvidenceActions {
  * The selected node on the center stage, by kind: an article is reading only, a quiz adds its
  * quiz, and a hands-on node adds its practice card. The exercise itself happens in the target app.
  */
-export function LearnLessonReader({
+export function LearnLessonReader(props: LearnLessonReaderProps) {
+  const pendingStepRef = useRef<{ slug: string; direction: string | null } | null>(null);
+  // A fresh page per node resets scrolling and the quiz attempt, but keeps the step that opened it.
+  return <LessonPage {...props} key={props.slug} pendingStepRef={pendingStepRef} />;
+}
+
+function LessonPage({
+  pendingStepRef,
   slug,
   chapter,
   stepSlugs = [],
@@ -219,14 +226,15 @@ export function LearnLessonReader({
   onRecheck,
   rechecking = false,
   handsOnCard,
-}: LearnLessonReaderProps) {
+}: LearnLessonReaderProps & {
+  pendingStepRef: React.RefObject<{ slug: string; direction: string | null } | null>;
+}) {
   const gt = useGT();
   const m = useMessages();
   const contentRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
   const [rail, setRail] = useState<HTMLElement | null>(null);
-  const hasMargin = useLessonLayout(pageRef, sidebarOpen, overlay, onPaneWidth);
   const [reanchoringPatch, setReanchoringPatch] = useState<LearnPatchRecord | null>(null);
   // Re-anchoring belongs to one module's orphaned patch; stepping to another module drops it.
   const activeReanchoringPatch =
@@ -238,6 +246,7 @@ export function LearnLessonReader({
   const beatLesson = node?.format === "beats" ? parseLearnBeats(node.zoomContent.material) : null;
   const kind = node === null ? null : resolveLearnNodeKind(node);
   const beats = beatLesson !== null && beatLesson.beats.length > 0;
+  const hasMargin = useLessonLayout(pageRef, sidebarOpen, overlay, beats ? 1152 : 704, onPaneWidth);
 
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- follows the lesson scroller with a passive listener, painting the hairline at most once a frame
   useEffect(() => {
@@ -267,6 +276,8 @@ export function LearnLessonReader({
   const nav = (footer: boolean) =>
     slug ? (
       <LessonStepNav
+        pendingStepRef={pendingStepRef}
+        ready={node !== null}
         slug={slug}
         stepSlugs={stepSlugs}
         onSelectNode={onSelectNode}
@@ -348,7 +359,7 @@ export function LearnLessonReader({
               <div
                 tabIndex={-1}
                 data-slot="learn-page"
-                className="learn-notebook-paper flex w-full min-w-0 shrink-0 flex-col gap-4 rounded-2xl bg-card px-5 pt-8.5 pb-11 wrap-anywhere [--learn-measure:36rem]"
+                className="learn-notebook-paper outline-none flex w-full min-w-0 shrink-0 flex-col gap-4 rounded-2xl bg-card px-5 pt-8.5 pb-11 wrap-anywhere [--learn-measure:36rem]"
                 style={
                   beats
                     ? undefined

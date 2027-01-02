@@ -655,17 +655,18 @@ export function ClusterMasteryBlock({
   );
 }
 
-/** Where a step button was used last. Each lesson is a new page, so its own button takes the focus over. */
-const lastStep = { slug: "", direction: "next", at: 0 };
-
 export function LessonStepNav({
   footer = false,
+  ready,
+  pendingStepRef,
   slug,
   stepSlugs,
   onSelectNode,
 }: Pick<LearnCoursePanelProps, "onSelectNode"> & {
   readonly slug: string;
   readonly footer?: boolean;
+  readonly ready: boolean;
+  readonly pendingStepRef: React.RefObject<{ slug: string; direction: string | null } | null>;
   readonly stepSlugs: ReadonlyArray<string>;
 }) {
   const gt = useGT();
@@ -673,16 +674,22 @@ export function LessonStepNav({
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- the button that was pressed left the page with its lesson, and the focus with it
   useLayoutEffect(() => {
     const nav = navRef.current;
-    if (!nav || footer || lastStep.slug !== slug || Date.now() - lastStep.at > 10_000) return;
-    if (nav.ownerDocument.activeElement !== nav.ownerDocument.body) return;
-    const button = nav.querySelector<HTMLElement>(`[data-step="${lastStep.direction}"]:enabled`);
-    const target = button ?? nav.closest<HTMLElement>('[data-slot="learn-page"]');
-    target?.focus({ preventScroll: true });
-    lastStep.at = Date.now();
-  }, [slug, footer]);
-  const go = (direction: "previous" | "next", to: string | undefined) => {
+    const lastStep = pendingStepRef.current;
+    if (!nav || footer || lastStep?.slug !== slug) return;
+    const page = nav.closest<HTMLElement>('[data-slot="learn-page"]');
+    const active = nav.ownerDocument.activeElement;
+    if (ready || !lastStep.direction) pendingStepRef.current = null;
+    if (active !== nav.ownerDocument.body && active !== page) return;
+    // Otherwise workspace focus recovery picks the same button even for a mouse click.
+    const button =
+      ready && lastStep.direction
+        ? nav.querySelector<HTMLElement>(`[data-step="${lastStep.direction}"]:enabled`)
+        : null;
+    (button ?? page)?.focus({ preventScroll: true });
+  }, [slug, footer, ready, pendingStepRef]);
+  const go = (direction: "previous" | "next", to: string | undefined, detail: number) => {
     if (to === undefined) return;
-    Object.assign(lastStep, { slug: to, direction, at: Date.now() });
+    pendingStepRef.current = { slug: to, direction: detail === 0 ? direction : null };
     onSelectNode(to);
   };
   const stepIndex = stepSlugs.indexOf(slug);
@@ -704,7 +711,7 @@ export function LessonStepNav({
         aria-label={footer ? gt`Previous lesson` : gt`Previous step`}
         disabled={previousSlug === undefined}
         data-step="previous"
-        onClick={() => go("previous", previousSlug)}
+        onClick={(event) => go("previous", previousSlug, event.detail)}
       >
         <ChevronLeftIcon className="block!" />
       </Button>
@@ -720,7 +727,7 @@ export function LessonStepNav({
         aria-label={footer ? gt`Next lesson` : gt`Next step`}
         disabled={nextSlug === undefined}
         data-step="next"
-        onClick={() => go("next", nextSlug)}
+        onClick={(event) => go("next", nextSlug, event.detail)}
       >
         <ChevronRightIcon className="block!" />
       </Button>

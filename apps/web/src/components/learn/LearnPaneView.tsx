@@ -1680,7 +1680,10 @@ export function LearnPaneView({
                           <div
                             tabIndex={-1}
                             data-testid="learn-lesson-pane"
-                            className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-4"
+                            className={cn(
+                              "mx-auto flex w-full flex-col gap-4 px-4 py-4 outline-none",
+                              beatLesson ? "max-w-6xl" : "max-w-3xl",
+                            )}
                           >
                             {loadingNode && nodeDoc === null ? (
                               <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">

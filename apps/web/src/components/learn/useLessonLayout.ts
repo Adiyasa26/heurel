@@ -1,5 +1,10 @@
 import { useLayoutEffect, useState, type RefObject } from "react";
 import { observeResize } from "~/lib/observeResize";
+import { isEditableFocused } from "~/lib/editableFocus";
+
+export function lessonSidebarOverlays(windowWidth: number, sidebar: number, pane: number) {
+  return sidebar > 0 && (windowWidth < 1220 || (pane > 0 && windowWidth - sidebar - pane < 520));
+}
 
 export function lessonLayout(
   windowWidth: number,
@@ -7,21 +12,21 @@ export function lessonLayout(
   pane: number,
   corner: number,
   rem: number,
+  maxWidth: number,
 ) {
-  const overlay =
-    sidebar > 0 && (windowWidth < 1220 || (pane > 0 && windowWidth - sidebar - pane < 520));
+  const overlay = lessonSidebarOverlays(windowWidth, sidebar, pane);
   const docked = sidebar > 0 && !overlay;
   const available = windowWidth - pane - (docked ? sidebar : 0);
   const small = windowWidth < 768;
   const end = docked || pane > 0 ? available - 20 : available - corner - 10;
-  let width = Math.min(704, available - 326);
+  let width = Math.min(maxWidth, available - 326);
   let left = Math.max(Math.round((available - width) / 2), 310);
   const measure = () => Math.min(36 * rem, width - 40);
   if (left + (width + measure()) / 2 > end) width = Math.floor(end + 20 - left);
   const centered = small || width < 520;
   if (centered) {
     const gutter = small ? 0 : pane ? Math.min(40, Math.max(0, available - 520)) : 40;
-    width = Math.max(0, Math.min(704, available - gutter));
+    width = Math.max(0, Math.min(maxWidth, available - gutter));
     left = Math.round((available - width) / 2);
   }
   const hideLeft = centered && left + (width - measure()) / 2 < 306;
@@ -56,6 +61,7 @@ export function useLessonLayout(
   ref: RefObject<HTMLDivElement | null>,
   sidebarOpen: boolean,
   overlay: boolean,
+  maxWidth: number,
   onPaneWidth?: (width: number) => void,
 ) {
   const [rail, setRail] = useState(false);
@@ -86,7 +92,7 @@ export function useLessonLayout(
       const rem = parseFloat(view.getComputedStyle(page.ownerDocument.documentElement).fontSize);
       const closedCorner =
         Number(shell?.dataset[slot]) || (corner?.offsetWidth ?? 0) + (compact ? 4 : 4.75 * rem);
-      const plan = lessonLayout(w, sidebar, pane, closedCorner, rem);
+      const plan = lessonLayout(w, sidebar, pane, closedCorner, rem, maxWidth);
       const top =
         plan.hideLeft || plan.hideCorner ? (corner?.offsetHeight ?? 40) + (w < 768 ? 10 : 14) : 24;
       if (page.style.width !== plan.width + "px" || page.style.paddingTop !== top + "px") {
@@ -123,7 +129,20 @@ export function useLessonLayout(
       },
       { signal, passive: true },
     );
-    view.addEventListener("keydown", reveal, { signal, capture: true });
+    view.addEventListener(
+      "keydown",
+      (event) => {
+        if (
+          isEditableFocused(event.target) ||
+          event.isComposing ||
+          ["ArrowDown", "PageDown", "End"].includes(event.key) ||
+          (event.key === " " && !event.shiftKey)
+        )
+          return;
+        reveal();
+      },
+      { signal, capture: true },
+    );
     return () => {
       stop();
       controller.abort();
@@ -131,6 +150,6 @@ export function useLessonLayout(
       shell?.removeAttribute("data-hide-left");
       shell?.removeAttribute("data-hide-corner");
     };
-  }, [ref, sidebarOpen, overlay, onPaneWidth]);
+  }, [ref, sidebarOpen, overlay, maxWidth, onPaneWidth]);
   return rail;
 }

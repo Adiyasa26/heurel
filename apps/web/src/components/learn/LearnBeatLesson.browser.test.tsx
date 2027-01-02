@@ -11,6 +11,7 @@ import {
   updateClientSettings,
 } from "../../hooks/useSettings";
 import { useLearnStudioStore } from "../../learnStudioStore";
+import { lessonLayout } from "./useLessonLayout";
 import { LearnBeatLesson } from "./LearnBeatLesson";
 import { celebrateLearnCheck } from "./learnRewards";
 import { LearnWidgetResultContext, type LearnWidgetResultHandler } from "./learnWidgetResult";
@@ -62,6 +63,16 @@ class FakeAudioContext {
   }
 }
 vi.stubGlobal("AudioContext", FakeAudioContext);
+
+it.each([
+  [1600, 0, 0, 1152],
+  [1365, 0, 0, 1039],
+  [1365, 360, 0, 679],
+  [900, 360, 0, 860],
+  [400, 0, 0, 400],
+])("sizes a beats page at %i with sidebar %i and pane %i", (width, sidebar, pane, expected) => {
+  expect(lessonLayout(width, sidebar, pane, 160, 16, 1152).width).toBe(expected);
+});
 
 const LESSON = `## Capture
 

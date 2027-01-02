@@ -147,6 +147,7 @@ export function useLearnPanel(page: string | null) {
     if (
       !(event.target instanceof Element && event.target.closest(".learn-left")) &&
       (isEditableFocused(event.target) ||
+        document.querySelector("[data-passage-open],[data-learn-note-edit]") ||
         document.querySelector('[data-testid="learn-threads-sidebar"]'))
     )
       return;

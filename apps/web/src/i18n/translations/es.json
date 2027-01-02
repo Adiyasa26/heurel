@@ -9885,7 +9885,7 @@
   "4caa2ce1cb9ffc2e": "Elige una idea para ver la línea entre sus lecciones.",
   "7d0f5c8364eb4fb9": "Puede ser la misma idea",
   "66b8032a9fb8150f": "Puede que ya sepas esto",
-  "4296802c0f17755e": [["count", "plural", { "one": "Responde la pregunta del repaso de este capítulo.", "other": ["Responde las ", ["count"], " preguntas del repaso de este capítulo."] }]],
+  "add9b35223914f73": [["count", "plural", { "=1": "Responde la pregunta del repaso de este capítulo.", "other": ["Responde las ", ["count"], " preguntas del repaso de este capítulo."] }]],
   "1ee62b9bb5afdc6d": "No todas las respuestas eran correctas. Lee primero la lección.",
   "5dbe91628a71a22b": "Esto ha cambiado, míralo de nuevo.",
   "e976432ae0f30b5b": "El otro curso no está disponible. No se guardó nada.",

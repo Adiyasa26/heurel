@@ -92,11 +92,24 @@ export interface LearnNotes {
   readonly continueInTutor: ((note: LearnMarginQaNote) => void) | undefined;
 }
 
-const waitingDeletes = new Set<() => Promise<void>>();
+let waitingDeletes: readonly string[] = [];
+const listeners = new Set<(deleted?: string) => void>();
 
-/** Sends the deletes that still offer Undo, before something reads the notes again. */
-export const finishLearnNoteDeletes = () =>
-  Promise.all([...waitingDeletes].map((finish) => finish()));
+export function useLearnNoteDeletes(onDeleted: (id: string) => void) {
+  const [pending, setPending] = useState(waitingDeletes);
+  const update = useStableCallback((deleted?: string) => {
+    if (deleted) onDeleted(deleted);
+    setPending(waitingDeletes);
+  });
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- Undo outlives the lesson that opened the toast
+  useEffect(() => {
+    listeners.add(update);
+    return () => {
+      listeners.delete(update);
+    };
+  }, [update]);
+  return pending;
+}
 
 const NO_NOTES: ReadonlyArray<LearnLessonNote> = [];
 
@@ -155,7 +168,12 @@ export function useLearnNotes({
   const [reattachId, setReattachId] = useState<string | null>(null);
   const [reattachProblem, setReattachProblem] = useState<LearnNoteOutcome>(null);
   const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(new Map());
-  const [pendingDeletes, setPendingDeletes] = useState<readonly string[]>([]);
+  const pendingDeletes = useLearnNoteDeletes((id) => {
+    changes.current += 1;
+    setLoaded(
+      (current) => current && { ...current, notes: current.notes.filter((note) => note.id !== id) },
+    );
+  });
   const [prevKey, setPrevKey] = useState(key);
   if (prevKey !== key) {
     setPrevKey(key);
@@ -168,9 +186,6 @@ export function useLearnNotes({
 
   const list = useStableCallback(async (isCurrent: () => boolean) => {
     if (lesson === null || key === null) return;
-    // A page that hides none of them would show the card again until the server deletes it.
-    if (pendingDeletes.length === 0) await finishLearnNoteDeletes();
-    if (!isCurrent()) return;
     const before = changes.current;
     const result = await client.listNotes(lesson);
     if (!isCurrent()) return;
@@ -322,28 +337,26 @@ export function useLearnNotes({
     remove: async (noteId) => {
       setActiveId(null);
       setListOpen(false);
-      setPendingDeletes((ids) => [...ids, noteId]);
-      const reveal = () => setPendingDeletes((ids) => ids.filter((id) => id !== noteId));
+      waitingDeletes = [...waitingDeletes, noteId];
+      for (const update of listeners) update();
       // Wait for the undo window so even a private question retains its original id and all replies.
       let settled: Promise<void> | undefined;
       const onLeave = () => void finish();
-      const forget = () => {
-        waitingDeletes.delete(finish);
+      const forget = (deleted?: string) => {
+        waitingDeletes = waitingDeletes.filter((id) => id !== noteId);
+        for (const update of listeners) update(deleted);
         window.removeEventListener("beforeunload", onLeave);
       };
       const finish = () => {
         if (settled) return settled;
         window.removeEventListener("beforeunload", onLeave);
         settled = client.deleteNote({ ...course, noteId }).then((result) => {
-          if (result.ok) edit((notes) => notes.filter((note) => note.id !== noteId));
-          else toastManager.add({ title: result.message, type: "error" });
-          forget();
-          reveal();
+          if (!result.ok) toastManager.add({ title: result.message, type: "error" });
+          forget(result.ok ? noteId : undefined);
         });
         toastManager.close(toast);
         return settled;
       };
-      waitingDeletes.add(finish);
       window.addEventListener("beforeunload", onLeave);
       const toast = toastManager.add({
         title: gt`Card deleted`,
@@ -354,7 +367,6 @@ export function useLearnNotes({
             if (settled) return;
             settled = Promise.resolve();
             forget();
-            reveal();
             toastManager.close(toast);
           },
         },

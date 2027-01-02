@@ -204,7 +204,7 @@ export function LearnBeatLesson({
       tabIndex={0}
       onKeyDown={handleKeyDown}
       onPointerDown={unlockAudioOnGesture}
-      className="relative flex min-w-0 flex-col gap-4 outline-none focus-visible:rounded-xl focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+      className="@container relative flex min-w-0 flex-col gap-4 outline-none focus-visible:rounded-xl focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
     >
       <header className="flex items-center gap-3">
         <ol aria-label={gt`Lesson progress`} className="flex flex-wrap items-center gap-1">
@@ -271,13 +271,13 @@ export function LearnBeatLesson({
       </header>
 
       {notes?.reattachId ? <LearnReattachBanner notes={notes} /> : null}
-      <div className="grid min-w-0 grid-cols-1 gap-6 md:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-1 gap-6 @[744px]:grid-cols-2">
         {stage !== null ? (
           <aside
             aria-label={gt`Lesson stage`}
             data-testid="learn-beat-stage"
             data-stage-kind={stage.kind}
-            className="sticky top-0 z-10 max-h-[45dvh] min-w-0 overflow-auto rounded-xl border border-border bg-card p-3 md:order-2 md:top-4 md:max-h-[calc(100dvh-10rem)] md:self-start"
+            className="sticky top-0 z-10 max-h-[45dvh] min-w-0 overflow-auto rounded-xl border border-border bg-card p-3 @[744px]:order-2 @[744px]:top-4 @[744px]:max-h-[calc(100dvh-10rem)] @[744px]:self-start"
           >
             <LearnBeatStageView
               stage={stage}
@@ -288,7 +288,7 @@ export function LearnBeatLesson({
           </aside>
         ) : null}
 
-        <ol className={cn("flex min-w-0 flex-col gap-3", stage === null && "md:col-span-2")}>
+        <ol className={cn("flex min-w-0 flex-col gap-3", stage === null && "@[744px]:col-span-2")}>
           {beats.slice(0, furthest + 1).map((beat) => (
             <li
               key={beat.index}
