@@ -23,14 +23,15 @@ export function lessonLayout(
   let left = Math.max(Math.round((available - width) / 2), 310);
   const measure = () => Math.min(36 * rem, width - 40);
   if (left + (width + measure()) / 2 > end) width = Math.floor(end + 20 - left);
-  // Step-by-step pages need 784 px for two columns.
-  const centered = small || width < (maxWidth > 704 ? 784 : 520);
+  // Step-by-step pages fill their whole width, and need 784 px for two columns.
+  const fills = maxWidth > 704;
+  const centered = small || width < (fills ? 784 : 520);
   if (centered) {
     const gutter = small ? 0 : pane ? Math.min(40, Math.max(0, available - 520)) : 40;
     width = Math.max(0, Math.min(maxWidth, available - gutter));
     left = Math.round((available - width) / 2);
   }
-  const hideLeft = centered && left + (width - measure()) / 2 < 306;
+  const hideLeft = centered && left + (fills ? 20 : (width - measure()) / 2) < 306;
   const hideCorner =
     centered && !sidebar && left + (width + measure()) / 2 > available + pane - corner - 6;
   return {
