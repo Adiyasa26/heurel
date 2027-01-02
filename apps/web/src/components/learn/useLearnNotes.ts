@@ -92,6 +92,12 @@ export interface LearnNotes {
   readonly continueInTutor: ((note: LearnMarginQaNote) => void) | undefined;
 }
 
+const waitingDeletes = new Set<() => Promise<void>>();
+
+/** Sends the deletes that still offer Undo, before something reads the notes again. */
+export const finishLearnNoteDeletes = () =>
+  Promise.all([...waitingDeletes].map((finish) => finish()));
+
 const NO_NOTES: ReadonlyArray<LearnLessonNote> = [];
 
 /** Null while the lesson cannot have notes: locked, or on a server or connection without them. */
@@ -316,26 +322,40 @@ export function useLearnNotes({
       setPendingDeletes((ids) => [...ids, noteId]);
       const reveal = () => setPendingDeletes((ids) => ids.filter((id) => id !== noteId));
       // Wait for the undo window so even a private question retains its original id and all replies.
-      let undone = false;
+      let settled: Promise<void> | undefined;
+      const onLeave = () => void finish();
+      const forget = () => {
+        waitingDeletes.delete(finish);
+        window.removeEventListener("beforeunload", onLeave);
+      };
+      const finish = () => {
+        if (settled) return settled;
+        window.removeEventListener("beforeunload", onLeave);
+        settled = client.deleteNote({ ...course, noteId }).then((result) => {
+          if (result.ok) edit((notes) => notes.filter((note) => note.id !== noteId));
+          else toastManager.add({ title: result.message, type: "error" });
+          forget();
+          reveal();
+        });
+        toastManager.close(toast);
+        return settled;
+      };
+      waitingDeletes.add(finish);
+      window.addEventListener("beforeunload", onLeave);
       const toast = toastManager.add({
         title: gt`Card deleted`,
         timeout: 7000,
         actionProps: {
           children: gt`Undo`,
           onClick: () => {
-            undone = true;
+            if (settled) return;
+            settled = Promise.resolve();
+            forget();
             reveal();
             toastManager.close(toast);
           },
         },
-        onClose: () => {
-          if (undone) return;
-          void client.deleteNote({ ...course, noteId }).then((result) => {
-            if (result.ok) edit((notes) => notes.filter((note) => note.id !== noteId));
-            else toastManager.add({ title: result.message, type: "error" });
-            reveal();
-          });
-        },
+        onClose: () => void finish(),
       });
       return null;
     },

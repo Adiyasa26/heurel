@@ -25,6 +25,7 @@ import {
   SquareIcon,
   SquareArrowOutUpRightIcon,
 } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
 
 import { ThreadDetailsControl } from "~/components/chat/ThreadDetailsControl";
 import {
@@ -654,6 +655,9 @@ export function ClusterMasteryBlock({
   );
 }
 
+/** Where a step button was used last. Each lesson is a new page, so its own button takes the focus over. */
+const lastStep = { slug: "", direction: "next", at: 0 };
+
 export function LessonStepNav({
   footer = false,
   slug,
@@ -665,6 +669,21 @@ export function LessonStepNav({
   readonly stepSlugs: ReadonlyArray<string>;
 }) {
   const gt = useGT();
+  const navRef = useRef<HTMLElement>(null);
+  // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- the button that was pressed left the page with its lesson, and the focus with it
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (!nav || footer || lastStep.slug !== slug || Date.now() - lastStep.at > 3000) return;
+    if (nav.ownerDocument.activeElement !== nav.ownerDocument.body) return;
+    const button = nav.querySelector<HTMLElement>(`[data-step="${lastStep.direction}"]:enabled`);
+    const target = button ?? nav.closest<HTMLElement>('[data-slot="learn-page"]');
+    target?.focus({ preventScroll: true });
+  }, [slug, footer]);
+  const go = (direction: "previous" | "next", to: string | undefined) => {
+    if (to === undefined) return;
+    Object.assign(lastStep, { slug: to, direction, at: Date.now() });
+    onSelectNode(to);
+  };
   const stepIndex = stepSlugs.indexOf(slug);
   if (stepIndex < 0) return null;
   const previousSlug = stepIndex > 0 ? stepSlugs[stepIndex - 1] : undefined;
@@ -672,6 +691,7 @@ export function LessonStepNav({
 
   return (
     <nav
+      ref={navRef}
       aria-label={
         footer ? gt`Lessons` : gt({ context: "the steps of the open route or course" })`Steps`
       }
@@ -682,9 +702,8 @@ export function LessonStepNav({
         variant="ghost"
         aria-label={footer ? gt`Previous lesson` : gt`Previous step`}
         disabled={previousSlug === undefined}
-        onClick={() => {
-          if (previousSlug !== undefined) onSelectNode(previousSlug);
-        }}
+        data-step="previous"
+        onClick={() => go("previous", previousSlug)}
       >
         <ChevronLeftIcon className="block!" />
       </Button>
@@ -699,9 +718,8 @@ export function LessonStepNav({
         variant="ghost"
         aria-label={footer ? gt`Next lesson` : gt`Next step`}
         disabled={nextSlug === undefined}
-        onClick={() => {
-          if (nextSlug !== undefined) onSelectNode(nextSlug);
-        }}
+        data-step="next"
+        onClick={() => go("next", nextSlug)}
       >
         <ChevronRightIcon className="block!" />
       </Button>

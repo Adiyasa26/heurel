@@ -33,14 +33,14 @@ export function LearnPassageControls({
   const [hover, setHover] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const keys = useRef<HTMLDivElement>(null);
-  const opener = useRef<HTMLElement | null>(null);
+  const opener = useRef<{ readonly id: string; readonly key: HTMLElement } | null>(null);
   const pinned = activeId !== null && ranges.has(activeId);
   const id = pinned ? activeId : hover;
   const range = id === null ? undefined : ranges.get(id);
   const close = () => {
     setHover(null);
     onActivate(null);
-    opener.current?.focus({ preventScroll: true });
+    opener.current?.key.focus({ preventScroll: true });
     opener.current = null;
   };
   const closeCard = useStableCallback(close);
@@ -84,6 +84,7 @@ export function LearnPassageControls({
   });
   // oxlint-disable-next-line heurel/no-unreasoned-state-sync -- a keyboard-opened margin card lives in another DOM subtree
   useLayoutEffect(() => {
+    if (opener.current?.id !== activeId) opener.current = null;
     if (!inline || !activeId || !opener.current || !root) return;
     const reader = root.closest('[data-slot="learn-reader"]');
     const card = reader?.querySelector<HTMLElement>(
@@ -111,7 +112,8 @@ export function LearnPassageControls({
       inline &&
       !(
         event.target instanceof Element &&
-        event.target.closest("[data-learn-note-card],[data-passage-key]")
+        (event.target.closest("[data-learn-note-card],[data-passage-key]") ||
+          (pinned && (event.target.contains(root) || root?.contains(event.target))))
       )
     )
       return;
@@ -163,7 +165,7 @@ export function LearnPassageControls({
             data-passage-key={key}
             aria-label={gt`Open card for ${{ passage: passage.toString().slice(0, 100) }}`}
             onClick={(event) => {
-              opener.current = event.currentTarget;
+              opener.current = { id: key, key: event.currentTarget };
               onActivate(key);
             }}
           />

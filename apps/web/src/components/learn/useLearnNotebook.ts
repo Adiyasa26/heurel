@@ -11,7 +11,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { type LearnCallResult, useLearnPermissions, useLearnRpcClient } from "~/rpc/learn";
 import { useServerConfigs } from "~/state/entities";
 
-import type { LearnNoteOutcome } from "./useLearnNotes";
+import { finishLearnNoteDeletes, type LearnNoteOutcome } from "./useLearnNotes";
 
 /** Every note of a course, and what the Notebook can do with them. */
 export interface LearnNotebookModel {
@@ -79,6 +79,7 @@ export function useLearnNotebook({
 
   const load = useStableCallback(async (isCurrent: () => boolean) => {
     if (course === null || key === null) return;
+    await finishLearnNoteDeletes();
     const result = await client.getNotebook(course);
     if (!isCurrent()) return;
     if (result.ok) {

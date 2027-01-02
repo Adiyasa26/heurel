@@ -7,8 +7,14 @@ import type {
 } from "@heurel/contracts/learn";
 import { useEffect, useRef, useState } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import type { LearnLibraryRpcClient, LearnStudioRpcClient } from "~/rpc/learn";
+import {
+  learnKnowledgeQuery,
+  type LearnLibraryRpcClient,
+  type LearnStudioRpcClient,
+} from "~/rpc/learn";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { toRef } from "./useLearnHomeLists";
+import { refreshLearnLibrary } from "./useLearnLibrary";
 
 type Offer = NonNullable<LearnGetKnownIdeasResult["offer"]>;
 
@@ -80,12 +86,14 @@ export function useLearnKnownIdea({
   const onScreen = useRef<string | null>(null);
 
   const look = useStableCallback(async () => {
-    if (!article || !articleKey || !chapterKey || isAnswered(chapterKey)) return;
-    const result = await client.getKnownIdeas(article);
+    if (!article || !articleKey || !chapterKey) return;
+    const result = isAnswered(chapterKey) ? null : await client.getKnownIdeas(article);
     if (onScreen.current !== articleKey) return;
+    // The learner can have answered the kept offer while this one was on its way.
+    const offer = result?.ok && !isAnswered(chapterKey) ? result.data.offer : undefined;
     setState((before) => ({
       article: articleKey,
-      offer: result.ok ? result.data.offer : undefined,
+      offer,
       notice: before?.article === articleKey ? before.notice : undefined,
       isBusy: false,
     }));
@@ -103,7 +111,7 @@ export function useLearnKnownIdea({
   const update = (patch: Partial<NonNullable<typeof state>>) =>
     setState((before) => (before?.article === articleKey ? { ...before, ...patch } : before));
   const lookAgain = (notice?: LearnKnownIdeaNotice) => {
-    update({ notice, offer: undefined });
+    update({ notice });
     void look();
   };
   const close = (notice?: LearnKnownIdeaNotice) => {
@@ -123,20 +131,34 @@ export function useLearnKnownIdea({
       return;
     }
     const { outcome } = result.data;
+    if (environmentId) {
+      refreshLearnLibrary(environmentId);
+      appAtomRegistry.refresh(learnKnowledgeQuery({ environmentId, input: { live: false } }));
+    }
     if (outcome === "saved") lookAgain();
     else lookAgain({ kind: "changed" });
   };
 
+  const offer = shown?.offer;
   return {
-    offer: shown?.offer,
+    offer,
+    /** The lessons the question names. A joined article is among `others` itself. */
+    asked:
+      offer?._tag !== "Ask"
+        ? []
+        : offer.lesson.courseUid === article?.courseUid
+          ? offer.others
+          : [offer.lesson],
     notice: shown?.notice,
     isBusy: shown?.isBusy ?? false,
     /** "Learn it normally", and closing the notice after a failed check. */
-    dismiss: () => close(),
+    dismiss: () =>
+      offer || shown?.notice?.kind === "failed" ? close() : update({ notice: undefined }),
     sayIsSame: () => answerAsk(true),
     sayIsNotSame: () => answerAsk(false),
+    /** False when the answers could not be sent, so they can be sent again. */
     submit: async (answers: ReadonlyArray<LearnPretestAnswer>) => {
-      if (article === null || shown?.offer?._tag !== "Check" || shown.isBusy) return;
+      if (article === null || shown?.offer?._tag !== "Check" || shown.isBusy) return false;
       const { sampleRevision, source } = shown.offer;
       update({ isBusy: true, notice: undefined });
       const result = await client.submitKnownIdeas({
@@ -148,7 +170,7 @@ export function useLearnKnownIdea({
       });
       if (!result.ok) {
         update({ isBusy: false, notice: { kind: "error", message: result.message } });
-        return;
+        return false;
       }
       const { data } = result;
       if (data._tag === "Changed") lookAgain({ kind: "changed" });
@@ -158,6 +180,7 @@ export function useLearnKnownIdea({
         close(data._tag === "Failed" ? { kind: "failed" } : undefined);
         if (data._tag === "Passed") onPassed(data.tree, data.checkInCounted);
       }
+      return true;
     },
   };
 }

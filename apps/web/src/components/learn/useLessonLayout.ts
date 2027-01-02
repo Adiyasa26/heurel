@@ -26,7 +26,7 @@ export function lessonLayout(
   }
   const hideLeft = centered && left + (width - measure()) / 2 < 306;
   const hideCorner =
-    centered && !sidebar && left + (width + measure()) / 2 > available - corner - 6;
+    centered && !sidebar && left + (width + measure()) / 2 > available + pane - corner - 6;
   return {
     overlay,
     left,
@@ -71,6 +71,7 @@ export function useLessonLayout(
     const corner = shell?.querySelector<HTMLElement>(".learn-corner");
     const row = reader.parentElement!;
     const view = page.ownerDocument.defaultView!;
+    let last = viewport.scrollTop;
     const update = () => {
       const available = reader.clientWidth;
       if (!available) return;
@@ -93,6 +94,7 @@ export function useLessonLayout(
         page.style.width = plan.width + "px";
         page.style.paddingTop = top + "px";
         restore?.();
+        last = viewport.scrollTop;
       }
       page.style.marginLeft = plan.left + "px";
       shell?.toggleAttribute("data-hide-left", plan.hideLeft);
@@ -103,7 +105,6 @@ export function useLessonLayout(
     const stop = observeResize([reader, row, ...(corner ? [corner] : [])], update);
     const controller = new AbortController();
     const { signal } = controller;
-    let last = viewport.scrollTop;
     const reveal = () => shell?.removeAttribute("data-reading");
     viewport.addEventListener(
       "scroll",

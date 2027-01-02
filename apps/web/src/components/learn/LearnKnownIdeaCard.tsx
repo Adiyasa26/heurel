@@ -15,7 +15,7 @@ type Idea = ReturnType<typeof useLearnKnownIdea>;
 
 export function LearnKnownIdeaCard({ idea }: { readonly idea: Idea }) {
   const gt = useGT();
-  const { offer, notice, isBusy } = idea;
+  const { asked, offer, notice, isBusy } = idea;
   const [open, setOpen] = useState(false);
   const card = useRef<HTMLElement>(null);
   const lesson = () => card.current?.closest<HTMLElement>('[data-slot="learn-page"]');
@@ -37,7 +37,7 @@ export function LearnKnownIdeaCard({ idea }: { readonly idea: Idea }) {
     viewport.addEventListener("scroll", reveal, { passive: true });
     return () => viewport.removeEventListener("scroll", reveal);
   }, []);
-  const other = offer?._tag === "Ask" ? offer.others[0] : undefined;
+  const other = asked[0];
   return (
     <section
       ref={card}
@@ -67,7 +67,7 @@ export function LearnKnownIdeaCard({ idea }: { readonly idea: Idea }) {
       {offer?._tag === "Ask" && other ? (
         <>
           <p className="font-medium">
-            {offer.others.length === 1 ? (
+            {asked.length === 1 ? (
               <T>
                 Is{" "}
                 <em>
@@ -89,10 +89,7 @@ export function LearnKnownIdeaCard({ idea }: { readonly idea: Idea }) {
                     <Var>{other.title}</Var>
                   </bdi>
                 </em>{" "}
-                (
-                <Var>
-                  {offer.others.map((member) => `\u2068${member.courseTitle}\u2069`).join(", ")}
-                </Var>
+                (<Var>{asked.map((member) => `\u2068${member.courseTitle}\u2069`).join(", ")}</Var>
                 )?
               </T>
             )}
@@ -216,10 +213,12 @@ export function LearnKnownIdeaCard({ idea }: { readonly idea: Idea }) {
                   <LearnCheckQuestions
                     questions={offer.questions}
                     submitting={isBusy}
-                    onSubmit={(answers) => {
+                    submitError={notice?.kind === "error" ? notice.message : null}
+                    onSubmit={async (answers) => {
+                      const page = lesson();
+                      if (!(await idea.submit(answers))) return;
                       setOpen(false);
-                      lesson()?.focus({ preventScroll: true });
-                      void idea.submit(answers);
+                      page?.focus({ preventScroll: true });
                     }}
                   />
                 )}

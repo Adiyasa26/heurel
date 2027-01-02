@@ -209,7 +209,7 @@ export function LearnMarginNotes({
   cwd,
   environmentId,
   lesson,
-  notes,
+  notes: given,
   onReveal,
   partOf,
   rail,
@@ -228,6 +228,13 @@ export function LearnMarginNotes({
 }) {
   const gt = useGT();
   const view = useOwnerWindow();
+  const notes: LearnNotes = {
+    ...given,
+    remove: (id) => {
+      root?.closest<HTMLElement>('[data-slot="learn-page"]')?.focus({ preventScroll: true });
+      return given.remove(id);
+    },
+  };
   const { listOpen: sheetOpen, setListOpen: setSheetOpen } = notes;
   const [ranges, setRanges] = useState<ReadonlyMap<string, Range>>(new Map());
   const showAfterReveal = useRef<string | null>(null);
@@ -593,7 +600,7 @@ export function LearnMarginNotes({
               </Button>
             </div>
           ) : null}
-          {small && (
+          {(small || notes.cardsHost === undefined) && (
             <Sheet
               open={sheetOpen}
               onOpenChange={(open) => {

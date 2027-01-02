@@ -9922,7 +9922,7 @@
   "16daaf0e32b2256c": [{ "t": "em", "i": 1, "c": { "t": "bdi", "i": 2, "c": { "i": 3, "v": "v" } } }, " dans ", { "t": "bdi", "i": 4, "c": { "i": 5, "v": "v" } }, ", est-ce la même idée ?"],
   "2fa8e529c68bb597": ["Est-ce la même idée que ", { "t": "em", "i": 1, "c": { "t": "bdi", "i": 2, "c": { "i": 3, "v": "v" } } }, " (", { "i": 4, "v": "v" }, ") ?"],
   "b7a1fbfc44a4f8e8": "Même idée",
-  "b59f7f62ff52cd39": "Pas la même",
+  "b59f7f62ff52cd39": "Pas la même chose",
   "d2a0c3787bf3d852": "Vous connaissez peut-être déjà ceci.",
   "c63c877546ec28e2": ["Vous avez montré ", { "t": "em", "i": 1, "c": { "t": "bdi", "i": 2, "c": { "i": 3, "v": "v" } } }, " sans aide dans ", { "t": "bdi", "i": 4, "c": { "i": 5, "v": "v" } }, ", dans ", { "t": "em", "i": 6, "c": { "t": "bdi", "i": 7, "c": { "i": 8, "v": "v" } } }, "."],
   "5c277c8a0cc19d1c": ["Vous avez montré ", { "t": "em", "i": 1, "c": { "t": "bdi", "i": 2, "c": { "i": 3, "v": "v" } } }, " sans aide dans ", { "t": "bdi", "i": 4, "c": { "i": 5, "v": "v" } }, "."],
