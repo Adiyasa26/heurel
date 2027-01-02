@@ -12,14 +12,14 @@ export function LearnShell({
   middle,
   middleRef,
   corner,
-  panelOpen = false,
+  panelOpen,
   children,
 }: {
   readonly left: ReactNode;
   readonly middle?: ReactNode;
   readonly middleRef?: Ref<HTMLDivElement>;
   readonly corner: ReactNode;
-  readonly panelOpen?: boolean;
+  readonly panelOpen: boolean;
   readonly children?: ReactNode;
 }) {
   return (

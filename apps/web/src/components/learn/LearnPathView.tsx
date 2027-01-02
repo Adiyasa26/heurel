@@ -208,7 +208,9 @@ export function LearnPathView({
     ({ slug, y }) => isWhole || slug === now || Math.abs(y - openingY) < (page?.height ?? 0),
   );
   // Keys and jumps look for their lesson in the page.
-  const drawAll = () => flushSync(() => setIsWhole(true));
+  const drawAll = () => {
+    if (!isWhole) flushSync(() => setIsWhole(true));
+  };
   const jump = (slug: string) => {
     const step = places.get(slug);
     if (!step) return;
